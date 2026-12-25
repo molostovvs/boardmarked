@@ -27,7 +27,6 @@ struct pipeline {
 
 extern struct vk {
     VkDevice dev;
-    VkQueue queue;
 } vk;
 
 // What a scene draws to: the swapchain of one monitor, or one offscreen image.
