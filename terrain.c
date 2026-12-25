@@ -235,7 +235,8 @@ static void record(uint32_t output) {
 
     vk_label(c, "terrain");
     vk_barrier(c, out->image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-    vk_begin_rendering(c, out, VK_ATTACHMENT_LOAD_OP_DONT_CARE);        // the terrain covers every pixel
+    // The terrain covers every pixel, but on the NVIDIA driver a clear makes the pass faster at low memory clocks.
+    vk_begin_rendering(c, out, VK_ATTACHMENT_LOAD_OP_CLEAR);
     vkCmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 1, 1, &glow_set, 0, NULL);
     draw_terrain(c, scene, out, COLS);
     vkCmdEndRendering(c);
