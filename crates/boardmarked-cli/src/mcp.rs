@@ -75,9 +75,12 @@ struct Control {
 struct Preview {
     /// Id from list_scenes
     scene: String,
-    /// Animation time in seconds, default 5. Compare two times to see the motion
-    seconds: Option<f64>,
-    /// Picture width in pixels, default 960. The picture has the shape of the monitor
+    /// Another scene to draw on the right, for example the shader that this scene is a port of
+    compare: Option<String>,
+    /// Animation times, at most 6, default [5]. Each one is a row of the picture. Several times show the motion
+    #[serde(default)]
+    seconds: Vec<f64>,
+    /// Width of one scene in pixels, default 960, with `compare` 768. The picture has the shape of the monitor
     width: Option<u32>,
     /// Parameter values to try, without saving them, for example {"color": "#ff0000"}
     #[serde(default)]
@@ -122,6 +125,13 @@ fn setting(value: &Json) -> Result<Value, Error> {
 impl Server {
     fn scene(&self, name: &str) -> Result<Scene, CallToolResult> {
         scenes::find(&self.dirs, name).map_err(failed)
+    }
+
+    /// Read this before you write a scene or port a shader: how scenes work, how to make one that looks good and costs
+    /// little, how to rebuild a shader from Shadertoy, and the whole format of a scene.
+    #[tool(annotations(read_only_hint = true))]
+    async fn guide(&self) -> Answer {
+        Ok(CallToolResult::success(vec![ContentBlock::text(actions::guide())]))
     }
 
     /// Show what runs on each monitor with its GPU time and errors, and the user's settings.
@@ -226,29 +236,32 @@ impl Server {
         answer(ipc::request(&self.dirs, &line).map_err(failed)?)
     }
 
-    /// Draw one frame of a scene and return the picture. The wallpaper itself does not change.
+    /// Draw a scene at one or several times, alone or beside another scene, and return one picture. The wallpaper itself
+    /// does not change.
     #[tool(annotations(read_only_hint = true))]
     async fn preview(&self, Parameters(request): Parameters<Preview>) -> Answer {
         let scene = self.scene(&request.scene)?;
         let (screen_width, screen_height) = actions::screen(&self.dirs).unwrap_or((16, 9));
-        let width = request.width.unwrap_or(960).clamp(64, 1920);
+        let other = request.compare.map(|name| self.scene(&name)).transpose()?;
+        let scenes: Vec<_> = std::iter::once(&scene).chain(&other).collect();
+        let (usual, most) = if other.is_some() { (768, 960) } else { (960, 1920) };
+        let width = request.width.unwrap_or(usual).clamp(64, most);
         let size = (width, (width * screen_height / screen_width).max(1));
         let params = request.params.iter().map(|(name, value)| Ok((name.clone(), setting(value)?)));
         let params = params.collect::<Result<Vec<_>, _>>().map_err(failed)?;
-        let seconds = request.seconds.unwrap_or(5.0);
-        let picture = actions::preview(&self.dirs, &scene, size, seconds, &params).map_err(failed)?;
+        let seconds = if request.seconds.is_empty() { &[5.0] } else { &request.seconds[..] };
+        if seconds.len() > 6 {
+            return Err(failed(Error::new("use at most 6 times in one call")));
+        }
+        let picture = actions::preview(&self.dirs, &scenes, size, seconds, &params).map_err(failed)?;
         Ok(CallToolResult::success(vec![ContentBlock::image(base64(&picture), "image/png")]))
     }
 
     /// Create a scene or change files of a scene of the user, then compile and measure it. If it is on screen, the
     /// screen follows at once.
     ///
-    /// The smallest scene is `scene.toml` with the lines `name = "Pulse"` and `frag = "image.frag"`, and `image.frag`
-    /// with `void mainImage(out vec4 fragColor, in vec2 fragCoord)` as on Shadertoy (iTime, iResolution, iFrame).
-    /// A parameter that the user can set is a table in scene.toml, for example
-    /// `[params.color]` `type = "color"` `default = "#7aa2f7"`, or `type = "float"` (also "int") with `min` and `max`,
-    /// or `type = "bool"`. The shader reads it as `param_color`. Scenes that came with boardmarked cannot be changed: read their files with
-    /// show_scene and write them under a new id.
+    /// `guide` has the format. Send all files that belong together in one call. Scenes that came with boardmarked cannot
+    /// be changed: read their files with show_scene and write them under a new id.
     #[tool(annotations(destructive_hint = true))]
     async fn write_scene(&self, Parameters(request): Parameters<WriteScene>) -> Answer {
         let files: Vec<_> = request.files.iter().map(|(name, content)| (name.as_str(), content.as_str())).collect();
@@ -272,10 +285,9 @@ impl Server {
 #[tool_handler(
     name = "boardmarked",
     instructions = "boardmarked draws the animated wallpaper of this Linux desktop. A scene is a set of GLSL shaders with \
-        parameters. Start with status and list_scenes. Change what is on screen with change_settings and look at the \
-        result with preview. For a new look, write_scene, then correct what check reports and look at \
-        previews at two times. A wallpaper sits behind windows and draws all day: keep it calm, dark enough for text on \
-        top, and below 1 ms of GPU time per frame."
+        parameters. Start with status and list_scenes, and change what is on screen with change_settings. Before you \
+        write a scene or port a shader, call guide and follow it: write_scene and check_scene for errors and cost, \
+        preview to look at the result, again until both are good, then change_settings to show it."
 )]
 impl ServerHandler for Server {}
 

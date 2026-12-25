@@ -127,6 +127,41 @@ fn mcp(home: &Home, requests: &[(&str, Value)]) -> Vec<Value> {
     answers
 }
 
+#[test]
+fn a_preview_can_show_two_scenes_at_several_times() {
+    let home = Home::new("cli_grid").with_renderer();
+    home.run(&["new", "glow"]);
+    let (output, text) =
+        home.run(&["preview", "glow", "--compare", "terrain", "--at", "1", "--at", "2.5", "--at", "3", "-o", "x.png"]);
+    assert!(output.status.success(), "{text}");
+    let png = fs::read(home.0.join("x.png")).unwrap();
+    // The stand-in draws one pixel: two columns and three rows of them with lines of 4 pixels between.
+    let side = |at: usize| u32::from_be_bytes(png[at..at + 4].try_into().unwrap());
+    assert_eq!((side(16), side(20)), (6, 11));
+    let (output, text) = home.run(&["preview", "glow", "--compare", "no-such-scene"]);
+    assert!(output.status.code() == Some(1) && text.contains("no scene"), "{text}");
+}
+
+#[test]
+fn the_guide_has_the_skill_and_the_format() {
+    let home = Home::new("cli_guide");
+    let (_, text) = home.run(&["guide"]);
+    assert!(text.starts_with("# ") && text.contains("## The loop") && text.contains("## scene.toml"), "{text}");
+    let answers = mcp(&home, &[call("guide", json!({}))]);
+    assert_eq!(answers[1]["content"][0]["text"], text);
+    assert!(answers[0]["instructions"].as_str().unwrap().contains("call guide"));
+}
+
+#[test]
+fn a_scene_without_a_license_says_so() {
+    let home = Home::new("cli_license");
+    home.run(&["new", "glow"]);
+    let (_, text) = home.run(&["list"]);
+    assert!(text.contains("glow     Glow  (yours, license: unknown)"), "{text}");
+    let (_, text) = home.run(&["show", "glow"]);
+    assert!(text.contains("license: unknown"), "{text}");
+}
+
 fn call(tool: &str, arguments: Value) -> (&'static str, Value) {
     ("tools/call", json!({ "name": tool, "arguments": arguments }))
 }
@@ -148,7 +183,7 @@ fn an_agent_can_make_a_scene_look_at_it_and_show_it() {
     );
     assert!(answers[0]["instructions"].as_str().unwrap().contains("wallpaper"));
     let tools: Vec<_> = answers[1]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    let expected = "change_settings check_scene control list_scenes preview show_scene status write_scene";
+    let expected = "change_settings check_scene control guide list_scenes preview show_scene status write_scene";
     assert_eq!(tools.join(" "), expected);
     let text = |i: usize| answers[i]["content"][0]["text"].as_str().unwrap();
     assert!(text(2).contains("\"gpu_ms\":9.5"), "{}", text(2));

@@ -3,6 +3,7 @@
 use std::thread;
 use std::time::{Duration, Instant};
 
+use boardmarked::image::Image;
 use boardmarked::ipc::{self, Status};
 use boardmarked::render::{self, Check, Preview};
 use boardmarked::scenes::{Param, ParamValue};
@@ -58,16 +59,39 @@ pub fn check(dirs: &Dirs, scene: &Scene, size: Option<(u32, u32)>) -> Result<Che
     render::check(scene, size.or_else(|| screen(dirs)))
 }
 
-/// Draws a scene with the settings of the user, except for `params`.
+/// Draws scenes with the settings of the user into one PNG file: a column for each scene, a row for each moment.
+/// `size` is that of a single picture, and `params` are for the first scene.
 pub fn preview(
     dirs: &Dirs,
-    scene: &Scene,
+    scenes: &[&Scene],
     size: (u32, u32),
-    seconds: f64,
+    moments: &[f64],
     params: &[(String, boardmarked::Value)],
 ) -> Result<Vec<u8>> {
-    let settings = Config::load(dirs)?.scene_settings(None, scene);
-    let mut values: Vec<(String, ParamValue)> = settings.params.into_iter().collect();
+    if moments.is_empty() || !moments.iter().all(|seconds| (0.0..1e6).contains(seconds)) {
+        return Err(Error::new("a time is a number of seconds from 0"));
+    }
+    let config = Config::load(dirs)?;
+    let mut looks = Vec::new();
+    for (i, scene) in scenes.iter().enumerate() {
+        let settings = config.scene_settings(None, scene);
+        let values = with_params(scene, settings.params.into_iter().collect(), if i == 0 { params } else { &[] })?;
+        looks.push((scene, settings.scale, values));
+    }
+    let mut pictures = Vec::new();
+    for &seconds in moments {
+        for (scene, scale, params) in &looks {
+            pictures.push(render::frame(scene, &Preview { size, seconds, scale: *scale, params })?);
+        }
+    }
+    Ok(Image::grid(scenes.len(), &pictures).to_png())
+}
+
+fn with_params(
+    scene: &Scene,
+    mut values: Vec<(String, ParamValue)>,
+    params: &[(String, boardmarked::Value)],
+) -> Result<Vec<(String, ParamValue)>> {
     for (name, value) in params {
         let known = |param: &&Param| param.name == *name;
         let Some(param) = scene.params.iter().find(known) else {
@@ -82,8 +106,13 @@ pub fn preview(
         values.retain(|(other, _)| other != name);
         values.push((name.clone(), value));
     }
-    if !(0.0..1e6).contains(&seconds) {
-        return Err(Error::new("the time must be a number of seconds from 0"));
-    }
-    render::preview(scene, &Preview { size, seconds, scale: settings.scale, params: &values })
+    Ok(values)
+}
+
+/// How to build a scene: the skill for agents, then the format of a scene.
+pub fn guide() -> String {
+    let skill = include_str!("../../../skills/boardmarked-scenes/SKILL.md");
+    // The head of the skill only tells an agent when to load it.
+    let skill = skill.splitn(3, "---\n").last().expect("splitn returns a part").trim_start();
+    format!("{skill}\n---\n\n{}", include_str!("../../../docs/scenes.md"))
 }
