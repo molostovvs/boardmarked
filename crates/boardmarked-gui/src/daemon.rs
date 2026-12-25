@@ -1,6 +1,6 @@
 //! The connection to `boardmarkedd`.
 
-use std::io::Read;
+use std::fs::{self, File};
 use std::mem::MaybeUninit;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
@@ -11,6 +11,8 @@ use std::{env, thread};
 use boardmarked::ipc::{self, Status};
 use boardmarked::{Dirs, Error};
 use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
+
+use crate::pictures;
 
 /// From the program to its socket: Vulkan and the first scene take a moment.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -58,11 +60,15 @@ pub fn start(dirs: &Dirs) -> Result<(), Error> {
         }
         return Err(Error::new("boardmarked.service does not run. See `systemctl --user status boardmarked`."));
     }
+    // Not a pipe: nobody reads it after the start, and a full one would stop the daemon.
+    let log = pictures::cache_dir().join("boardmarkedd.log");
+    let _ = fs::create_dir_all(pictures::cache_dir());
+    let output = File::create(&log).map_or_else(|_| Stdio::null(), Stdio::from);
     let sibling = env::current_exe().ok().map(|exe| exe.with_file_name("boardmarkedd")).filter(|path| path.exists());
     let mut child = Command::new(sibling.unwrap_or_else(|| "boardmarkedd".into()))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::piped())
+        .stderr(output)
         // It outlives the window, also when that was started in a terminal.
         .process_group(0)
         .spawn()
@@ -76,8 +82,7 @@ pub fn start(dirs: &Dirs) -> Result<(), Error> {
             return Ok(());
         }
         if child.try_wait().ok().flatten().is_some() {
-            let mut message = String::new();
-            let _ = child.stderr.take().map(|mut stderr| stderr.read_to_string(&mut message));
+            let message = fs::read_to_string(&log).unwrap_or_default();
             return Err(Error::new(format!("boardmarkedd ended: {}", message.trim())));
         }
         thread::sleep(Duration::from_millis(50));
