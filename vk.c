@@ -43,7 +43,8 @@ static int has_extension(VkPhysicalDevice d, const char *name) {
 static int usable_family(VkPhysicalDevice d) {
     VkPhysicalDeviceProperties p;
     vkGetPhysicalDeviceProperties(d, &p);
-    if (p.apiVersion < VK_API_VERSION_1_3 || (surface && !has_extension(d, VK_KHR_SWAPCHAIN_EXTENSION_NAME))) return -1;
+    if (p.apiVersion < VK_API_VERSION_1_3 || !has_extension(d, VK_KHR_DYNAMIC_RENDERING_LOCAL_READ_EXTENSION_NAME)
+        || (surface && !has_extension(d, VK_KHR_SWAPCHAIN_EXTENSION_NAME))) return -1;
     VkQueueFamilyProperties q[16];
     uint32_t n = 16;
     vkGetPhysicalDeviceQueueFamilyProperties(d, &n, q);
@@ -75,7 +76,7 @@ void vk_open(struct wl_display *display, struct wl_surface *wl) {
     if (r != VK_INCOMPLETE) VK(r);
     int f = -1;
     for (uint32_t i = 0; i < n && f < 0; i++) f = usable_family(gpu = d[i]);
-    if (f < 0) die("no device with Vulkan 1.3 that can draw to this display");
+    if (f < 0) die("no device with Vulkan 1.3 and VK_KHR_dynamic_rendering_local_read that can draw to this display");
     family = f;
     VkPhysicalDeviceProperties p;
     vkGetPhysicalDeviceProperties(gpu, &p);
@@ -83,10 +84,11 @@ void vk_open(struct wl_display *display, struct wl_surface *wl) {
 
     float priority = 1;
     VkDeviceQueueCreateInfo qi = {VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueFamilyIndex = family, .queueCount = 1, .pQueuePriorities = &priority};
-    VkPhysicalDeviceVulkan13Features f13 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES, .synchronization2 = 1, .dynamicRendering = 1};
-    const char *de[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR local = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_LOCAL_READ_FEATURES_KHR, NULL, 1};
+    VkPhysicalDeviceVulkan13Features f13 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES, &local, .synchronization2 = 1, .dynamicRendering = 1};
+    const char *de[] = {VK_KHR_DYNAMIC_RENDERING_LOCAL_READ_EXTENSION_NAME, VK_KHR_SWAPCHAIN_EXTENSION_NAME};
     VkDeviceCreateInfo di = {VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &f13, .queueCreateInfoCount = 1, .pQueueCreateInfos = &qi,
-                             .enabledExtensionCount = wl ? 1 : 0, .ppEnabledExtensionNames = de};
+                             .enabledExtensionCount = wl ? 2 : 1, .ppEnabledExtensionNames = de};
     VK(vkCreateDevice(gpu, &di, NULL, &vk.dev));
     vkGetDeviceQueue(vk.dev, family, 0, &vk.queue);
 
@@ -290,9 +292,8 @@ VkCommandBuffer vk_begin(uint32_t i) {
     return cmd[i];
 }
 
-void vk_end(uint32_t i) {
-    vk_barrier(cmd[i], vk.out[i].image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-               surface ? VK_IMAGE_LAYOUT_PRESENT_SRC_KHR : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+void vk_end(uint32_t i, VkImageLayout from) {
+    vk_barrier(cmd[i], vk.out[i].image, from, surface ? VK_IMAGE_LAYOUT_PRESENT_SRC_KHR : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     if (stamps) vkCmdWriteTimestamp2(cmd[i], VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, stamps, 1);
     VK(vkEndCommandBuffer(cmd[i]));
 }
@@ -314,6 +315,9 @@ void vk_barrier(VkCommandBuffer c, VkImage image, VkImageLayout from, VkImageLay
         case VK_IMAGE_LAYOUT_UNDEFINED: stage[i] = color | shaders; break;
         case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
             stage[i] = color; access[i] = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT; break;
+        case VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ_KHR:
+            stage[i] = color | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+            access[i] = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_INPUT_ATTACHMENT_READ_BIT; break;
         case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL: stage[i] = shaders; access[i] = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT; break;
         case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL: stage[i] = VK_PIPELINE_STAGE_2_COPY_BIT; access[i] = VK_ACCESS_2_TRANSFER_WRITE_BIT; break;
         case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL: stage[i] = VK_PIPELINE_STAGE_2_COPY_BIT; access[i] = VK_ACCESS_2_TRANSFER_READ_BIT; break;
@@ -326,9 +330,9 @@ void vk_barrier(VkCommandBuffer c, VkImage image, VkImageLayout from, VkImageLay
     vkCmdPipelineBarrier2(c, &d);
 }
 
-void vk_begin_rendering(VkCommandBuffer c, const struct image *target, VkAttachmentLoadOp load) {
+void vk_begin_rendering(VkCommandBuffer c, const struct image *target, VkImageLayout layout, VkAttachmentLoadOp load) {
     VkRenderingAttachmentInfo a = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = target->view,
-                                   .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, .loadOp = load, .storeOp = VK_ATTACHMENT_STORE_OP_STORE};
+                                   .imageLayout = layout, .loadOp = load, .storeOp = VK_ATTACHMENT_STORE_OP_STORE};
     VkRect2D area = {{0, 0}, {target->w, target->h}};
     VkViewport vp = {0, 0, target->w, target->h, 0, 1};
     VkRenderingInfo ri = {VK_STRUCTURE_TYPE_RENDERING_INFO, .renderArea = area, .layerCount = 1, .colorAttachmentCount = 1, .pColorAttachments = &a};

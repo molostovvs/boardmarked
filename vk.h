@@ -51,10 +51,10 @@ VkPipeline vk_pipeline(const struct pipeline *p);
 VkCommandBuffer vk_begin_once(void);
 void vk_end_once(VkCommandBuffer c);     // submits and waits
 VkCommandBuffer vk_begin(uint32_t output);   // the commands that draw this output, recorded once
-void vk_end(uint32_t output);
+void vk_end(uint32_t output, VkImageLayout from);
 void vk_label(VkCommandBuffer c, const char *name);   // starts a named group for debugging tools, NULL ends it
 void vk_barrier(VkCommandBuffer c, VkImage image, VkImageLayout from, VkImageLayout to);
-void vk_begin_rendering(VkCommandBuffer c, const struct image *target, VkAttachmentLoadOp load);
+void vk_begin_rendering(VkCommandBuffer c, const struct image *target, VkImageLayout layout, VkAttachmentLoadOp load);
 
 int vk_acquire(void);              // an output that the GPU and the compositor no longer use, or -1
 void vk_submit(uint32_t output);

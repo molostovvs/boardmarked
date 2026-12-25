@@ -1,8 +1,10 @@
 #version 460
+#extension GL_GOOGLE_include_directive : require
+#include "light.glsl"
 layout(binding = 3) uniform sampler2D spotTex;
 layout(push_constant) uniform Size { vec2 res; };
 layout(location = 0) in vec4 v;
-layout(location = 0) out vec2 o;   // r: light, g: how far out of focus
+layout(location = 0) out vec4 o;   // rb: light, g: how far out of focus
 
 const float F = 1500.0, YAW = radians(13.0);   // as in scene.vert
 
@@ -23,5 +25,6 @@ void main() {
 
     float light = 1.5 * line * (0.22 + 0.78 * pow(lam, 1.6)) * (0.35 + 0.65 * cav) * (0.25 + 0.75 * fog)
                 + 0.09 * lam * lam * lam * pow(cav, 1.5) * fog * (0.4 + 1.6 * spots);
-    o = vec2(light * (0.55 + 0.45 * cav), clamp((z - 35.0) / 50.0, 0.0, 1.0));
+    vec2 bytes = encode_light(light * (0.55 + 0.45 * cav));
+    o = vec4(bytes.x, clamp((z - 35.0) / 50.0, 0.0, 1.0), bytes.y, 1.0);
 }

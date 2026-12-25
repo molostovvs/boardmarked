@@ -21,23 +21,26 @@ static const uint32_t scene_vert[] = {
 #include "full.vert.inc"
 }, post_frag[] = {
 #include "post.frag.inc"
+}, composite_frag[] = {
+#include "composite.frag.inc"
 };
 
-enum { SCENE, QUARTER, BLUR, GLOW, WIDE, WIDE_BLUR, TARGETS };
-static const int divisor[TARGETS] = {1, 4, 4, 4, 16, 16};
+// The terrain is drawn into the output image, which the composite then replaces in place.
+enum { OUTPUT = -1, QUARTER, BLUR, GLOW, WIDE, WIDE_BLUR, TARGETS };
+static const int divisor[TARGETS] = {4, 4, 4, 16, 16};
 static struct image target[TARGETS];
 
-// Constants of post.frag, in the order of its constant_id.
-enum { DOWNSAMPLE, GAUSS, COMBINE, COMPOSITE };
+// The first four members are the constants of post.frag, in the order of its constant_id.
+enum { SHRINK_SCENE, SHRINK, GAUSS, COMBINE };
 enum { SOURCES = 3 };
 static const struct pass { int32_t mode; float dx, dy, sigma; int source[SOURCES], target; } passes[] = {
-    {DOWNSAMPLE, 0, 0, 1, {SCENE, SCENE, SCENE}, QUARTER},
-    {DOWNSAMPLE, 0, 0, 1, {QUARTER, QUARTER, QUARTER}, WIDE},
+    {SHRINK_SCENE, 0, 0, 1, {OUTPUT, OUTPUT, OUTPUT}, QUARTER},
+    {SHRINK, 0, 0, 1, {QUARTER, QUARTER, QUARTER}, WIDE},
     {GAUSS, 1, 0, 1.79f, {WIDE, WIDE, WIDE}, WIDE_BLUR},
     {GAUSS, 0, 1, 1.79f, {WIDE_BLUR, WIDE_BLUR, WIDE_BLUR}, WIDE},
     {GAUSS, 1, 0, 1.5f, {QUARTER, QUARTER, QUARTER}, BLUR},
     {COMBINE, 0, 1, 1.5f, {BLUR, QUARTER, WIDE}, GLOW},
-    {COMPOSITE, 0, 0, 1, {SCENE, GLOW, GLOW}, -1},      // to the output
+    {-1, 0, 0, 1, {GLOW, GLOW, GLOW}, OUTPUT},      // composite.frag
 };
 enum { PASSES = sizeof passes / sizeof *passes };
 
@@ -52,7 +55,7 @@ static VkDeviceSize frame_stride;
 static VkDeviceMemory target_memory;
 static VkSampler repeat, clamp;
 static VkPipelineLayout layout;
-static VkDescriptorSet set, pass_set[PASSES];
+static VkDescriptorSet set, pass_set[MAX_OUTPUTS][PASSES];
 static VkPipeline scene, post[PASSES];
 
 static void upload(void) {
@@ -105,9 +108,9 @@ static VkSampler sampler(VkSamplerAddressMode mode) {
 }
 
 static void write_image(VkDescriptorSet to, uint32_t binding, VkSampler s, const struct image *im) {
-    VkDescriptorImageInfo info = {s, im->view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    VkDescriptorImageInfo info = {s, im->view, s ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ_KHR};
     VkWriteDescriptorSet w = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = to, .dstBinding = binding, .descriptorCount = 1,
-                              .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &info};
+                              .descriptorType = s ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, .pImageInfo = &info};
     vkUpdateDescriptorSets(vk.dev, 1, &w, 0, NULL);
 }
 
@@ -116,24 +119,26 @@ static void create_descriptors(void) {
     const VkDescriptorType IMAGE = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     VkDescriptorSetLayoutBinding b[] = {
         {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1, V, NULL}, {1, IMAGE, 1, V, NULL}, {2, IMAGE, 1, V, NULL}, {3, IMAGE, 1, F, NULL}},
-        sources[] = {{0, IMAGE, 1, F, NULL}, {1, IMAGE, 1, F, NULL}, {2, IMAGE, 1, F, NULL}};
+        sources[] = {{0, IMAGE, 1, F, NULL}, {1, IMAGE, 1, F, NULL}, {2, IMAGE, 1, F, NULL},
+                     {SOURCES, VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, 1, F, NULL}};
     VkDescriptorSetLayoutCreateInfo li[] = {
         {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .bindingCount = 4, .pBindings = b},
-        {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .bindingCount = SOURCES, .pBindings = sources}};
-    VkDescriptorSetLayout sl[1 + PASSES];
+        {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .bindingCount = SOURCES + 1, .pBindings = sources}};
+    enum { SETS = 1 + MAX_OUTPUTS * PASSES };
+    VkDescriptorSetLayout sl[SETS];
     VK(vkCreateDescriptorSetLayout(vk.dev, &li[0], NULL, &sl[0]));
     VK(vkCreateDescriptorSetLayout(vk.dev, &li[1], NULL, &sl[1]));
-    for (int i = 2; i <= PASSES; i++) sl[i] = sl[1];
+    for (int i = 2; i < SETS; i++) sl[i] = sl[1];
     VkPushConstantRange size = {V | F, 0, 8};
     VkPipelineLayoutCreateInfo pi = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 2, .pSetLayouts = sl,
                                      .pushConstantRangeCount = 1, .pPushConstantRanges = &size};
     VK(vkCreatePipelineLayout(vk.dev, &pi, NULL, &layout));
-    VkDescriptorPoolSize ps[] = {{IMAGE, 3 + PASSES * SOURCES}, {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1}};
-    VkDescriptorPoolCreateInfo di = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 1 + PASSES, .poolSizeCount = 2, .pPoolSizes = ps};
+    VkDescriptorPoolSize ps[] = {{IMAGE, 3 + SETS * SOURCES}, {VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, SETS}, {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1}};
+    VkDescriptorPoolCreateInfo di = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = SETS, .poolSizeCount = 3, .pPoolSizes = ps};
     VkDescriptorPool pool;
     VK(vkCreateDescriptorPool(vk.dev, &di, NULL, &pool));
-    VkDescriptorSetAllocateInfo ai = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, .descriptorPool = pool, .descriptorSetCount = 1 + PASSES, .pSetLayouts = sl};
-    VkDescriptorSet sets[1 + PASSES];
+    VkDescriptorSetAllocateInfo ai = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, .descriptorPool = pool, .descriptorSetCount = SETS, .pSetLayouts = sl};
+    VkDescriptorSet sets[SETS];
     VK(vkAllocateDescriptorSets(vk.dev, &ai, sets));
     set = sets[0];
     memcpy(pass_set, sets + 1, sizeof pass_set);
@@ -152,17 +157,19 @@ static void create_descriptors(void) {
     write_image(set, 3, clamp, &spots);
 }
 
-static VkFormat target_format(int i) { return i == SCENE || i == GLOW ? VK_FORMAT_R16G16_SFLOAT : VK_FORMAT_R16_SFLOAT; }
+static VkFormat target_format(int i) { return i == OUTPUT ? VK_FORMAT_B8G8R8A8_UNORM : i == GLOW ? VK_FORMAT_R16G16_SFLOAT : VK_FORMAT_R16_SFLOAT; }
 
 static void create_pipelines(void) {
     scene = vk_pipeline(&(struct pipeline){.vert = scene_vert, .vert_size = sizeof scene_vert, .frag = scene_frag, .frag_size = sizeof scene_frag,
-        .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, .format = target_format(SCENE), .layout = layout});
+        .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, .format = target_format(OUTPUT), .layout = layout});
     static const VkSpecializationMapEntry e[] = {{0, offsetof(struct pass, mode), 4}, {1, offsetof(struct pass, dx), 4},
         {2, offsetof(struct pass, dy), 4}, {3, offsetof(struct pass, sigma), 4}};
     for (int i = 0; i < PASSES; i++)
-        post[i] = vk_pipeline(&(struct pipeline){.vert = full_vert, .vert_size = sizeof full_vert, .frag = post_frag, .frag_size = sizeof post_frag,
-            .constants = {4, e, sizeof *passes, &passes[i]}, .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
-            .format = passes[i].target < 0 ? VK_FORMAT_B8G8R8A8_UNORM : target_format(passes[i].target), .layout = layout});
+        post[i] = vk_pipeline(&(struct pipeline){.vert = full_vert, .vert_size = sizeof full_vert,
+            .frag = passes[i].target == OUTPUT ? composite_frag : post_frag,
+            .frag_size = passes[i].target == OUTPUT ? sizeof composite_frag : sizeof post_frag,
+            .constants = {passes[i].target == OUTPUT ? 0 : 4, e, sizeof *passes, &passes[i]},
+            .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, .format = target_format(passes[i].target), .layout = layout});
 }
 
 void terrain_open(void) {
@@ -179,39 +186,51 @@ static void record(uint32_t output) {
     vkCmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &set, 1, &(uint32_t){output * frame_stride});
 
     vk_label(c, "terrain");
-    vk_barrier(c, target[SCENE].image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-    vk_begin_rendering(c, &target[SCENE], VK_ATTACHMENT_LOAD_OP_CLEAR);
+    vk_barrier(c, out->image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    vk_begin_rendering(c, out, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_ATTACHMENT_LOAD_OP_CLEAR);
     vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, scene);
     vkCmdBindIndexBuffer(c, indices, 0, VK_INDEX_TYPE_UINT16);
     vkCmdDrawIndexed(c, INDICES, BANDS, 0, 0, 0);
     vkCmdEndRendering(c);
-    vk_barrier(c, target[SCENE].image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    vk_barrier(c, out->image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     vk_label(c, NULL);
 
     vk_label(c, "bloom");
     for (int i = 0; i < PASSES; i++) {
-        const struct image *to = passes[i].target < 0 ? out : &target[passes[i].target];
-        if (to == out) { vk_label(c, NULL); vk_label(c, "composite"); }
-        vk_barrier(c, to->image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-        vk_begin_rendering(c, to, VK_ATTACHMENT_LOAD_OP_DONT_CARE);
+        if (passes[i].target == OUTPUT) {
+            vk_label(c, NULL);
+            vk_label(c, "composite");
+            vk_barrier(c, out->image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ_KHR);
+            vk_begin_rendering(c, out, VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ_KHR, VK_ATTACHMENT_LOAD_OP_LOAD);
+        } else {
+            vk_barrier(c, target[passes[i].target].image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            vk_begin_rendering(c, &target[passes[i].target], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_ATTACHMENT_LOAD_OP_DONT_CARE);
+        }
         vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, post[i]);
-        vkCmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 1, 1, &pass_set[i], 0, NULL);
+        vkCmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 1, 1, &pass_set[output][i], 0, NULL);
         vkCmdDraw(c, 3, 1, 0, 0);
         vkCmdEndRendering(c);
-        if (to != out) vk_barrier(c, to->image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        if (passes[i].target != OUTPUT) vk_barrier(c, target[passes[i].target].image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
     vk_label(c, NULL);
-    vk_end(output);
+    vk_end(output, VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ_KHR);
 }
 
 void terrain_open_outputs(uint32_t w, uint32_t h) {
-    vk_open_outputs(w, h, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
+    vk_open_outputs(w, h, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT);
     for (int i = 0; i < TARGETS; i++)
         target[i] = (struct image){target_format(i), w / divisor[i], h / divisor[i], 1, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, 0, 0};
     target_memory = vk_allocate(target, TARGETS, NULL);
-    for (int i = 0; i < PASSES; i++)
-        for (int k = 0; k < SOURCES; k++) write_image(pass_set[i], k, clamp, &target[passes[i].source[k]]);
-    for (uint32_t i = 0; i < vk.count; i++) record(i);
+    for (uint32_t o = 0; o < vk.count; o++) {
+        for (int i = 0; i < PASSES; i++) {
+            for (int k = 0; k < SOURCES; k++) {
+                int from = passes[i].source[k];
+                write_image(pass_set[o][i], k, clamp, from == OUTPUT ? &vk.out[o] : &target[from]);
+            }
+            write_image(pass_set[o][i], SOURCES, NULL, &vk.out[o]);
+        }
+        record(o);
+    }
 }
 
 void terrain_close_outputs(void) {
