@@ -1,0 +1,178 @@
+{
+ "userName": "boardmarked",
+ "date": "2026-12-25",
+ "numShaders": 1,
+ "shaders": [
+  {
+   "ver": "0.1",
+   "info": {
+    "id": "tSt003",
+    "date": "1700000000",
+    "viewed": 1,
+    "name": "Inputs",
+    "username": "boardmarked",
+    "description": "",
+    "likes": 0,
+    "published": 3,
+    "flags": 0,
+    "usePreview": 0,
+    "tags": [],
+    "hasliked": 0
+   },
+   "renderpass": [
+    {
+     "inputs": [
+      {
+       "id": 48,
+       "src": "/media/a/f735bee5b64ef98879dc618b016ecf7939a5756040c2cde21ccb15e69a6e1cfb.png",
+       "ctype": "texture",
+       "channel": 0,
+       "sampler": {
+        "filter": "mipmap",
+        "wrap": "repeat",
+        "vflip": "false",
+        "srgb": "false",
+        "internal": "byte"
+       },
+       "published": 1
+      },
+      {
+       "id": 257,
+       "src": "/media/previz/buffer00.png",
+       "ctype": "buffer",
+       "channel": 1,
+       "sampler": {
+        "filter": "linear",
+        "wrap": "clamp",
+        "vflip": "true",
+        "srgb": "false",
+        "internal": "byte"
+       },
+       "published": 1
+      },
+      {
+       "id": 23,
+       "src": "/media/a/793a105653fbdadabdc1325ca08675e1ce48ae5f12e37973829c87bea4be3232.png",
+       "ctype": "cubemap",
+       "channel": 2,
+       "sampler": {
+        "filter": "linear",
+        "wrap": "clamp",
+        "vflip": "false",
+        "srgb": "false",
+        "internal": "byte"
+       },
+       "published": 1
+      },
+      {
+       "id": 35,
+       "src": "/media/a/27012b4eadd0c3ce12498b867058e4f717ce79e10a99568cca461682d84a4b04.bin",
+       "ctype": "volume",
+       "channel": 3,
+       "sampler": {
+        "filter": "mipmap",
+        "wrap": "repeat",
+        "vflip": "true",
+        "srgb": "false",
+        "internal": "byte"
+       },
+       "published": 1
+      }
+     ],
+     "outputs": [
+      {
+       "id": 37,
+       "channel": 0
+      }
+     ],
+     "code": "// Shows each input in a tile. (c) boardmarked, CC BY 4.0\nfloat noise(vec3 x)       // two slices of 3D noise with one lookup\n{\n    vec3 i = floor(x), f = fract(x);\n    f = f * f * (3.0 - 2.0 * f);\n    vec2 uv = i.xy + vec2(37.0, 17.0) * i.z + f.xy;\n    vec2 rg = textureLod(iChannel0, (uv + 0.5) / 256.0, 0.0).yx;\n    return mix(rg.x, rg.y, f.z);\n}\n\nvec3 reflection(samplerCube room, vec3 d) { return texture(room, d).rgb; }\n\nvoid mainImage( out vec4 fragColor, in vec2 fragCoord )\n{\n    vec2 uv = fragCoord / iResolution.xy, tile = floor(uv * 2.0), p = fract(uv * 2.0);\n    vec3 c;\n    if (tile == vec2(0.0, 0.0)) c = vec3(noise(vec3(8.0 * p, iTime)));\n    if (tile == vec2(1.0, 0.0)) c = texture(iChannel1, p).rgb;\n    if (tile == vec2(0.0, 1.0)) c = reflection(iChannel2, normalize(vec3(2.0 * p - 1.0, 0.7)));\n    if (tile == vec2(1.0, 1.0)) c = texture(iChannel3, vec3(p, 0.1 * iTime)).rrr;\n    fragColor = vec4(c, 1.0);\n}\n",
+     "name": "Image",
+     "description": "",
+     "type": "image"
+    },
+    {
+     "inputs": [
+      {
+       "id": 13,
+       "src": "https://soundcloud.com/someone/something",
+       "ctype": "musicstream",
+       "channel": 0,
+       "sampler": {
+        "filter": "linear",
+        "wrap": "clamp",
+        "vflip": "true",
+        "srgb": "false",
+        "internal": "byte"
+       },
+       "published": 1
+      },
+      {
+       "id": 33,
+       "src": "/presets/tex00.jpg",
+       "ctype": "keyboard",
+       "channel": 1,
+       "sampler": {
+        "filter": "nearest",
+        "wrap": "clamp",
+        "vflip": "false",
+        "srgb": "false",
+        "internal": "byte"
+       },
+       "published": 1
+      },
+      {
+       "id": 5,
+       "src": "/media/a/8979352a182bde7c3c651ba2b2f4e0615de819585cc37b7175bcefbca15a6683.jpg",
+       "ctype": "texture",
+       "channel": 2,
+       "sampler": {
+        "filter": "mipmap",
+        "wrap": "repeat",
+        "vflip": "true",
+        "srgb": "false",
+        "internal": "byte"
+       },
+       "published": 1
+      }
+     ],
+     "outputs": [
+      {
+       "id": 257,
+       "channel": 0
+      }
+     ],
+     "code": "#define KEY(k) texelFetch(iChannel1, ivec2(k, 0), 0).x\nvoid mainImage( out vec4 fragColor, in vec2 fragCoord )\n{\n    vec2 uv = fragCoord / iResolution.xy;\n    float loud = texture(iChannel0, vec2(uv.x, 0.25)).x, wave = texture(iChannel0, vec2(uv.x, 0.75)).x;\n    fragColor = vec4(step(uv.y, loud) * 0.5, smoothstep(0.02, 0.0, abs(uv.y - wave)), KEY(32), 1.0);\n}\n",
+     "name": "Buf A",
+     "description": "",
+     "type": "buffer"
+    },
+    {
+     "inputs": [],
+     "outputs": [
+      {
+       "id": 38,
+       "channel": 0
+      }
+     ],
+     "code": "vec2 mainSound( int samp, float time )\n{\n    return vec2(sin(440.0 * time));\n}",
+     "name": "Sound",
+     "description": "",
+     "type": "sound"
+    },
+    {
+     "inputs": [],
+     "outputs": [
+      {
+       "id": 41,
+       "channel": 0
+      }
+     ],
+     "code": "void mainCubemap( out vec4 c, in vec2 p, in vec3 o, in vec3 d ) { c = vec4(d, 1.0); }",
+     "name": "Cube A",
+     "description": "",
+     "type": "cubemap"
+    }
+   ]
+  }
+ ]
+}

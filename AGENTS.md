@@ -8,7 +8,8 @@ change has to keep GPU time, video memory, RAM, CPU and wakeups at or below what
   loop, `monitor.c` decides for one monitor what to draw and when.
 - `scenes/` — the scenes that come with boardmarked.
 - `crates/` — Rust: `boardmarked` (library), `boardmarked-cli` (the `boardmarked` command and its MCP server),
-  `boardmarked-gui`.
+  `boardmarked-gui`. `cargo run --example generate -- DIR` writes the shell completions and the man pages.
+- `skills/` — for agents of the users, not of this project.
 - `docs/config.md`, `docs/scenes.md`, `docs/ipc.md` — the formats. They are the contract between the parts: change
   the document and every reader of the format in the same commit.
 
@@ -21,6 +22,7 @@ meson setup build
 ninja -C build
 meson test -C build
 BOARDMARKED_DATA=$PWD/build build/src/boardmarkedd
+cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
 ```
 
 `tests/look.py` and `tests/cover.py` need a GPU and a desktop: run them by hand.
