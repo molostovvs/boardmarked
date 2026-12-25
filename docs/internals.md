@@ -40,7 +40,7 @@ so this is where to look when something seems pointless. Each entry starts with 
   after each one, and before the files are read: a change in between would be lost.
 - `is_helper_file_of_an_editor`: editors put hidden and backup files next to the one they save.
 - `crash_open`: after a crash systemd starts the daemon again, and the scene that broke the graphics driver would break it
-  again, until systemd gives up. So the daemon leaves the names of the scenes on screen in a file, and does not open them.
+  again, until systemd gives up. So the daemon leaves the names of the scenes on screen in a file, and does not open those again.
 - `crash_enter_thread`: a full stack leaves no room for the signal handler, so each thread needs another stack for it.
 
 ## Vulkan
@@ -60,6 +60,7 @@ so this is where to look when something seems pointless. Each entry starts with 
   images. The one that the image had before is free: `vk_acquire` waits for the submission that waited for it.
 - `FRAMES_BETWEEN_TIMED_ONES`: timestamps make a frame about 2 % longer.
 - `VK_IMAGE_LAYOUT_PRESENT_SRC_KHR` needs no stage in `vk_barrier`, because the semaphore for presenting covers it.
+
 ## Terrain
 
 ## Shader engine
