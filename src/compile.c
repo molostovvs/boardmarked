@@ -305,7 +305,7 @@ static void add_errors(char *text, char *error, size_t size) {
         }
 }
 
-static bool finish_glslc(struct job *j, char *error, size_t size) {
+static bool finish_glslc(struct job *j, const char *scene, char *error, size_t size) {
     int status = -1;
     size_t n = 0;
     if (j->pid) while (waitpid(j->pid, &status, 0) < 0 && errno == EINTR) {}
@@ -317,7 +317,7 @@ static bool finish_glslc(struct job *j, char *error, size_t size) {
         char *text = read_all(j->err, &n);
         size_t before = strlen(error);
         add_errors(text, error, size);
-        if (strlen(error) == before) snprintf(error + before, size - before, "%s%s: glslc failed", before ? "\n" : "", j->file);
+        if (strlen(error) == before) snprintf(error + before, size - before, "%s%s/%s: glslc failed", before ? "\n" : "", scene, j->file);
         free(text);
     }
     free(raw.code);
@@ -391,7 +391,7 @@ bool compile_shaders(const struct scene_info *info, const struct passes *passes,
     for (int i = 0; i < count; i++) {
         struct job *j = &jobs[i];
         if (j->in) {
-            bool good = finish_glslc(j, error, size);
+            bool good = finish_glslc(j, info->id, error, size);
             if (good && have_cache) store(cache, names[i], j->shader);
             stored |= good;
             ok &= good;
