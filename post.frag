@@ -1,13 +1,11 @@
 #version 460
-#extension GL_GOOGLE_include_directive : require
-#include "light.glsl"
-// The passes between the terrain and the composite. The constants select one, so each pipeline holds only its own code.
+// The passes that make the glow. The constants select one, so each pipeline holds only its own code.
 layout(constant_id = 0) const int MODE = 0;
 layout(constant_id = 1) const float DX = 0.0;       // blur direction in texels
 layout(constant_id = 2) const float DY = 0.0;
 layout(constant_id = 3) const float SIGMA = 1.0;
-const int SHRINK_SCENE = 0, SHRINK = 1, GAUSS = 2;   // else combine
-layout(binding = 3) uniform sampler2D spotTex;
+const int SHRINK = 0, BLUR = 1;                     // else combine
+layout(set = 0, binding = 3) uniform sampler2D spotTex;
 layout(set = 1, binding = 0) uniform sampler2D src;
 layout(set = 1, binding = 1) uniform sampler2D sharp;   // combine: 1/4 size, unblurred
 layout(set = 1, binding = 2) uniform sampler2D wide;    // combine: 1/16 size, blurred
@@ -25,19 +23,24 @@ float blur() {
 }
 
 void main() {
-    if (MODE == SHRINK_SCENE || MODE == SHRINK) {   // 4 x 4 texels to one
+    if (MODE == SHRINK) {                           // 4 x 4 texels to one, and blur across
         vec2 t = 1.0 / vec2(textureSize(src, 0));
-        vec4 mean = 0.25 * (texture(src, uv + t * vec2(-1, -1)) + texture(src, uv + t * vec2(1, -1))
-                          + texture(src, uv + t * vec2(-1, 1)) + texture(src, uv + t * vec2(1, 1)));
-        o = vec4(MODE == SHRINK_SCENE ? decode_light(mean) : mean.r);
+        float sum = 0.0, w = 0.0;
+        for (int i = -5; i <= 5; i++) {
+            float k = exp(-0.5 * float(i * i) / (SIGMA * SIGMA)), x = float(i) * 4.0;
+            sum += 0.25 * k * (texture(src, uv + t * vec2(x - 1.0, -1)).r + texture(src, uv + t * vec2(x + 1.0, -1)).r
+                             + texture(src, uv + t * vec2(x - 1.0, 1)).r + texture(src, uv + t * vec2(x + 1.0, 1)).r);
+            w += k;
+        }
+        o = vec4(sum / w);
         return;
     }
-    if (MODE == GAUSS) {
+    if (MODE == BLUR) {
         o = vec4(blur());
         return;
     }
     float spots = texture(spotTex, uv).r;
     spots *= spots;
-    o.r = texture(sharp, uv).r * 1.6;                                               // out of focus terrain
-    o.g = (blur() * 0.9 + texture(wide, uv).r * 1.3) * (0.3 + 0.7 * spots);         // light around bright terrain
+    o.r = texture(sharp, uv).r * 1.6;                                              // out of focus terrain
+    o.g = (blur() * 0.9 + texture(wide, uv).r * 1.3) * (0.3 + 0.7 * spots);        // light around bright terrain
 }

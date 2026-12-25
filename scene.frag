@@ -1,30 +1,23 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
-#include "light.glsl"
-layout(binding = 3) uniform sampler2D spotTex;
-layout(push_constant) uniform Size { vec2 res; };
-layout(location = 0) in vec4 v;
-layout(location = 0) out vec4 o;   // rb: light, g: how far out of focus
-
-const float F = 1500.0, YAW = radians(13.0);   // as in scene.vert
+#include "line.glsl"
+// The full-size terrain and the final picture in one pass.
+layout(set = 1, binding = 0) uniform sampler2D glow;   // r: out of focus terrain, g: light around bright terrain
+layout(location = 0) out vec4 o;
 
 void main() {
-    float s = res.y / 1440.0;
     float z = 1.0 / gl_FragCoord.w;
-    float cav = max(v.z, 0.0);                      // interpolation can reach below 0, and pow() is NaN there
-    float along = z * (cos(YAW) - (gl_FragCoord.x - res.x * 0.45) / (F * s) * sin(YAW));
-    float g = pow(along, 0.45) / (0.45 * 0.115);
-    float gm = length(vec2(dFdx(g), dFdy(g))) * s + 1e-6;
-    float line = clamp(1.0 - (abs(g - round(g)) / gm - 0.5), 0.0, 1.0) * (1.0 - smoothstep(0.5, 0.8, gm))
-               * smoothstep(0.01, 0.07, v.w);   // edge-on lines would flicker as dotted pixels
+    float g = line_coordinate(z), unit = line_unit(vec2(dFdx(g), dFdy(g)));
+    float light = clamp(1.5 - abs(g - round(g)) / unit, 0.0, 1.0) * line_fade(unit) * v.x + v.y;
 
-    float lam = clamp(dot(normalize(vec3(v.xy, 1.0)), normalize(vec3(-0.55, 0.45, 0.70))), 0.0, 1.0);
-    float fog = exp(-(z - 8.0) / 55.0);
-    float spots = texture(spotTex, gl_FragCoord.xy / res).r;
-    spots *= spots;
-
-    float light = 1.5 * line * (0.22 + 0.78 * pow(lam, 1.6)) * (0.35 + 0.65 * cav) * (0.25 + 0.75 * fog)
-                + 0.09 * lam * lam * lam * pow(cav, 1.5) * fog * (0.4 + 1.6 * spots);
-    vec2 bytes = encode_light(light * (0.55 + 0.45 * cav));
-    o = vec4(bytes.x, clamp((z - 35.0) / 50.0, 0.0, 1.0), bytes.y, 1.0);
+    vec2 uv = gl_FragCoord.xy / res, far = texture(glow, uv).rg;
+    float img = mix(light, far.r, clamp((z - 35.0) / 50.0, 0.0, 1.0)) + far.g;
+    vec2 d = vec2((uv.x - 0.5) * 1.3, (uv.y - 0.45) * 1.6);
+    img *= clamp(1.0 - 0.55 * dot(d, d), 0.25, 1.0);
+    img = (1.0 - exp(-img * 1.35)) * 0.86 + 0.012;
+    // static grain: hides 8-bit banding in the dark gradients
+    vec3 p = fract(vec3(gl_FragCoord.x, res.y - gl_FragCoord.y, gl_FragCoord.x) * 0.1031);
+    p += dot(p, p.yzx + 33.33);
+    img += (fract((p.x + p.y) * p.z) - 0.5) * 4.0 / 255.0;
+    o = vec4(img * vec3(0.985, 0.99, 1.0), 1.0);
 }

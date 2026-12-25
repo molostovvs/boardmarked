@@ -19,7 +19,7 @@ struct image {
 struct pipeline {
     const uint32_t *vert, *frag;   // SPIR-V
     size_t vert_size, frag_size;
-    VkSpecializationInfo constants;   // of the fragment shader
+    VkSpecializationInfo constants;   // of both shaders
     VkPrimitiveTopology topology;
     VkFormat format;
     VkPipelineLayout layout;
@@ -38,7 +38,7 @@ _Noreturn void die(const char *message);
 void vk_check(VkResult result, const char *call);
 
 void vk_open(struct wl_display *display, struct wl_surface *surface);   // both NULL: offscreen
-void vk_open_outputs(uint32_t w, uint32_t h, VkImageUsageFlags usage);
+void vk_open_outputs(uint32_t w, uint32_t h);
 void vk_close_outputs(void);       // the compositor keeps showing the last frame
 
 VkBuffer vk_buffer(VkDeviceSize size, VkBufferUsageFlags usage);
@@ -51,10 +51,10 @@ VkPipeline vk_pipeline(const struct pipeline *p);
 VkCommandBuffer vk_begin_once(void);
 void vk_end_once(VkCommandBuffer c);     // submits, waits, and makes the copies visible
 VkCommandBuffer vk_begin(uint32_t output);   // the commands that draw this output, recorded once
-void vk_end(uint32_t output, VkImageLayout from);
+void vk_end(uint32_t output);
 void vk_label(VkCommandBuffer c, const char *name);   // starts a named group for debugging tools, NULL ends it
 void vk_barrier(VkCommandBuffer c, VkImage image, VkImageLayout from, VkImageLayout to);
-void vk_begin_rendering(VkCommandBuffer c, const struct image *target, VkImageLayout layout, VkAttachmentLoadOp load);
+void vk_begin_rendering(VkCommandBuffer c, const struct image *target, VkAttachmentLoadOp load);   // clears to 0
 
 int vk_acquire(void);              // an output that the GPU and the compositor no longer use, or -1
 void vk_submit(uint32_t output);
