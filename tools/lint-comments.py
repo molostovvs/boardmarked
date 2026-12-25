@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
 import pathlib, re, subprocess, sys
 
-from pygments import lexers
-from pygments.token import Comment, String
+SKIPPED = 77
+try:
+    from pygments import lexers
+    from pygments.token import Comment, String
+except ModuleNotFoundError:
+    print("skipped: the Python package pygments is missing")
+    sys.exit(SKIPPED)
 
 STRING = r'"(?:\\.|[^"\\])*"'
 CHARACTER = r"'(?:\\[^\n']+|[^\\'\n])'"

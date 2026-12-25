@@ -371,9 +371,9 @@ static int listen_at(const char *directory, const char *name) {
     return fd;
 }
 
-static void print_workspace(FILE *to, const char *name, const char *monitor, int windows, bool fullscreen) {
-    fprintf(to, "{\n    \"id\": 1,\n    \"name\": \"%s\",\n    \"monitor\": \"%s\",\n    \"windows\": %d,\n    \"hasfullscreen\": %s\n}",
-            name, monitor, windows, fullscreen ? "true" : "false");
+static void print_workspace(FILE *to, const char *name, const char *monitor, int windows, bool fullscreen, const char *title) {
+    fprintf(to, "{\n    \"id\": 1,\n    \"name\": \"%s\",\n    \"monitor\": \"%s\",\n    \"windows\": %d,\n    \"hasfullscreen\": %s,\n    \"lastwindowtitle\": \"%s\"\n}",
+            name, monitor, windows, fullscreen ? "true" : "false", title ? title : "");
 }
 
 static void print_answer(FILE *to) {
@@ -387,15 +387,15 @@ static void print_answer(FILE *to) {
         comma = ",";
     }
     fputs("]\n\n\n[", to);
-    print_workspace(to, "hidden", "DP-1", 5, true);
+    print_workspace(to, "hidden", "DP-1", 5, true, "vim");
     wl_list_for_each(s, &desktop.screens, link) {
         char name[64];
         snprintf(name, sizeof name, "on %s", s->name);
         fputs(",", to);
-        print_workspace(to, name, s->name, s->windows, s->fullscreen);
+        print_workspace(to, name, s->name, s->windows, s->fullscreen, s->title_of_last_window);
         if (!s->special_windows) continue;
         fputs(",", to);
-        print_workspace(to, "special:magic", s->name, s->special_windows, false);
+        print_workspace(to, "special:magic", s->name, s->special_windows, false, "music");
     }
     fputs("]", to);
 }
@@ -546,29 +546,40 @@ int end_of_daemon(void) {
     return WIFEXITED(desktop.wait_status) ? WEXITSTATUS(desktop.wait_status) : -WTERMSIG(desktop.wait_status);
 }
 
-struct conversation { char text[8192]; size_t length; bool done; };
-
 static int on_answer(int fd, uint32_t mask, void *data) {
     struct conversation *c = data;
     ssize_t n = recv(fd, c->text + c->length, sizeof c->text - 1 - c->length, 0);
-    if (n > 0) c->length += n; else c->done = true;
+    if (n > 0) c->length += n;
+    c->ended = n <= 0;
+    if (c->ended) wl_event_source_fd_update(c->source, 0);
     return 0;
 }
 
-const char *request(const char *line) {
-    static struct conversation c;
-    c = (struct conversation){0};
+struct conversation *say(const char *line) {
     struct sockaddr_un address = {.sun_family = AF_UNIX};
     snprintf(address.sun_path, sizeof address.sun_path, "%s/boardmarked.sock", desktop.dir);
-    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-    CHECK(!connect(fd, (struct sockaddr *)&address, sizeof address));
-    CHECK(send(fd, line, strlen(line), MSG_NOSIGNAL) == (ssize_t)strlen(line) && send(fd, "\n", 1, MSG_NOSIGNAL) == 1);
-    struct wl_event_source *source = wl_event_loop_add_fd(desktop.loop, fd, WL_EVENT_READABLE, on_answer, &c);
-    WAIT(c.done);
+    struct conversation *c = calloc(1, sizeof *c);
+    c->fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    CHECK(!connect(c->fd, (struct sockaddr *)&address, sizeof address));
+    CHECK(send(c->fd, line, strlen(line), MSG_NOSIGNAL) == (ssize_t)strlen(line) && send(c->fd, "\n", 1, MSG_NOSIGNAL) == 1);
+    c->source = wl_event_loop_add_fd(desktop.loop, c->fd, WL_EVENT_READABLE, on_answer, c);
+    return c;
+}
+
+void hang_up(struct conversation *c) {
+    wl_event_source_remove(c->source);
+    close(c->fd);
+    free(c);
+}
+
+const char *request(const char *line) {
+    static char answer[sizeof ((struct conversation *)0)->text];
+    struct conversation *c = say(line);
+    WAIT(c->ended);
     take_frames_sent_earlier();
-    wl_event_source_remove(source);
-    close(fd);
-    return c.text;
+    strcpy(answer, c->text);
+    hang_up(c);
+    return answer;
 }
 
 const char *field(const char *output, const char *key) {
