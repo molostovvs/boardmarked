@@ -14,6 +14,7 @@ enum cover { COVER_UNKNOWN = -1, COVER_NONE, COVER_WINDOW, COVER_FULLSCREEN };
 // dead session.
 bool hypr_find(struct hypr *h, const char *runtime_dir, pid_t compositor);
 bool hypr_connect(struct hypr *h);
+void hypr_disconnect(struct hypr *h);
 // Reads the waiting events. Returns whether one of them can change what is covered. Closes a lost connection.
 bool hypr_read(struct hypr *h);
 // The answer with the state of all monitors, for hypr_cover. NULL when Hyprland does not answer. The caller frees it.

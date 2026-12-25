@@ -40,6 +40,11 @@ static int open_socket(const struct hypr *h, const char *name) {
 
 bool hypr_connect(struct hypr *h) { return (h->events = open_socket(h, ".socket2.sock")) >= 0; }
 
+void hypr_disconnect(struct hypr *h) {
+    if (h->events >= 0) close(h->events);
+    h->events = -1;
+}
+
 // These come often, for example with every new title of a terminal, and never change what is covered.
 static bool is_noise(const char *event) {
     static const char *const names[] = {"windowtitle", "activewindow", "activelayout", "openlayer", "closelayer", "bell"};
@@ -53,8 +58,7 @@ bool hypr_read(struct hypr *h) {
     ssize_t n = recv(h->events, b, sizeof b - 1, MSG_DONTWAIT);
     if (n < 0 && errno == EAGAIN) return false;
     if (n <= 0) {
-        close(h->events);
-        h->events = -1;
+        hypr_disconnect(h);
         return true;
     }
     b[n] = 0;

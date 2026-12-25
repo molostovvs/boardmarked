@@ -63,6 +63,7 @@ struct monitor {
     double seconds;                            // animation time
     int64_t frames;
     bool dirty;                                // draw one frame even when nothing moves
+    bool between_ticks;                        // the next frame shows a change and does not move the animation
     double next;                               // when the next frame is due
     double keep;                               // keep the images until then, because more changes may follow
     double gpu_ms;                             // of the last frame before the images were closed

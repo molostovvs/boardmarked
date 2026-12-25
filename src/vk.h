@@ -1,5 +1,6 @@
 // Vulkan 1.3 device, output images, memory and submission. Knows nothing about what is drawn.
 #pragma once
+#include <stdbool.h>
 #include <stdint.h>
 #include <vulkan/vulkan.h>
 
@@ -36,7 +37,8 @@ struct output {
     VkSurfaceKHR surface;          // NULL: offscreen
     uint32_t count;
     struct image image[MAX_IMAGES];
-    int stale;                     // the swapchain no longer fits the surface, open the output again
+    bool out_of_date;              // the swapchain cannot show frames any more, the last one is lost: open the output again
+    bool suboptimal;               // it still shows them, a new one would do it better
     int variant;                   // 0 or 1: which of an image's two recordings vk_begin, vk_end and vk_submit use
 
     // private to vk.c

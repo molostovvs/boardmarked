@@ -17,6 +17,7 @@ struct desktop desktop;
 struct monitor *monitors;
 
 static const double LINGER = 1;      // seconds to keep the images after a change of settings: a slider sends many
+static const double RATE_OF_CHANGES = 30;   // frames per second that show changes of the settings
 static const double PATIENCE = 1;    // seconds without interest from the compositor until the images go
 
 static double seconds_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
@@ -142,6 +143,7 @@ struct monitor *monitor_add(struct wl_registry *registry, uint32_t id, uint32_t 
     struct monitor *m = calloc(1, sizeof *m), **end = &monitors;
     m->id = id;
     m->gpu_ms = -1;
+    m->cover = COVER_UNKNOWN;
     snprintf(m->name, sizeof m->name, "output-%u", id);
     m->output = wl_registry_bind(registry, id, &wl_output_interface, version < 4 ? version : 4);
     wl_output_add_listener(m->output, &output_listener, m);
@@ -307,6 +309,7 @@ static void drop_ready_scene(struct monitor *m) {
 static void drop_scene(struct monitor *m) {
     if (!m->scene) return;
     close_images(m);
+    m->gpu_ms = -1;
     m->scene->type->close(m->scene);
     m->scene = NULL;
     *m->on_screen = 0;
@@ -501,9 +504,7 @@ void monitor_remove(struct monitor *m) {
 
 void monitor_watch(struct monitor *m, struct watcher *w) {
     if (m->scene) watch_directory(w, m->info.dir, &m->changed);
-    if (!*m->tried_dir || (m->scene && !strcmp(m->tried_dir, m->info.dir))) return;
-    watch_file(w, m->tried_dir, &m->changed);
-    watch_directory(w, m->tried_dir, &m->changed);
+    if (*m->tried_dir && (!m->scene || strcmp(m->tried_dir, m->info.dir))) watch_directory(w, m->tried_dir, &m->changed);
 }
 
 // ---- drawing
@@ -518,30 +519,31 @@ static bool is_moving(const struct monitor *m) { return m->scene && monitor_rate
 static void draw(struct monitor *m, double now, bool moving) {
     if (!m->open) open_images(m);
     double rate = monitor_rate(m);
-    m->next = tick_after(now, moving ? rate : 30);
+    m->next = tick_after(now, moving ? rate : RATE_OF_CHANGES);
     int image = vk_acquire(&m->out);
     if (image < 0) return;
     // Time comes from the frames, so a wallpaper that was hidden goes on where it stopped.
-    double step = moving && m->frames ? m->speed / rate : 0;
+    double step = moving && m->frames && !m->between_ticks ? m->speed / rate : 0;
+    m->between_ticks = false;
     m->seconds += step;
     m->drawn = now;
     m->shown = wl_surface_frame(m->surface);
     wl_callback_add_listener(m->shown, &shown_listener, m);
     m->scene->type->frame(m->scene, image, &(struct moment){m->seconds, step, rate > 0 ? rate : 30, m->frames++});
     vk_submit(&m->out, image);
-    m->dirty = m->out.stale;
+    m->dirty = m->out.out_of_date;
     // At the full rate of the monitor, the compositor sets the pace.
     if (moving && m->refresh > 0 && rate >= m->refresh * 0.98) m->next = now;
 }
 
 double monitor_update(struct monitor *m, double now, bool *events) {
     double rotation = rotate(m, now);
-    if (m->open && m->out.stale) {
+    if (m->open && m->out.out_of_date) {
         close_images(m);
         forget_callback(m);          // a present that failed never committed it
     }
     bool moving = is_moving(m);
-    if (m->open && (m->ready || m->misfit || m->asleep || (!moving && !m->dirty && now >= m->keep))) {
+    if (m->open && (m->ready || m->misfit || m->out.suboptimal || m->asleep || (!moving && !m->dirty && now >= m->keep))) {
         // Hyprland 0.57 can stop updating the surface for good when a new swapchain replaces one whose last frame is not
         // on the screen yet.
         if (m->shown && now < m->drawn + PATIENCE) {
@@ -556,14 +558,18 @@ double monitor_update(struct monitor *m, double now, bool *events) {
     }
     if (!m->scene || !m->logical_w) return rotation;
 
+    if (moving && m->dirty && m->next > now + 3 / RATE_OF_CHANGES) {
+        m->next = tick_after(now, RATE_OF_CHANGES);
+        m->between_ticks = true;
+    }
     if (!moving && !m->dirty) m->next = 0;
     else if (now >= m->next && !m->shown) draw(m, now, moving);
     if (!moving && !m->dirty) return m->open ? fmin(rotation, m->keep) : rotation;
-    if (now < m->next) return m->next;
+    if (now < m->next) return fmin(rotation, m->next);
     *events = true;                  // the frame is due, but the compositor has not shown the last one yet
     if (!m->open) return INFINITY;
     m->asleep = now >= m->drawn + PATIENCE;
-    return m->asleep ? now : m->drawn + PATIENCE;
+    return m->asleep ? now : fmin(rotation, m->drawn + PATIENCE);
 }
 
 const char *monitor_state(const struct monitor *m) {

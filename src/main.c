@@ -21,7 +21,7 @@
 #undef namespace
 
 static const double SETTLE = 0.02;         // seconds from a change of a file to reading it: editors make several
-static const double RETRY = 5;             // seconds between attempts to reach Hyprland
+static const double RETRY = 1;             // seconds between attempts to reach Hyprland
 static const double ANSWER = 4;            // seconds that a request waits for a scene to open
 
 static char config_path[PATH_MAX], *config_text, config_error[1024];
@@ -102,16 +102,20 @@ static void reload(bool reopen) {
 
 static bool settings_open;
 
-static void ask_hyprland(void) {
-    char *answer = hypr.events >= 0 ? hypr_ask(&hypr) : NULL;
-    bool known = !monitors;
+static bool ask_hyprland(void) {
+    if (hypr.events < 0) hypr_connect(&hypr);
+    bool connected = hypr.events >= 0;
+    char *answer = connected ? hypr_ask(&hypr) : NULL;
+    bool answered = answer, known = !monitors;
     for (struct monitor *m = monitors; m; m = m->next_monitor) {
-        m->cover = answer ? hypr_cover(answer, m->name, settings_open) : COVER_UNKNOWN;
+        if (answered) m->cover = hypr_cover(answer, m->name, settings_open);
+        else if (!connected) m->cover = COVER_UNKNOWN;
         known |= m->cover != COVER_UNKNOWN;      // one that comes or goes may be unknown for a moment
     }
     free(answer);
     if (!known && !hypr_warned) fprintf(stderr, "warning: no answer from Hyprland, drawing even when covered\n");
     hypr_warned = !known;
+    return answered;
 }
 
 static void find_hyprland(void) {
@@ -123,13 +127,27 @@ static void find_hyprland(void) {
 
 // ---- status
 
+static int length_of_utf8_character(const char *text) {
+    const unsigned char *s = (const unsigned char *)text;
+    int length = *s < 0x80 ? 1 : *s < 0xc2 ? 0 : *s < 0xe0 ? 2 : *s < 0xf0 ? 3 : *s < 0xf5 ? 4 : 0;
+    for (int i = 1; i < length; i++)
+        if ((s[i] & 0xc0) != 0x80) return 0;
+    bool too_long = (*s == 0xe0 && s[1] < 0xa0) || (*s == 0xf0 && s[1] < 0x90);
+    bool surrogate = *s == 0xed && s[1] >= 0xa0, beyond_unicode = *s == 0xf4 && s[1] >= 0x90;
+    return too_long || surrogate || beyond_unicode ? 0 : length;
+}
+
 static void print_string(FILE *f, const char *s) {
+    static const char replacement_character[] = "\xef\xbf\xbd";
     if (!s || !*s) { fputs("null", f); return; }
     fputc('"', f);
-    for (; *s; s++)
+    for (int length; *s; s += length ? length : 1) {
+        length = length_of_utf8_character(s);
         if (*s == '"' || *s == '\\') fprintf(f, "\\%c", *s);
-        else if ((unsigned char)*s < ' ') fprintf(f, "\\u%04x", *s);
-        else fputc(*s, f);
+        else if (length == 1 && *s < ' ') fprintf(f, "\\u%04x", *s);
+        else if (length) fwrite(s, 1, length, f);
+        else fputs(replacement_character, f);
+    }
     fputc('"', f);
 }
 
@@ -316,7 +334,7 @@ static int run(void) {
 
     enum { WAYLAND, HYPRLAND, FILES, LOADED, IPC, FDS = IPC + IPC_FDS };
     struct pollfd fds[FDS];
-    double read_files = INFINITY, retry = 0;
+    double read_files = INFINITY, ask = 0;
     while (!quit) {
         if (wl_display_dispatch_pending(wl) < 0) die("the connection to the compositor is lost");
         double now = seconds_now();
@@ -335,16 +353,14 @@ static int run(void) {
             hidden |= !monitor_visible(m);
         }
         if (fresh) watch_files();
-        if (*hypr.dir && ((hypr.events < 0 && now >= retry) || fresh)) {
-            if (hypr.events < 0) hypr_connect(&hypr);
-            ask_hyprland();
-            retry = now + RETRY;
-        }
+        if (fresh) ask = now;
+        if (*hypr.dir && now >= ask) ask = ask_hyprland() ? INFINITY : now + RETRY;
 
         bool events = false;
-        double tick = INFINITY, wake = fmin(read_files, answer_clients(&ipc, now));
+        double tick = INFINITY;
         for (struct monitor *m = monitors; m; m = m->next_monitor) tick = fmin(tick, monitor_update(m, now, &events));
-        if (*hypr.dir && hypr.events < 0) wake = fmin(wake, retry);
+        double wake = fmin(read_files, answer_clients(&ipc, now));
+        if (*hypr.dir) wake = fmin(wake, ask);
         tell_watchers(&ipc, now);
 
         if (wl_display_prepare_read(wl)) continue;      // the driver has read events for us
@@ -363,10 +379,7 @@ static int run(void) {
         if (fds[WAYLAND].revents || now >= tick) {
             if (wl_display_read_events(wl) < 0) die("the connection to the compositor is lost");
         } else wl_display_cancel_read(wl);
-        if (hypr.events >= 0 && (fds[HYPRLAND].revents || now >= tick) && hypr_read(&hypr)) {
-            ask_hyprland();
-            retry = now;
-        }
+        if (hypr.events >= 0 && (fds[HYPRLAND].revents || now >= tick) && hypr_read(&hypr)) ask = now;
         if (fds[FILES].revents) watch_read(&watcher);
         if (fds[LOADED].revents) {
             monitor_finish();
@@ -377,7 +390,7 @@ static int run(void) {
         for (int i = 0; i < IPC_CLIENTS; i++) somebody_watches |= ipc.client[i].watching;
         if (somebody_watches != settings_open) {
             settings_open = somebody_watches;
-            if (*hypr.dir) ask_hyprland();
+            ask = now;
         }
     }
     answer_clients(&ipc, INFINITY);

@@ -201,7 +201,7 @@ static void open_swapchain(struct output *o, uint32_t w, uint32_t h) {
 }
 
 void vk_open_output(struct output *o, uint32_t w, uint32_t h) {
-    o->stale = 0;
+    o->out_of_date = o->suboptimal = false;
     if (o->surface) open_swapchain(o, w, h);
     else {
         o->count = 1;
@@ -367,8 +367,8 @@ int vk_acquire(struct output *o) {
         // is below 1 us, and the wallpaper stands still after two frames.
         VkResult r = vkAcquireNextImageKHR(vk.dev, o->swapchain, 100000, free, NULL, &i);
         if (r == VK_NOT_READY || r == VK_TIMEOUT) return -1;
-        if (r == VK_ERROR_OUT_OF_DATE_KHR) { o->stale = 1; return -1; }
-        if (r == VK_SUBOPTIMAL_KHR) o->stale = 1; else vk_check(r, "vkAcquireNextImageKHR");
+        if (r == VK_ERROR_OUT_OF_DATE_KHR) { o->out_of_date = true; return -1; }
+        if (r == VK_SUBOPTIMAL_KHR) o->suboptimal = true; else vk_check(r, "vkAcquireNextImageKHR");
         // The fence below proves that the submission that waited on the output's old semaphore is over.
         o->acquired[o->count] = o->acquired[i];
         o->acquired[i] = free;
@@ -396,7 +396,9 @@ void vk_submit(struct output *o, uint32_t i) {
     VkPresentInfoKHR pi = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .waitSemaphoreCount = 1, .pWaitSemaphores = &o->rendered[i],
                            .swapchainCount = 1, .pSwapchains = &o->swapchain, .pImageIndices = &i};
     VkResult r = vkQueuePresentKHR(queue, &pi);
-    if (r == VK_SUBOPTIMAL_KHR || r == VK_ERROR_OUT_OF_DATE_KHR) o->stale = 1; else vk_check(r, "vkQueuePresentKHR");
+    if (r == VK_SUBOPTIMAL_KHR) o->suboptimal = true;
+    else if (r == VK_ERROR_OUT_OF_DATE_KHR) o->out_of_date = true;
+    else vk_check(r, "vkQueuePresentKHR");
 }
 
 double vk_wait(struct output *o, uint32_t i) {
