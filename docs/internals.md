@@ -57,6 +57,13 @@ so this is where to look when something seems pointless. Each entry starts with 
   sleep.
 - `print` in the command: `println!` panics when the reader of a pipe, for example `head`, ends first.
 - `follow_links`: `fs::canonicalize` fails for a link to a file that does not exist yet, as in a new dotfiles repository.
+- `lock_out_our_other_programs`: locks the directory of the config, because the file itself is replaced by every change. A
+  file system that has no locks only loses the protection against our own programs. Editors do not know the lock, so
+  `write_if` compares the file once more right before the rename.
+- `read_in_background`: a program that waits for a full pipe never ends. And `glslc`, which boardmarkedd starts, holds the
+  pipes open after boardmarkedd is stopped, so nothing waits for them then.
+- `COSTLY_TO_TRY_AGAIN`: a scene that is too slow, or that crashes the driver, would make the desktop slow at every start of
+  the window. A fast failure, such as a missing `glslc`, costs nothing and may be over the next time.
 - `directory_of_the_user_alone`: the name of the temporary picture can be guessed. In `/tmp` another user could place a
   link under it.
 - `DAEMON_ID_BYTES`: the daemon keeps the id of a scene in 64 bytes with the zero at the end.

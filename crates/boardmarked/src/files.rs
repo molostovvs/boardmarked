@@ -1,12 +1,17 @@
 use std::fs;
-use std::io::Write;
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use crate::error::{Error, Result, err};
 
 const MAX_LINKS: usize = 40;
+const MAX_TEXT_BYTES: u64 = 4 << 20;
 
 pub fn write(path: &Path, content: &[u8]) -> Result<()> {
+    write_if(path, content, || Ok(()))
+}
+
+pub(crate) fn write_if(path: &Path, content: &[u8], still_right: impl FnOnce() -> Result<()>) -> Result<()> {
     let target = follow_links(path)?;
     let failed = |error: std::io::Error| Error::new(format!("cannot write {}: {error}", target.display()));
     let (Some(dir), Some(name)) = (target.parent(), target.file_name()) else {
@@ -20,13 +25,50 @@ pub fn write(path: &Path, content: &[u8]) -> Result<()> {
         if let Ok(old) = fs::metadata(&target) {
             file.set_permissions(old.permissions())?;
         }
-        file.sync_all()?;
-        fs::rename(&temporary, &target)
+        file.sync_all()
     })();
-    written.map_err(|error| {
+    let renamed = written
+        .map_err(failed)
+        .and_then(|()| still_right())
+        .and_then(|()| fs::rename(&temporary, &target).map_err(failed));
+    renamed.inspect_err(|_| {
         let _ = fs::remove_file(&temporary);
-        failed(error)
     })
+}
+
+pub fn read_text(path: &Path) -> io::Result<String> {
+    let refuse = |why: &str| Err(io::Error::new(io::ErrorKind::InvalidData, why));
+    if !fs::metadata(path)?.is_file() {
+        return refuse("not a regular file");
+    }
+    let mut text = String::new();
+    fs::File::open(path)?.take(MAX_TEXT_BYTES + 1).read_to_string(&mut text)?;
+    if text.len() as u64 > MAX_TEXT_BYTES { refuse("the file is larger than 4 MiB") } else { Ok(text) }
+}
+
+#[derive(Debug, Default)]
+pub struct Tree {
+    pub directories: Vec<PathBuf>,
+    pub files: Vec<PathBuf>,
+}
+
+pub fn visible_tree(root: &Path) -> Tree {
+    let mut tree = Tree { directories: vec![root.to_path_buf()], files: Vec::new() };
+    let mut next = 0;
+    while let Some(directory) = tree.directories.get(next).cloned() {
+        next += 1;
+        for entry in fs::read_dir(directory).into_iter().flatten().flatten() {
+            if entry.file_name().as_encoded_bytes().starts_with(b".") {
+                continue;
+            }
+            match entry.file_type() {
+                Ok(kind) if kind.is_dir() => tree.directories.push(entry.path()),
+                _ => tree.files.push(entry.path()),
+            }
+        }
+    }
+    tree.files.sort();
+    tree
 }
 
 fn follow_links(path: &Path) -> Result<PathBuf> {
@@ -38,4 +80,25 @@ fn follow_links(path: &Path) -> Result<PathBuf> {
         }
     }
     err!("{} is a loop of links", path.display())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_last_check_comes_when_only_the_rename_is_left() {
+        let dir = std::env::temp_dir().join(format!("boardmarked-files-{}", std::process::id()));
+        let path = dir.join("config.toml");
+        write(&path, b"old").unwrap();
+        let refused = write_if(&path, b"new", || {
+            let temporary = dir.join(format!(".config.toml.{}", std::process::id()));
+            assert_eq!(fs::read(temporary).unwrap(), b"new");
+            err!("changed")
+        });
+        assert_eq!(refused, err!("changed"));
+        assert_eq!(fs::read(&path).unwrap(), b"old");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        fs::remove_dir_all(dir).unwrap();
+    }
 }

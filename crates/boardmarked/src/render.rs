@@ -1,6 +1,9 @@
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::{env, fs, process};
+use std::sync::mpsc::{self, Receiver};
+use std::time::{Duration, Instant};
+use std::{env, fs, process, thread};
 
 use serde::{Deserialize, Serialize};
 use toml_edit::Value;
@@ -9,13 +12,22 @@ use crate::error::{Error, Result, err};
 use crate::image::Image;
 use crate::scenes::{ParamValue, Scene};
 
+const RENDER_LIMIT: Duration = Duration::from_secs(30);
+const CHECK_LIMIT_OF_THE_DAEMON: Duration = Duration::from_secs(90);
+const CHECK_LIMIT: Duration = CHECK_LIMIT_OF_THE_DAEMON.saturating_add(Duration::from_secs(10));
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Check {
     pub ok: bool,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub device: Option<String>,
     pub gpu_ms: Option<f64>,
     pub vram_mb: Option<f64>,
     pub compile_ms: Option<f64>,
     pub scale: Option<f64>,
+    pub mean: Option<f64>,
+    pub peak: Option<f64>,
     pub errors: Vec<Problem>,
     pub warnings: Vec<String>,
 }
@@ -40,12 +52,13 @@ impl std::fmt::Display for Problem {
     }
 }
 
-pub fn check(scene: &Scene, size: Option<(u32, u32)>) -> Result<Check> {
+pub fn check(scene: &Scene, size: Option<(u32, u32)>, params: &[(String, ParamValue)]) -> Result<Check> {
     let mut command = daemon("check", scene);
     if let Some((width, height)) = size {
         command.arg("--size").arg(format!("{width}x{height}"));
     }
-    let output = run(&mut command)?;
+    add_params(&mut command, params);
+    let output = run(&mut command, CHECK_LIMIT)?;
     serde_json::from_slice(&output.stdout).map_err(|_| failure("check", &output))
 }
 
@@ -56,30 +69,31 @@ pub struct Preview<'a> {
     pub params: &'a [(String, ParamValue)],
 }
 
-pub fn preview(scene: &Scene, options: &Preview) -> Result<Vec<u8>> {
-    frame(scene, options).map(|image| image.to_png())
-}
-
 pub fn frame(scene: &Scene, options: &Preview) -> Result<Image> {
     let time = options.seconds.to_string();
     let prefix = directory_of_the_user_alone().join(format!("boardmarked-{}", process::id()));
     let mut command = daemon("render", scene);
     command.arg(&prefix).arg("--size").arg(format!("{}x{}", options.size.0, options.size.1));
     command.arg("--scale").arg(options.scale.to_string());
-    for (name, value) in options.params {
+    add_params(&mut command, options.params);
+    let output = run(command.arg(&time), RENDER_LIMIT);
+    let file = format!("{}-{time}.ppm", prefix.display());
+    let picture = fs::read(&file);
+    let _ = fs::remove_file(&file);
+    let output = output?;
+    match picture {
+        Ok(picture) if output.status.success() => read_ppm(&picture),
+        _ => Err(failure("render", &output)),
+    }
+}
+
+fn add_params(command: &mut Command, params: &[(String, ParamValue)]) {
+    for (name, value) in params {
         let value = match value {
             ParamValue::Color(color) => color.clone(),
             other => Value::from(other.clone()).to_string(),
         };
         command.arg("--param").arg(format!("{name}={value}"));
-    }
-    let output = run(command.arg(&time))?;
-    let file = format!("{}-{time}.ppm", prefix.display());
-    let picture = fs::read(&file);
-    let _ = fs::remove_file(&file);
-    match picture {
-        Ok(picture) if output.status.success() => read_ppm(&picture),
-        _ => Err(failure("render", &output)),
     }
 }
 
@@ -94,10 +108,36 @@ fn daemon(action: &str, scene: &Scene) -> Command {
     command
 }
 
-fn run(command: &mut Command) -> Result<Output> {
-    command.stdin(Stdio::null()).output().map_err(|error| {
-        Error::new(format!("cannot start boardmarkedd: {error}; is boardmarked installed completely?"))
-    })
+fn run(command: &mut Command, limit: Duration) -> Result<Output> {
+    let begun = Instant::now();
+    let mut child =
+        command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|error| {
+            Error::new(format!("cannot start boardmarkedd: {error}; is boardmarked installed completely?"))
+        })?;
+    let stdout = read_in_background(child.stdout.take());
+    let stderr = read_in_background(child.stderr.take());
+    let until_the_limit = |text: &Receiver<Vec<u8>>| text.recv_timeout(limit.saturating_sub(begun.elapsed()));
+    let texts = until_the_limit(&stdout).and_then(|stdout| Ok((stdout, until_the_limit(&stderr)?)));
+    if texts.is_err() {
+        let _ = child.kill();
+    }
+    let status = child.wait().map_err(|error| Error::new(format!("boardmarkedd: {error}")))?;
+    match texts {
+        Ok((stdout, stderr)) => Ok(Output { status, stdout, stderr }),
+        Err(_) => err!("the scene is too slow: it was stopped after {} seconds", limit.as_secs()),
+    }
+}
+
+fn read_in_background(pipe: Option<impl Read + Send + 'static>) -> Receiver<Vec<u8>> {
+    let (sender, text) = mpsc::channel();
+    thread::spawn(move || {
+        let mut all = Vec::new();
+        if let Some(mut pipe) = pipe {
+            let _ = pipe.read_to_end(&mut all);
+        }
+        let _ = sender.send(all);
+    });
+    text
 }
 
 fn failure(action: &str, output: &Output) -> Error {
@@ -126,4 +166,24 @@ fn read_ppm(data: &[u8]) -> Result<Image> {
         return err!("boardmarkedd wrote only a part of the picture");
     }
     Ok(Image { width, height, pixels })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_program_that_does_not_end_is_stopped() {
+        let begun = Instant::now();
+        let error = run(Command::new("sleep").arg("60"), Duration::from_millis(50)).unwrap_err();
+        assert!(error.to_string().contains("too slow"), "{error}");
+        assert!(begun.elapsed() < Duration::from_secs(30));
+    }
+
+    #[test]
+    fn a_program_that_ends_in_time_gives_both_texts() {
+        let output = run(Command::new("sh").args(["-c", "echo out; echo err >&2; exit 3"]), RENDER_LIMIT).unwrap();
+        assert_eq!((output.stdout.as_slice(), output.stderr.as_slice()), (&b"out\n"[..], &b"err\n"[..]));
+        assert_eq!(output.status.code(), Some(3));
+    }
 }

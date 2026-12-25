@@ -696,6 +696,7 @@ impl App {
                         hsv.0[*channel] = value;
                         hsv.to_hex()
                     }
+                    _ if value == dial.min || value == dial.max => value.to_string(),
                     _ => decimal(value, dial.step),
                 };
                 vec![(key, Some(value))]
@@ -786,7 +787,7 @@ impl App {
         }
         if !narrow || self.page == self::Page::Settings {
             if let Some(scene) = self.scene() {
-                if scene.source.is_some() {
+                if web_source(scene).is_some() {
                     list.push(Source);
                 }
                 if scene.user {
@@ -884,7 +885,8 @@ impl App {
                 }
             }
             Source => {
-                return self.scene().and_then(|scene| scene.source.clone()).map(Effect::Open).into_iter().collect();
+                let source = self.scene().and_then(web_source);
+                return source.map(|link| Effect::Open(link.into())).into_iter().collect();
             }
             Folder | Delete => {
                 let Some(id) = self.scene().map(|scene| scene.id.clone()) else { return Vec::new() };
@@ -1067,6 +1069,10 @@ pub fn apply(config: &mut Config, key: &str, value: Option<&str>) -> Result<()> 
 
 fn apply_if_valid(config: &mut Config, key: &str, value: Option<&str>) {
     let _ = apply(config, key, value);
+}
+
+pub fn web_source(scene: &Scene) -> Option<&str> {
+    scene.source.as_deref().filter(|source| source.starts_with("https://") || source.starts_with("http://"))
 }
 
 pub fn is_named(scene: &Scene, name: &str) -> bool {

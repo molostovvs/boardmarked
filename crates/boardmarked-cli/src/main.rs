@@ -124,31 +124,44 @@ fn run(dirs: &Dirs, command: Command) -> Result<ExitCode> {
         Command::Previous(output) => return control(dirs, "previous", output.output),
         Command::Pause => return control(dirs, "pause", None),
         Command::Resume => return control(dirs, "resume", None),
-        Command::New { id } => {
-            let scene = scenes::create(dirs, &id)?;
+        Command::New { id, from } => {
+            let from = from.map(|name| find(dirs, &name)).transpose()?;
+            let scene = scenes::create(dirs, &id, from.as_ref())?;
             print(&format!("{}\n", scene.dir.display()));
-            eprintln!("Show it with `boardmarked use {id}`; every time you save image.frag, the wallpaper follows.");
+            eprintln!(
+                "Edit its files, then run `boardmarked check {id}` and `boardmarked preview {id}`.\n\
+                 `boardmarked use {id}` shows it; from then on the wallpaper follows every file you save."
+            );
         }
-        Command::Check { scene, size, json } => {
+        Command::Check { scene, size, param, json } => {
             let scene = find(dirs, &scene)?;
-            let check = actions::check(dirs, &scene, size)?;
+            let check = actions::check(dirs, &scene, size, &values(param))?;
             if json.json {
                 print_json(&check);
             } else {
-                print_check(&check);
+                print_check(&scene, &check);
                 let current = Config::load(dirs)?.scene_settings(None, &scene).scale;
                 if let Some(scale) = check.scale.filter(|scale| *scale < current) {
-                    print(&format!("make it cheaper: boardmarked set scenes.{}.scale {scale}\n", scene.id));
+                    let came_with_boardmarked = scene.dir.starts_with(&dirs.system_scenes);
+                    print(&match came_with_boardmarked {
+                        true => format!("make it cheaper: boardmarked set scenes.{}.scale {scale}\n", scene.id),
+                        false => format!(
+                            "make it cheaper: \"Choose the technique\" in `boardmarked guide`; \
+                             only if nothing there helps, `scale = {scale}` in scene.toml\n"
+                        ),
+                    });
                 }
             }
             return Ok(if check.ok { ExitCode::SUCCESS } else { ExitCode::FAILURE });
         }
-        Command::Preview { scene, output, size, at, compare, param } => {
+        Command::Preview { scene, output, size, crop, at, compare, param } => {
             let scene = find(dirs, &scene)?;
             let other = compare.map(|name| find(dirs, &name)).transpose()?;
             let scenes: Vec<_> = std::iter::once(&scene).chain(&other).collect();
-            let params: Vec<_> = param.into_iter().map(|(name, value)| (name, Value::from(value))).collect();
-            let picture = actions::preview(dirs, &scenes, size, &at, &params)?;
+            let size = size.unwrap_or_else(|| {
+                actions::size_of_each(actions::first_screen(dirs), scenes.len() * at.len(), crop.is_some())
+            });
+            let picture = actions::preview(dirs, &scenes, size, crop, &at, &values(param))?;
             let output = output.unwrap_or_else(|| format!("{}.png", scene.id).into());
             files::write(&output, &picture)?;
             print(&format!("{}\n", output.display()));
@@ -157,6 +170,10 @@ fn run(dirs: &Dirs, command: Command) -> Result<ExitCode> {
         Command::Mcp => mcp::serve(dirs.clone())?,
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn values(params: Vec<(String, String)>) -> Vec<(String, Value)> {
+    params.into_iter().map(|(name, value)| (name, Value::from(value))).collect()
 }
 
 fn control(dirs: &Dirs, action: &str, output: Option<String>) -> Result<ExitCode> {
@@ -268,7 +285,7 @@ fn about(param: &Param) -> String {
     words.join(", ")
 }
 
-fn print_check(check: &Check) {
+fn print_check(scene: &Scene, check: &Check) {
     for error in &check.errors {
         eprintln!("error: {error}");
     }
@@ -277,12 +294,24 @@ fn print_check(check: &Check) {
     }
     if check.ok {
         let number = |value: Option<f64>| value.unwrap_or_default();
-        print(&format!(
-            "works: {:.2} ms of GPU time per frame, {:.0} MB of video memory, compiled in {:.0} ms\n",
-            number(check.gpu_ms),
+        let mut text = format!("works: {:.2} ms of GPU time per frame", number(check.gpu_ms));
+        if let (Some(width), Some(height)) = (check.width, check.height) {
+            text += &format!(" at {width}x{height}");
+        }
+        if let Some(device) = &check.device {
+            text += &format!(" on {device}");
+        }
+        text += &format!(
+            ", which is {:.1} % of its time at {} fps\n{:.0} MB of video memory, compiled in {:.0} ms\n",
+            actions::percent_of_gpu_time(scene, check),
+            actions::fps(scene),
             number(check.vram_mb),
             number(check.compile_ms)
-        ));
+        );
+        if let (Some(mean), Some(peak)) = (check.mean, check.peak) {
+            text += &format!("brightness: mean {mean:.0}, peak {peak:.0} of 255\n");
+        }
+        print(&text);
     }
 }
 

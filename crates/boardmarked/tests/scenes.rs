@@ -53,19 +53,19 @@ fn a_name_cannot_leave_the_scene_directories() {
 #[test]
 fn a_new_scene_is_the_smallest_one() {
     let home = Home::new("create");
-    let scene = scenes::create(&home.dirs, "slow-pulse").unwrap();
+    let scene = scenes::create(&home.dirs, "slow-pulse", None).unwrap();
     assert_eq!((scene.name.as_str(), scene.user), ("Slow pulse", true));
     assert!(home.read("user/slow-pulse/image.frag").contains("mainImage"));
     for taken in ["slow-pulse", "orbits"] {
-        assert!(scenes::create(&home.dirs, taken).unwrap_err().to_string().contains("already"));
+        assert!(scenes::create(&home.dirs, taken, None).unwrap_err().to_string().contains("already"));
     }
-    assert!(scenes::create(&home.dirs, "../x").unwrap_err().to_string().contains("not a scene id"));
+    assert!(scenes::create(&home.dirs, "../x", None).unwrap_err().to_string().contains("not a scene id"));
 }
 
 #[test]
 fn scene_files_stay_in_their_directory() {
     let home = Home::new("write_files");
-    scenes::create(&home.dirs, "pulse").unwrap();
+    scenes::create(&home.dirs, "pulse", None).unwrap();
     let write = |id: &str, file: &str| scenes::write_files(&home.dirs, id, &[(file, "x")]).map_err(|e| e.to_string());
     for file in ["../x.frag", "/tmp/x.frag", "a/x.frag", "..", ".frag", ".hidden.frag", "x.sh", "x.frag\n", ""] {
         assert!(write("pulse", file).unwrap_err().contains("not a file of a scene"), "{file:?}");
@@ -85,4 +85,50 @@ fn scene_files_stay_in_their_directory() {
 
     write("pulse", "extra.glsl").unwrap();
     assert_eq!(home.read("user/pulse/extra.glsl"), "x");
+}
+
+#[test]
+fn a_new_scene_never_replaces_files_of_the_user() {
+    let home = Home::new("create_over_broken");
+    home.write("user/half/scene.toml", "name = \n");
+    home.write("user/bare/image.frag", "work of hours");
+    symlink("/nonexistent", home.root.join("user/dangling")).unwrap();
+    for id in ["half", "bare", "dangling"] {
+        let error = scenes::create(&home.dirs, id, None).unwrap_err().to_string();
+        assert!(error.contains("already"), "{id}: {error}");
+    }
+    assert_eq!(home.read("user/half/scene.toml"), "name = \n");
+    assert_eq!(home.read("user/bare/image.frag"), "work of hours");
+}
+
+#[test]
+fn a_new_scene_can_start_as_a_copy_of_another() {
+    let home = Home::new("create_from");
+    home.write("system/orbits/image.frag", "old");
+    home.write("system/orbits/parts/noise.glsl", "deep");
+    home.write("system/orbits/shaders.bin", "compiled");
+    let orbits = scenes::find(&home.dirs, "orbits").unwrap();
+    let copy = scenes::create(&home.dirs, "my-orbits", Some(&orbits)).unwrap();
+    assert_eq!((copy.name.as_str(), copy.user, copy.params.len()), ("My orbits", true, orbits.params.len()));
+    let original = home.read("system/orbits/scene.toml");
+    assert_eq!(home.read("user/my-orbits/scene.toml"), original.replace("\"Orbits\"", "\"My orbits\""));
+    assert_eq!(home.read("user/my-orbits/parts/noise.glsl"), "deep");
+    assert!(!copy.dir.join("shaders.bin").exists());
+
+    let terrain = scenes::find(&home.dirs, "terrain").unwrap();
+    assert!(scenes::create(&home.dirs, "hills", Some(&terrain)).unwrap_err().to_string().contains("written in C"));
+    assert!(!home.root.join("user/hills").exists());
+}
+
+#[test]
+fn a_scene_toml_that_never_ends_is_an_error() {
+    let home = Home::new("special_files");
+    for (id, target) in [("endless", "/dev/zero"), ("terminal", "/dev/tty")] {
+        std::fs::create_dir_all(home.root.join("user").join(id)).unwrap();
+        symlink(target, home.root.join("user").join(id).join("scene.toml")).unwrap();
+    }
+    home.write("user/huge/scene.toml", &"#".repeat((4 << 20) + 1));
+    let broken = scenes::list(&home.dirs).broken;
+    let errors: Vec<_> = broken.iter().map(|broken| broken.error.rsplit(": ").next().unwrap()).collect();
+    assert_eq!(errors, ["not a regular file", "the file is larger than 4 MiB", "not a regular file"]);
 }

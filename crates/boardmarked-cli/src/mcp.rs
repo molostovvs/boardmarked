@@ -1,9 +1,10 @@
 use std::collections::BTreeMap;
-use std::fs;
+use std::path::Path;
 
+use boardmarked::image::Part;
 use boardmarked::ipc;
 use boardmarked::scenes::{self, Scene};
-use boardmarked::{Config, Dirs, Error, Value};
+use boardmarked::{Config, Dirs, Error, Value, files};
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{CallToolResult, ContentBlock};
 use rmcp::{ServerHandler, ServiceExt, tool, tool_handler, tool_router};
@@ -29,9 +30,14 @@ pub fn serve(dirs: Dirs) -> Result<(), Error> {
 }
 
 #[derive(Deserialize, JsonSchema)]
-struct SceneName {
+struct CheckScene {
     #[schemars(description = "Id from list_scenes")]
     scene: String,
+    #[schemars(
+        description = "Parameter values to measure with, for example the largest number of objects: {\"count\": 300}"
+    )]
+    #[serde(default)]
+    params: BTreeMap<String, Json>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -80,7 +86,8 @@ struct Preview {
     )]
     compare: Option<String>,
     #[schemars(
-        description = "Animation times, at most 6, default [5]. Each one is a row of the picture. Several times show the motion"
+        description = "Animation times, at most 6, default [5]. Each one is a row of the picture. Times 1 second apart show the \
+        motion"
     )]
     #[serde(default)]
     seconds: Vec<f64>,
@@ -88,6 +95,11 @@ struct Preview {
         description = "Width of one scene in pixels, default 960, with `compare` 768. The picture has the shape of the monitor"
     )]
     width: Option<u32>,
+    #[schemars(
+        description = "Draw at the size of the monitor and return only this part, WIDTHxHEIGHT+LEFT+TOP in pixels, for example \
+        \"960x540+1200+300\". Shows thin lines and grain as they are on the screen"
+    )]
+    crop: Option<String>,
     #[schemars(description = "Parameter values to try, without saving them, for example {\"color\": \"#ff0000\"}")]
     #[serde(default)]
     params: BTreeMap<String, Json>,
@@ -125,6 +137,21 @@ fn setting(value: &Json) -> Result<Value, Error> {
             return Err(Error::new("a value is a string, a number, true, false or a list; `unset` removes a key"));
         }
     })
+}
+
+fn settings(values: &BTreeMap<String, Json>) -> Result<Vec<(String, Value)>, Error> {
+    values.iter().map(|(name, value)| Ok((name.clone(), setting(value)?))).collect()
+}
+
+fn text_files(scene: &Scene) -> BTreeMap<String, Option<String>> {
+    let Ok(root) = scene.dir.canonicalize() else { return BTreeMap::new() };
+    let text_or_none = |file: &Path| {
+        let is_text = file.extension().is_some_and(|end| ["toml", "frag", "vert", "glsl"].iter().any(|e| end == *e));
+        let is_inside = file.canonicalize().is_ok_and(|target| target.starts_with(&root));
+        (is_text && is_inside).then(|| files::read_text(file).ok()).flatten()
+    };
+    let name = |file: &Path| file.strip_prefix(&root).unwrap_or(file).to_string_lossy().into_owned();
+    files::visible_tree(&root).files.iter().map(|file| (name(file), text_or_none(file))).collect()
 }
 
 #[tool_router]
@@ -184,18 +211,9 @@ impl Server {
     async fn show_scene(&self, Parameters(request): Parameters<ShowScene>) -> Answer {
         let scene = self.scene(&request.scene)?;
         let settings = Config::load(&self.dirs).map_err(failed)?.scene_settings(None, &scene);
-        let mut files = BTreeMap::new();
-        if request.files {
-            for entry in fs::read_dir(&scene.dir).into_iter().flatten().flatten() {
-                let name = entry.file_name().to_string_lossy().into_owned();
-                let is_text = [".toml", ".frag", ".vert", ".glsl"].iter().any(|end| name.ends_with(end));
-                let content = if is_text { fs::read_to_string(entry.path()).ok() } else { None };
-                files.insert(name, content);
-            }
-        }
         let mut shown = json!({ "scene": scene, "settings": settings });
         if request.files {
-            shown["files"] = json!(files);
+            shown["files"] = json!(text_files(&scene));
         }
         answer(shown)
     }
@@ -261,19 +279,23 @@ impl Server {
     )]
     async fn preview(&self, Parameters(request): Parameters<Preview>) -> Answer {
         let scene = self.scene(&request.scene)?;
-        let (screen_width, screen_height) = actions::first_screen(&self.dirs).unwrap_or((16, 9));
+        let screen = actions::first_screen(&self.dirs);
+        let (screen_width, screen_height) = screen.unwrap_or((16, 9));
         let other = request.compare.map(|name| self.scene(&name)).transpose()?;
         let scenes: Vec<_> = std::iter::once(&scene).chain(&other).collect();
         let (usual, most) = if other.is_some() { (768, 960) } else { (960, 1920) };
         let width = request.width.unwrap_or(usual).clamp(64, most);
-        let size = (width, (width * screen_height / screen_width).max(1));
-        let params = request.params.iter().map(|(name, value)| Ok((name.clone(), setting(value)?)));
-        let params = params.collect::<Result<Vec<_>, _>>().map_err(failed)?;
+        let crop: Option<Part> = request.crop.map(|part| part.parse()).transpose().map_err(failed)?;
+        let size = match crop {
+            Some(_) => actions::size_of_each(screen, scenes.len(), true),
+            None => (width, (width * screen_height / screen_width).max(1)),
+        };
+        let params = settings(&request.params).map_err(failed)?;
         let seconds = if request.seconds.is_empty() { &[5.0] } else { &request.seconds[..] };
         if seconds.len() > 6 {
             return Err(failed(Error::new("use at most 6 times in one call")));
         }
-        let picture = actions::preview(&self.dirs, &scenes, size, seconds, &params).map_err(failed)?;
+        let picture = actions::preview(&self.dirs, &scenes, size, crop, seconds, &params).map_err(failed)?;
         Ok(CallToolResult::success(vec![ContentBlock::image(base64(&picture), "image/png")]))
     }
 
@@ -289,7 +311,7 @@ impl Server {
     async fn write_scene(&self, Parameters(request): Parameters<WriteScene>) -> Answer {
         let files: Vec<_> = request.files.iter().map(|(name, content)| (name.as_str(), content.as_str())).collect();
         let scene = scenes::write_files(&self.dirs, &request.scene, &files).map_err(failed)?;
-        let check = actions::check(&self.dirs, &scene, None).map_err(|error| {
+        let check = actions::check(&self.dirs, &scene, None, &[]).map_err(|error| {
             failed(Error::new(format!("the files are written to {}, but not checked: {error}", scene.dir.display())))
         })?;
         answer(json!({ "dir": scene.dir, "check": check }))
@@ -298,14 +320,17 @@ impl Server {
     #[tool(
         description = "Compile a scene and measure it at the size of the monitor: GPU milliseconds per frame, video memory, \
         errors\n\
-        with file and line. `scale` is the drawing scale at which the scene is cheap: if it is lower than the \
-        scale in\n\
-        show_scene, set `scenes.ID.scale` to it.",
+        with file and line, the brightness (`mean`, and `peak`, which 0.1 % of the pixels exceed, of 255). `scale` is \
+        the\n\
+        drawing scale at which the scene is cheap: if it is lower than the scale in show_scene, find a cheaper technique \
+        in\n\
+        `guide`. Only for a scene that came with boardmarked, set `scenes.ID.scale` to it.",
         annotations(read_only_hint = true)
     )]
-    async fn check_scene(&self, Parameters(request): Parameters<SceneName>) -> Answer {
+    async fn check_scene(&self, Parameters(request): Parameters<CheckScene>) -> Answer {
         let scene = self.scene(&request.scene)?;
-        answer(actions::check(&self.dirs, &scene, None).map_err(failed)?)
+        let params = settings(&request.params).map_err(failed)?;
+        answer(actions::check(&self.dirs, &scene, None, &params).map_err(failed)?)
     }
 }
 
