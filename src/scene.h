@@ -25,8 +25,13 @@ struct scene_info {
 
 // Finds a scene by id or absolute path and reads its scene.toml. On an error returns false and fills `error`.
 bool scene_find(const char *name, struct scene_info *info, char *error, size_t size);
+// The ids of all scenes, sorted, with a NULL at the end. The caller frees the ids and the list.
+char **scene_list(void);
 
-struct scene { const struct scene_type *type; };   // the first member of every engine's own struct
+struct scene {                     // the first member of every engine's own struct
+    const struct scene_type *type;
+    bool remembers;                // the picture depends on the frames before it
+};
 
 struct moment {
     double seconds, step;          // animation time, and how much of it passed since the previous frame
@@ -37,7 +42,8 @@ struct moment {
 struct scene_type {
     const char *engine;
     // Compiles shaders and creates pipelines. Everything the author of a scene can do wrong fails here, with NULL and a
-    // message. Runs on a thread of its own while another scene draws: it must not record or submit commands.
+    // message with a line for each error. Runs on a thread of its own while another scene draws: it must not record or
+    // submit commands.
     struct scene *(*open)(const struct scene_info *info, char *error, size_t size);
     // New parameter values for an open scene, from the next frame on.
     void (*configure)(struct scene *s, const struct scene_info *info);

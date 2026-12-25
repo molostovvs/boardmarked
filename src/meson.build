@@ -1,6 +1,7 @@
 wayland_scanner = find_program(scanner.get_variable('wayland_scanner'))
 protocol_sources = []
-foreach xml : [meson.project_source_root() / 'protocol/wlr-layer-shell-unstable-v1.xml', protocols / 'stable/xdg-shell/xdg-shell.xml']
+foreach xml : [meson.project_source_root() / 'protocol/wlr-layer-shell-unstable-v1.xml', protocols / 'stable/xdg-shell/xdg-shell.xml',
+    protocols / 'stable/viewporter/viewporter.xml']
   name = fs.stem(xml)
   protocol_sources += custom_target(name + '-protocol.c', input: xml, output: name + '-protocol.c',
     command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
@@ -15,9 +16,13 @@ foreach s : ['terrain.vert', 'terrain.frag', 'terrain_small.frag', 'terrain_post
 endforeach
 
 tomlc17 = static_library('tomlc17', '../third_party/tomlc17/tomlc17.c', c_args: '-w')
+stb = include_directories('../third_party/stb', is_system: true)
+stb_image = static_library('stb_image', '../third_party/stb/stb_image.c', include_directories: stb, c_args: '-w')
 toml = declare_dependency(link_with: tomlc17, include_directories: include_directories('../third_party/tomlc17'))
 
-boardmarkedd = executable('boardmarkedd', 'main.c', 'terrain.c', 'vk.c', protocol_sources, shaders,
-  c_args: ['-DDATA_DIR="@0@"'.format(data_dir)],
-  dependencies: [toml, dependency('wayland-client'), dependency('vulkan'), cc.find_library('m')],
+boardmarkedd = executable('boardmarkedd', 'main.c', 'compile.c', 'config.c', 'crash.c', 'hyprland.c', 'ipc.c', 'library.c', 'monitor.c',
+  'offscreen.c', 'shader.c', 'terrain.c', 'vk.c', 'watch.c', protocol_sources, shaders,
+  c_args: ['-DDATA_DIR="@0@"'.format(data_dir), '-DVERSION="@0@"'.format(meson.project_version())],
+  include_directories: stb, link_with: stb_image,
+  dependencies: [toml, dependency('wayland-client'), dependency('vulkan'), dependency('threads'), cc.find_library('m')],
   install: true)

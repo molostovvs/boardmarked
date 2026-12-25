@@ -1,0 +1,483 @@
+// The engine for scenes made of GLSL files: draws the passes of scene.toml in order (docs/scenes.md).
+// Buffers keep their bottom row first, as in WebGL. The screen starts at the top.
+#include "compile.h"
+#include "vk.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#define STBI_NO_STDIO
+#include <stb_image.h>
+
+enum { MAX_PICTURES = 16, MAX_PICTURE_BYTES = 64 << 20 };
+enum { MAX_LIST = BUFFERS * 2 + MAX_PICTURES + 1 };
+
+// What the shaders see as bm_Frame, and the arguments of the draws.
+struct frame {
+    float date[4];
+    float time, step, rate;
+    int32_t number;
+    union { float f; int32_t i; } params[MAX_PARAMS][4];
+    VkDrawIndirectCommand draw[MAX_PASSES];
+};
+enum { FRAME_STRIDE = (sizeof(struct frame) + 255) & ~255 };    // no device may ask for a larger uniform buffer alignment
+
+// What the shaders see as bm_Pass.
+struct constants { float resolution[4], channel_resolution[CHANNELS][4]; };
+
+struct buffer {
+    bool used, reads_itself, kept, mips;   // kept: a pass needs the content of the previous frame
+    int first, last;                       // its passes
+    struct image image[2];                 // the second one only when it reads itself
+    VkImageView level0[2];                 // to draw to an image with mip levels
+};
+
+struct picture { char file[128]; unsigned char *data; int size, w, h; bool mips; struct image image; };
+
+struct shader_scene {
+    struct scene scene;
+    struct scene_info info;
+    struct passes passes;
+    bool reads[MAX_PASSES][CHANNELS];
+    struct buffer buffer[BUFFERS];
+    struct picture picture[MAX_PICTURES];
+    int picture_count, picture_of[MAX_PASSES][CHANNELS];
+    bool alternates, needs_black;          // alternates: each frame uses the other image of the buffers that read themselves
+    struct image black;
+
+    VkPipeline pipeline[MAX_PASSES];
+    VkDescriptorSetLayout set_layout;
+    VkPipelineLayout layout;
+    VkDescriptorPool pool;
+    VkDescriptorSet set[MAX_PASSES][2];
+    VkSampler sampler[3][2];               // by filter and wrap
+    VkBuffer frames;
+    VkDeviceMemory frame_memory, kept_memory, memory;
+    char *frame_data;
+
+    struct output *out;
+    uint32_t kept_w, kept_h;               // the drawing size of the buffers in kept_memory
+    bool restart;                          // iFrame starts again at 0
+    int64_t first_frame;
+    int variant;
+};
+
+static const uint32_t full_vert[] = {
+#include "full.vert.inc"
+};
+
+static const VkFormat formats[] = {[RGBA16F] = VK_FORMAT_R16G16B16A16_SFLOAT, [RGBA32F] = VK_FORMAT_R32G32B32A32_SFLOAT, [RGBA8] = VK_FORMAT_R8G8B8A8_UNORM};
+static const VkShaderStageFlags STAGES = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+
+static bool load_picture(struct shader_scene *s, const struct channel *c, int *index, char *error, size_t size) {
+    int i = 0;
+    while (i < s->picture_count && strcmp(s->picture[i].file, c->file)) i++;
+    struct picture *p = &s->picture[i];
+    *index = i;
+    if (i == s->picture_count) {
+        if (i == MAX_PICTURES) { snprintf(error, size, "%s: more than %d images", s->info.id, MAX_PICTURES); return false; }
+        char path[PATH_MAX + 160];
+        snprintf(path, sizeof path, "%s/%s", s->info.dir, c->file);
+        strcpy(p->file, c->file);
+        FILE *f = fopen(path, "rb");
+        struct stat st;
+        if (f && !fstat(fileno(f), &st) && st.st_size <= MAX_PICTURE_BYTES && (p->data = malloc(st.st_size + 1))) p->size = fread(p->data, 1, st.st_size, f);
+        if (f) fclose(f);
+        s->picture_count++;
+        // Decoding once here means that start(), which decodes again, cannot fail.
+        int n;
+        stbi_uc *pixels = p->size ? stbi_load_from_memory(p->data, p->size, &p->w, &p->h, &n, 4) : NULL;
+        if (!pixels) { snprintf(error, size, "%s/%s: cannot read this image: %s", s->info.id, c->file, p->size ? stbi_failure_reason() : "no data"); return false; }
+        stbi_image_free(pixels);
+    }
+    p->mips |= c->filter == MIPMAP;
+    return true;
+}
+
+// Finds out which images the passes need.
+static bool plan(struct shader_scene *s, char *error, size_t size) {
+    const struct passes *all = &s->passes;
+    for (int i = 0; i < all->count; i++)
+        if (all->pass[i].target != SCREEN) {
+            struct buffer *b = &s->buffer[all->pass[i].target];
+            if (!b->used) b->first = i;
+            b->used = true;
+            b->last = i;
+        }
+    for (int i = 0; i < all->count; i++)
+        for (int k = 0; k < CHANNELS; k++) {
+            const struct channel *c = &all->pass[i].channel[k];
+            if (!s->reads[i][k]) continue;
+            if (c->kind == NOTHING) s->needs_black = true;
+            if (c->kind == PICTURE && !load_picture(s, c, &s->picture_of[i][k], error, size)) return false;
+            if (c->kind != BUFFER) continue;
+            struct buffer *b = &s->buffer[c->buffer];
+            b->mips |= c->filter == MIPMAP;
+            b->kept |= i <= b->last;
+            b->reads_itself |= i >= b->first && i <= b->last;
+            s->alternates |= b->reads_itself;
+        }
+    return true;
+}
+
+static void create_layouts(struct shader_scene *s) {
+    const VkDescriptorType FRAME = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, IMAGE = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    VkDescriptorSetLayoutBinding b[] = {{0, FRAME, 1, STAGES, NULL}, {1, IMAGE, 1, STAGES, NULL}, {2, IMAGE, 1, STAGES, NULL},
+                                        {3, IMAGE, 1, STAGES, NULL}, {4, IMAGE, 1, STAGES, NULL}};
+    VkDescriptorSetLayoutCreateInfo li = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .bindingCount = 1 + CHANNELS, .pBindings = b};
+    VK(vkCreateDescriptorSetLayout(vk.dev, &li, NULL, &s->set_layout));
+    VkPushConstantRange size = {STAGES, 0, sizeof(struct constants)};
+    VkPipelineLayoutCreateInfo pi = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1, .pSetLayouts = &s->set_layout,
+                                     .pushConstantRangeCount = 1, .pPushConstantRanges = &size};
+    VK(vkCreatePipelineLayout(vk.dev, &pi, NULL, &s->layout));
+
+    uint32_t count = s->passes.count * 2;
+    VkDescriptorPoolSize ps[] = {{FRAME, count}, {IMAGE, count * CHANNELS}};
+    VkDescriptorPoolCreateInfo di = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = count, .poolSizeCount = 2, .pPoolSizes = ps};
+    VK(vkCreateDescriptorPool(vk.dev, &di, NULL, &s->pool));
+    VkDescriptorSetLayout layouts[MAX_PASSES * 2];
+    for (uint32_t i = 0; i < count; i++) layouts[i] = s->set_layout;
+    VkDescriptorSetAllocateInfo ai = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, .descriptorPool = s->pool, .descriptorSetCount = count, .pSetLayouts = layouts};
+    VK(vkAllocateDescriptorSets(vk.dev, &ai, *s->set));
+
+    s->frames = vk_buffer(FRAME_STRIDE * MAX_IMAGES, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT);
+    s->frame_memory = vk_map(s->frames, (void **)&s->frame_data);
+    VkDescriptorBufferInfo info = {s->frames, 0, offsetof(struct frame, draw)};
+    for (uint32_t i = 0; i < count; i++) {
+        VkWriteDescriptorSet w = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = s->set[i / 2][i % 2], .dstBinding = 0, .descriptorCount = 1,
+                                  .descriptorType = FRAME, .pBufferInfo = &info};
+        vkUpdateDescriptorSets(vk.dev, 1, &w, 0, NULL);
+    }
+    for (int i = 0; i < 6; i++) {
+        VkFilter f = i / 2 == NEAREST ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
+        VkSamplerAddressMode mode = i % 2 == REPEAT ? VK_SAMPLER_ADDRESS_MODE_REPEAT : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        VkSamplerCreateInfo ci = {VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, .magFilter = f, .minFilter = f, .mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR,
+                                  .addressModeU = mode, .addressModeV = mode, .maxLod = i / 2 == MIPMAP ? VK_LOD_CLAMP_NONE : 0};
+        VK(vkCreateSampler(vk.dev, &ci, NULL, &s->sampler[i / 2][i % 2]));
+    }
+}
+
+static bool create_pipelines(struct shader_scene *s, const struct shaders *code, char *error, size_t size) {
+    static const VkPrimitiveTopology topologies[] = {[TRIANGLE_STRIP] = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, [TRIANGLES] = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
+        [LINES] = VK_PRIMITIVE_TOPOLOGY_LINE_LIST, [POINTS] = VK_PRIMITIVE_TOPOLOGY_POINT_LIST};
+    static const VkBlendFactor blend[][2] = {[BLEND_ADD] = {VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ONE},
+                                             [BLEND_ALPHA] = {VK_BLEND_FACTOR_SRC_ALPHA, VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA}};
+    for (int i = 0; i < s->passes.count; i++) {
+        const struct pass *p = &s->passes.pass[i];
+        bool shapes = *p->vert;
+        s->pipeline[i] = vk_pipeline(&(struct pipeline){
+            .vert = shapes ? code->vert[i].code : full_vert, .vert_size = shapes ? code->vert[i].size : sizeof full_vert,
+            .frag = code->frag[i].code, .frag_size = code->frag[i].size,
+            .topology = shapes ? topologies[p->topology] : VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
+            .blend_new = blend[p->blend][0], .blend_old = blend[p->blend][1],
+            .format = p->target == SCREEN ? VK_FORMAT_B8G8R8A8_UNORM : formats[p->format], .layout = s->layout});
+        if (!s->pipeline[i]) {
+            snprintf(error, size, "%s/%s: the graphics driver does not accept this shader", s->info.id, p->frag);
+            return false;
+        }
+    }
+    return true;
+}
+
+static void shader_close(struct scene *scene);
+
+static struct scene *shader_open(const struct scene_info *info, char *error, size_t size) {
+    struct shader_scene *s = calloc(1, sizeof *s);
+    struct shaders code;
+    s->scene.type = &shader_scene;
+    s->info = *info;
+    s->restart = true;
+    if (!scene_passes(info, &s->passes, error, size) || !compile_shaders(info, &s->passes, false, &code, error, size)) {
+        free(s);
+        return NULL;
+    }
+    for (int i = 0; i < s->passes.count; i++)
+        for (int k = 0; k < CHANNELS; k++) s->reads[i][k] = code.vert[i].reads[k] || code.frag[i].reads[k];
+    create_layouts(s);
+    bool ok = plan(s, error, size) && create_pipelines(s, &code, error, size);
+    free_shaders(&code);
+    for (int i = 0; i < BUFFERS; i++) s->scene.remembers |= s->buffer[i].kept;
+    if (ok) return &s->scene;
+    shader_close(&s->scene);
+    return NULL;
+}
+
+static void shader_configure(struct scene *scene, const struct scene_info *info) {
+    ((struct shader_scene *)scene)->info = *info;
+}
+
+static uint32_t levels(uint32_t w, uint32_t h) {
+    uint32_t n = 1;
+    while (w >> n || h >> n) n++;
+    return n;
+}
+
+static uint32_t scaled(uint32_t size, float scale) {
+    uint32_t n = lroundf(size * scale);
+    return n ? n : 1;
+}
+
+static void barrier(VkCommandBuffer c, VkImage image, uint32_t level, uint32_t count, VkImageLayout from, VkImageLayout to) {
+    const VkPipelineStageFlags2 all = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    VkImageMemoryBarrier2 b = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2, NULL, all, VK_ACCESS_2_MEMORY_WRITE_BIT, all,
+                               VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT, from, to, VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED,
+                               image, {VK_IMAGE_ASPECT_COLOR_BIT, level, count, 0, 1}};
+    VkDependencyInfo d = {VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &b};
+    vkCmdPipelineBarrier2(c, &d);
+}
+
+// Fills the smaller levels from the first one, which is in the layout `from`, and makes all of them readable.
+static void make_mips(VkCommandBuffer c, const struct image *im, VkImageLayout from) {
+    const VkImageLayout SRC = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, DST = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    for (uint32_t l = 0; l < im->levels; l++) {
+        if (l) {
+            VkImageBlit blit = {{VK_IMAGE_ASPECT_COLOR_BIT, l - 1, 0, 1}, {{0}, {im->w >> (l - 1) ?: 1, im->h >> (l - 1) ?: 1, 1}},
+                                {VK_IMAGE_ASPECT_COLOR_BIT, l, 0, 1}, {{0}, {im->w >> l ?: 1, im->h >> l ?: 1, 1}}};
+            barrier(c, im->image, l, 1, VK_IMAGE_LAYOUT_UNDEFINED, DST);
+            vkCmdBlitImage(c, im->image, SRC, im->image, DST, 1, &blit, VK_FILTER_LINEAR);
+        }
+        barrier(c, im->image, l, 1, l ? DST : from, SRC);
+    }
+    barrier(c, im->image, 0, im->levels, SRC, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+}
+
+static void upload_picture(const struct picture *p) {
+    int w, h, n;
+    void *to;
+    stbi_set_flip_vertically_on_load_thread(1);
+    stbi_uc *pixels = stbi_load_from_memory(p->data, p->size, &w, &h, &n, 4);
+    if (!pixels) die("out of memory");
+    size_t size = (size_t)w * h * 4;
+    VkBuffer staging = vk_buffer(size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+    VkDeviceMemory memory = vk_map(staging, &to);
+    memcpy(to, pixels, size);
+    stbi_image_free(pixels);
+    VkCommandBuffer c = vk_begin_once();
+    barrier(c, p->image.image, 0, 1, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    VkBufferImageCopy copy = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .imageExtent = {w, h, 1}};
+    vkCmdCopyBufferToImage(c, staging, p->image.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
+    make_mips(c, &p->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    vk_end_once(c);
+    vkDestroyBuffer(vk.dev, staging, NULL);
+    vkFreeMemory(vk.dev, memory, NULL);
+}
+
+static void clear_image(VkCommandBuffer c, const struct image *im) {
+    vk_barrier(c, im->image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    vk_begin_rendering(c, im, VK_ATTACHMENT_LOAD_OP_CLEAR);
+    vkCmdEndRendering(c);
+}
+
+// Lists the images that live until stop() or, with `kept`, longer.
+static int each_image(struct shader_scene *s, bool kept, struct image **list) {
+    int n = 0;
+    for (int i = 0; i < BUFFERS; i++)
+        for (int k = 0; s->buffer[i].used && s->buffer[i].kept == kept && k <= s->buffer[i].reads_itself; k++) list[n++] = &s->buffer[i].image[k];
+    for (int i = 0; !kept && i < s->picture_count; i++) list[n++] = &s->picture[i].image;
+    if (!kept && s->needs_black) list[n++] = &s->black;
+    return n;
+}
+
+static VkDeviceMemory allocate(struct shader_scene *s, bool kept) {
+    struct image *list[MAX_LIST], images[MAX_LIST];
+    int n = each_image(s, kept, list);
+    if (!n) return NULL;
+    for (int i = 0; i < n; i++) images[i] = *list[i];
+    VkDeviceMemory memory = vk_allocate(images, n, NULL);
+    for (int i = 0; i < n; i++) *list[i] = images[i];
+    return memory;
+}
+
+static void release(struct shader_scene *s, bool kept, VkDeviceMemory *memory) {
+    struct image *list[MAX_LIST];
+    int n = *memory ? each_image(s, kept, list) : 0;
+    for (int i = 0; i < n; i++) vk_destroy_images(list[i], 1);
+    for (int i = 0; *memory && i < BUFFERS; i++)
+        for (int k = 0; s->buffer[i].kept == kept && k < 2; k++) {
+            vkDestroyImageView(vk.dev, s->buffer[i].level0[k], NULL);
+            s->buffer[i].level0[k] = NULL;
+        }
+    vkFreeMemory(vk.dev, *memory, NULL);
+    *memory = NULL;
+}
+
+static VkImageView level0(const struct image *im) {
+    VkImageViewCreateInfo ci = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = im->image, .viewType = VK_IMAGE_VIEW_TYPE_2D,
+                                .format = im->format, .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+    VkImageView view;
+    VK(vkCreateImageView(vk.dev, &ci, NULL, &view));
+    return view;
+}
+
+// The part of a buffer's image that a pass draws to.
+static struct image drawable(const struct buffer *b, int k) {
+    struct image im = b->image[k];
+    if (b->mips) im.view = b->level0[k];
+    return im;
+}
+
+static void create_images(struct shader_scene *s, uint32_t w, uint32_t h) {
+    const VkImageUsageFlags copies = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    bool new_kept = !s->kept_memory || s->kept_w != w || s->kept_h != h;
+    if (new_kept) release(s, true, &s->kept_memory);
+    for (int i = 0; i < BUFFERS; i++) {
+        struct buffer *b = &s->buffer[i];
+        if (!b->used || (b->kept && !new_kept)) continue;
+        const struct pass *p = &s->passes.pass[b->first];
+        uint32_t bw = scaled(w, p->scale), bh = scaled(h, p->scale);
+        for (int k = 0; k <= b->reads_itself; k++)
+            b->image[k] = (struct image){formats[p->format], bw, bh, b->mips ? levels(bw, bh) : 1,
+                                         VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | (b->mips ? copies : 0), NULL, NULL};
+    }
+    for (int i = 0; i < s->picture_count; i++) {
+        struct picture *p = &s->picture[i];
+        p->image = (struct image){VK_FORMAT_R8G8B8A8_UNORM, p->w, p->h, p->mips ? levels(p->w, p->h) : 1, VK_IMAGE_USAGE_SAMPLED_BIT | copies, NULL, NULL};
+    }
+    s->black = (struct image){VK_FORMAT_R8G8B8A8_UNORM, 1, 1, 1, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, NULL, NULL};
+    if (new_kept) s->kept_memory = allocate(s, true);
+    s->memory = allocate(s, false);
+    for (int i = 0; i < BUFFERS; i++) {
+        struct buffer *b = &s->buffer[i];
+        for (int k = 0; b->used && b->mips && !b->level0[k] && k <= b->reads_itself; k++) b->level0[k] = level0(&b->image[k]);
+    }
+
+    for (int i = 0; i < s->picture_count; i++) upload_picture(&s->picture[i]);
+    if (!s->needs_black && !(new_kept && s->kept_memory)) return;
+    VkCommandBuffer c = vk_begin_once();
+    if (s->needs_black) {
+        clear_image(c, &s->black);
+        vk_barrier(c, s->black.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    }
+    for (int i = 0; new_kept && i < BUFFERS; i++) {
+        struct buffer *b = &s->buffer[i];
+        for (int k = 0; b->used && b->kept && k <= b->reads_itself; k++) {
+            struct image im = drawable(b, k);
+            clear_image(c, &im);
+            if (b->mips) make_mips(c, &im, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            else vk_barrier(c, im.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        }
+    }
+    vk_end_once(c);
+    if (new_kept && s->kept_memory) {
+        s->restart = true;
+        s->kept_w = w;
+        s->kept_h = h;
+    }
+}
+
+// The image that a pass reads. A buffer that draws itself alternates between two images: variant v draws to image v.
+static const struct image *source(const struct shader_scene *s, int pass, int channel, int variant) {
+    const struct channel *c = &s->passes.pass[pass].channel[channel];
+    if (c->kind == PICTURE) return &s->picture[s->picture_of[pass][channel]].image;
+    if (c->kind == NOTHING) return &s->black;
+    const struct buffer *b = &s->buffer[c->buffer];
+    if (!b->reads_itself) return &b->image[0];
+    return &b->image[pass > b->last ? variant : !variant];
+}
+
+static void write_sets(struct shader_scene *s) {
+    for (int i = 0; i < s->passes.count; i++)
+        for (int k = 0; k < CHANNELS; k++) {
+            const struct channel *c = &s->passes.pass[i].channel[k];
+            for (int v = 0; v < 2 && s->reads[i][k]; v++) {
+                VkDescriptorImageInfo info = {s->sampler[c->filter][c->wrap], source(s, i, k, v)->view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+                VkWriteDescriptorSet w = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = s->set[i][v], .dstBinding = 1 + k, .descriptorCount = 1,
+                                          .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &info};
+                vkUpdateDescriptorSets(vk.dev, 1, &w, 0, NULL);
+            }
+        }
+}
+
+static void record(struct shader_scene *s, struct output *o, uint32_t image, int variant) {
+    o->variant = variant;
+    VkCommandBuffer c = vk_begin(o, image);
+    for (int i = 0; i < s->passes.count; i++) {
+        const struct pass *p = &s->passes.pass[i];
+        const struct buffer *b = p->target == SCREEN ? NULL : &s->buffer[p->target];
+        struct image to = b ? drawable(b, b->reads_itself ? variant : 0) : o->image[image];
+        if (!i || p[-1].target != p->target) {
+            vk_label(c, p->frag);
+            vk_barrier(c, to.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            vk_begin_rendering(c, &to, VK_ATTACHMENT_LOAD_OP_CLEAR);
+        }
+        // Clip space points up, as in WebGL. On the screen, whose first row is the top one, that needs a flip.
+        VkViewport view = b ? (VkViewport){0, 0, to.w, to.h, 0, 1} : (VkViewport){0, to.h, to.w, -(float)to.h, 0, 1};
+        vkCmdSetViewport(c, 0, 1, &view);
+        struct constants k = {{to.w, to.h, 1}};
+        for (int n = 0; n < CHANNELS; n++)
+            if (s->reads[i][n]) {
+                const struct image *from = source(s, i, n, variant);
+                memcpy(k.channel_resolution[n], (float[]){from->w, from->h, 1}, 12);
+            }
+        vkCmdPushConstants(c, s->layout, STAGES, 0, sizeof k, &k);
+        vkCmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, s->layout, 0, 1, &s->set[i][variant], 1, &(uint32_t){image * FRAME_STRIDE});
+        vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, s->pipeline[i]);
+        if (*p->vert) vkCmdDrawIndirect(c, s->frames, image * FRAME_STRIDE + offsetof(struct frame, draw[i]), 1, 0);
+        else vkCmdDraw(c, 3, 1, 0, 0);
+        if (i + 1 < s->passes.count && p[1].target == p->target) continue;
+        vkCmdEndRendering(c);
+        if (b && b->mips) make_mips(c, &to, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        else if (b) vk_barrier(c, to.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        vk_label(c, NULL);
+    }
+    vk_end(o, image);
+}
+
+static void shader_start(struct scene *scene, struct output *o) {
+    struct shader_scene *s = (struct shader_scene *)scene;
+    s->out = o;
+    create_images(s, o->image[0].w, o->image[0].h);
+    write_sets(s);
+    for (uint32_t i = 0; i < o->count; i++)
+        for (int v = 0; v <= s->alternates; v++) record(s, o, i, v);
+}
+
+static void shader_stop(struct scene *scene) {
+    struct shader_scene *s = (struct shader_scene *)scene;
+    release(s, false, &s->memory);
+}
+
+static void shader_frame(struct scene *scene, uint32_t image, const struct moment *m) {
+    struct shader_scene *s = (struct shader_scene *)scene;
+    if (s->restart) s->first_frame = m->frame;
+    s->restart = false;
+    if (s->alternates) s->variant = !s->variant;
+    s->out->variant = s->variant;
+
+    struct timespec t;
+    struct tm d;
+    clock_gettime(CLOCK_REALTIME, &t);
+    localtime_r(&t.tv_sec, &d);
+    // The month counts from 0, as in JavaScript.
+    struct frame f = {{d.tm_year + 1900, d.tm_mon, d.tm_mday, d.tm_hour * 3600 + d.tm_min * 60 + d.tm_sec + t.tv_nsec * 1e-9f},
+                      .time = fmod(m->seconds, s->info.loop), .step = m->step, .rate = m->fps, .number = m->frame - s->first_frame};
+    for (int i = 0; i < s->info.param_count; i++) {
+        const struct param *p = &s->info.params[i];
+        for (int k = 0; k < 3; k++)
+            if (p->type == PARAM_INT || p->type == PARAM_BOOL) f.params[i][k].i = p->value[k];
+            else f.params[i][k].f = p->value[k];
+    }
+    for (int i = 0; i < s->passes.count; i++) {
+        const struct pass *p = &s->passes.pass[i];
+        f.draw[i] = (VkDrawIndirectCommand){p->vertices, p->instances_param < 0 ? p->instances : s->info.params[p->instances_param].value[0], 0, 0};
+    }
+    memcpy(s->frame_data + image * FRAME_STRIDE, &f, sizeof f);
+}
+
+static void shader_close(struct scene *scene) {
+    struct shader_scene *s = (struct shader_scene *)scene;
+    release(s, true, &s->kept_memory);
+    for (int i = 0; i < s->passes.count; i++) vkDestroyPipeline(vk.dev, s->pipeline[i], NULL);
+    vkDestroyPipelineLayout(vk.dev, s->layout, NULL);
+    vkDestroyDescriptorPool(vk.dev, s->pool, NULL);
+    vkDestroyDescriptorSetLayout(vk.dev, s->set_layout, NULL);
+    for (int i = 0; i < 6; i++) vkDestroySampler(vk.dev, s->sampler[i / 2][i % 2], NULL);
+    vkDestroyBuffer(vk.dev, s->frames, NULL);
+    vkFreeMemory(vk.dev, s->frame_memory, NULL);
+    for (int i = 0; i < s->picture_count; i++) free(s->picture[i].data);
+    free(s);
+}
+
+const struct scene_type shader_scene = {"shader", shader_open, shader_configure, shader_start, shader_stop, shader_frame, shader_close};
