@@ -21,6 +21,8 @@ struct pipeline {
     size_t vert_size, frag_size;
     VkSpecializationInfo constants;   // of both shaders
     VkPrimitiveTopology topology;
+    VkCullModeFlags cull;
+    VkFrontFace front;
     VkBlendFactor blend_new, blend_old;   // what the new color and the old one are multiplied with; both 0: no blending
     VkFormat format;
     VkPipelineLayout layout;

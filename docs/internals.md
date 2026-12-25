@@ -9,6 +9,14 @@ so this is where to look when something seems pointless. Each entry starts with 
 
 ## Terrain
 
+- `ROWS`, `COLUMNS`: a GPU takes in only so many triangles per clock, however small they are. Nearly all the time of this
+  scene goes there, and hardly any into its pixels, so a finer mesh costs time even where nobody sees it.
+- `cull = "back"` saves a tenth of the GPU time and changes no pixel: the rows go from far to near, so the near side of a
+  hill covers its far side anyway.
+- `line_spacing` comes from the slope of the ground, not from `fwidth`: a GPU takes derivatives from blocks of 2 x 2 pixels,
+  and at the edge of a hill such a block sees two hills. That draws dotted edges that flicker.
+- `whole_turns`: a wave fits into the loop only when it turns a whole number of times.
+
 ## Shader engine
 
 - `bottom_row_first`, `top_row_first`: WebGL stores a buffer with its bottom row first and shaders from there count on

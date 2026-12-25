@@ -161,6 +161,8 @@ static void create_layouts(struct shader_scene *s) {
 static bool create_pipelines(struct shader_scene *s, const struct shaders *code, char *error, size_t size) {
     static const VkPrimitiveTopology topologies[] = {[TRIANGLE_STRIP] = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, [TRIANGLES] = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
         [LINES] = VK_PRIMITIVE_TOPOLOGY_LINE_LIST, [POINTS] = VK_PRIMITIVE_TOPOLOGY_POINT_LIST};
+    static const VkCullModeFlags culls[] = {[CULL_NONE] = VK_CULL_MODE_NONE, [CULL_BACK] = VK_CULL_MODE_BACK_BIT, [CULL_FRONT] = VK_CULL_MODE_FRONT_BIT};
+    const VkFrontFace front_in_picture_with_bottom_row_first = VK_FRONT_FACE_CLOCKWISE;
     static const VkBlendFactor blend[][2] = {[BLEND_ADD] = {VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ONE},
                                              [BLEND_ALPHA] = {VK_BLEND_FACTOR_SRC_ALPHA, VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA}};
     for (int i = 0; i < s->passes.count; i++) {
@@ -170,6 +172,7 @@ static bool create_pipelines(struct shader_scene *s, const struct shaders *code,
             .vert = shapes ? code->vert[i].code : full_vert, .vert_size = shapes ? code->vert[i].code_bytes : sizeof full_vert,
             .frag = code->frag[i].code, .frag_size = code->frag[i].code_bytes,
             .topology = shapes ? topologies[p->topology] : VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
+            .cull = culls[p->cull], .front = p->target == SCREEN ? VK_FRONT_FACE_COUNTER_CLOCKWISE : front_in_picture_with_bottom_row_first,
             .blend_new = blend[p->blend][0], .blend_old = blend[p->blend][1],
             .format = p->target == SCREEN ? VK_FORMAT_B8G8R8A8_UNORM : formats[p->format], .layout = s->layout});
         if (!s->pipeline[i]) {

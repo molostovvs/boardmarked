@@ -93,10 +93,14 @@ topology = "triangle-strip"   # or "triangles", "lines", "points"
 vertices = 4                  # of one instance
 instances = 2000              # a number (default 1), or the name of an int parameter with a min and a max
 blend = "add"                 # or "alpha", "none" (default)
+cull = "back"                 # or "front", "none" (default)
 ```
 
 `gl_Position` is as in OpenGL: -1 to 1, and y points up. There is no depth buffer, later shapes cover earlier ones. A
 pass draws at most 16777216 vertices.
+
+`cull = "back"` leaves out the triangles whose corners go clockwise on the screen, as in OpenGL. On a surface that is
+drawn from far to near, these are the sides that look away: something in front covers them anyway.
 
 Passes with the same target follow each other and draw on top of each other; the first one starts from black. `blend`
 also works for a pass without a vertex shader.

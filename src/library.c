@@ -164,10 +164,11 @@ static bool read_instances(struct reader *r, toml_datum_t v, struct pass *p) {
 }
 
 static bool read_pass(struct reader *r, toml_datum_t table, struct passes *all) {
-    static const char *const keys[] = {"target", "vert", "frag", "format", "scale", "topology", "vertices", "instances", "blend", "channels", NULL};
+    static const char *const keys[] = {"target", "vert", "frag", "format", "scale", "topology", "vertices", "instances", "blend", "cull", "channels", NULL};
     static const char *const targets[] = {"a", "b", "c", "d", NULL}, *const formats[] = {"rgba16f", "rgba32f", "rgba8", NULL};
     static const char *const topologies[] = {"triangle-strip", "triangles", "lines", "points", NULL}, *const blends[] = {"none", "add", "alpha", NULL};
-    static const char *const geometry[] = {"topology", "vertices", "instances", NULL};
+    static const char *const culls[] = {"none", "back", "front", NULL};
+    static const char *const geometry[] = {"topology", "vertices", "instances", "cull", NULL};
     if (table.type != TOML_TABLE) return fail(r, table.lineno, "pass must be a [[pass]] table");
     if (all->count == MAX_PASSES) return fail(r, table.lineno, "more than %d passes", MAX_PASSES);
     struct pass *p = &all->pass[all->count], *before = all->count ? p - 1 : NULL;
@@ -180,10 +181,10 @@ static bool read_pass(struct reader *r, toml_datum_t table, struct passes *all) 
     for (int i = 0; i < all->count && !follows; i++)
         if (all->pass[i].target == p->target) return fail(r, table.lineno, "passes with the same target must follow each other");
 
-    int format = p->format, topology = p->topology, blend = p->blend;
+    int format = p->format, topology = p->topology, blend = p->blend, cull = p->cull;
     double scale = p->scale;
     if (!override_choice(r, table, "format", formats, &format) || !override_choice(r, table, "topology", topologies, &topology) ||
-        !override_choice(r, table, "blend", blends, &blend) || !override_number(r, table, "scale", 0.01, 1, &scale)) return false;
+        !override_choice(r, table, "blend", blends, &blend) || !override_choice(r, table, "cull", culls, &cull) || !override_number(r, table, "scale", 0.01, 1, &scale)) return false;
     toml_datum_t t;
     if (p->target == SCREEN && ((t = toml_get(table, "format")).type || (t = toml_get(table, "scale")).type))
         return fail(r, t.lineno, "format and scale of a pass are for buffers; the scale of the whole scene is a key at the top");
@@ -193,6 +194,7 @@ static bool read_pass(struct reader *r, toml_datum_t table, struct passes *all) 
     p->scale = scale;
     p->topology = topology;
     p->blend = blend;
+    p->cull = cull;
 
     if (*p->vert_file) {
         t = toml_get(table, "vertices");

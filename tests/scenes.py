@@ -108,6 +108,8 @@ class Scenes(unittest.TestCase):
             (one + 'channels = ["", "", "", "", ""]\n', "3: channels must be a list of at most 4"),
             (one + 'channels = [{ source = "", filter = "soft" }]\n', '3: filter must be one of "linear", "nearest", "mipmap"'),
             (one + "vertices = 3\n", "3: vertices needs a pass with vert"),
+            (one + 'cull = "back"\n', "3: cull needs a pass with vert"),
+            (shapes + 'vertices = 4\ncull = "all"\n', '5: cull must be one of "none", "back", "front"'),
             (one + 'target = "a"\n' + one + one + 'target = "a"\n', "6: passes with the same target must follow each other"),
             (one + 'target = "a"\n' + one + 'target = "a"\nscale = 0.5\n' + one, "4: passes with the same target must have the same format and scale"),
             (shapes, "1: a pass with vert needs vertices"),
@@ -353,7 +355,7 @@ void main() {
 
     def bars(self, blend, target=""):
         return (f'[[pass]]\n{target}vert = "bar.vert"\nfrag = "bar.frag"\nvertices = 4\ninstances = "count"\nblend = "{blend}"\n'
-                + ('[[pass]]\nfrag = "image.frag"\nchannels = ["a"]\n' if target else ""))
+                + ('[[pass]]\nfrag = "image.frag"\nchannels = ["a"]\n' if "target" in target else ""))
 
     def test_geometry(self):
         for target in ("", 'target = "a"\n'):
@@ -363,6 +365,16 @@ void main() {
                     at = self.pixels()
                     self.assertLessEqual(abs(at(2, 1)[0] - tone), 1)
                     self.assertEqual([at(2, 1)[1], at(2, 6), at(12, 1)], [0, (0, 0, 0), (0, 0, 0)])
+
+    def test_cull_back_keeps_the_triangles_that_go_counterclockwise_on_the_screen(self):
+        counterclockwise = self.BAR_AT_THE_TOP_LEFT
+        clockwise = counterclockwise.replace("gl_VertexIndex & 1, gl_VertexIndex >> 1", "gl_VertexIndex >> 1, gl_VertexIndex & 1")
+        for target in ("", 'target = "a"\n'):
+            for vert, cull, tone in ((counterclockwise, "back", 20), (counterclockwise, "front", 0), (clockwise, "back", 0), (clockwise, "front", 20),
+                                     (clockwise, "none", 20)):
+                with self.subTest(target=target, clockwise=vert == clockwise, cull=cull):
+                    self.scene(self.bars("none", f'{target}cull = "{cull}"\n') + self.PARAMS, bar_vert=vert, bar_frag=self.TONE, image_frag=self.SHOW)
+                    self.assertLessEqual(abs(self.pixels()(2, 1)[0] - tone), 1)
 
     def test_passes_add_up_on_the_screen(self):
         self.scene('[[pass]]\nfrag = "image.frag"\n' + self.bars("add") + self.PARAMS, bar_vert=self.BAR_AT_THE_TOP_LEFT, bar_frag=self.TONE,

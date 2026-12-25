@@ -263,7 +263,7 @@ VkPipeline vk_pipeline(const struct pipeline *p) {
     VkPipelineInputAssemblyStateCreateInfo ia = {VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO, .topology = p->topology,
                                                  .primitiveRestartEnable = p->topology == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP};
     VkPipelineViewportStateCreateInfo vp = {VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, .viewportCount = 1, .scissorCount = 1};
-    VkPipelineRasterizationStateCreateInfo rs = {VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO, .lineWidth = 1};
+    VkPipelineRasterizationStateCreateInfo rs = {VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO, .cullMode = p->cull, .frontFace = p->front, .lineWidth = 1};
     VkPipelineMultisampleStateCreateInfo ms = {VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, .rasterizationSamples = 1};
     VkPipelineColorBlendAttachmentState write = {p->blend_new || p->blend_old, p->blend_new, p->blend_old, VK_BLEND_OP_ADD,
                                                  VK_BLEND_FACTOR_ONE, p->blend_old, VK_BLEND_OP_ADD, .colorWriteMask = 15};
