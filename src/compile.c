@@ -130,11 +130,6 @@ static void define(FILE *out, const char *user, const char *name, const char *va
 static void write_webgl(FILE *out, const char *user, const struct pass *p) {
     bool screen = p->target == SCREEN;
     fputs("const float iSampleRate = 44100.0;\n"
-          // Cube maps and 3D textures are not supported. Reading one gives black, so the rest of the shader still works.
-          "vec4 texture(sampler2D s, vec3 p) { return vec4(0.0); }\n"
-          "vec4 texture(sampler2D s, vec3 p, float bias) { return vec4(0.0); }\n"
-          "vec4 textureLod(sampler2D s, vec3 p, float lod) { return vec4(0.0); }\n"
-          "vec4 texelFetch(sampler2D s, ivec3 p, int lod) { return vec4(0.0); }\n"
           // The driver rounds the sum in a real dot() differently in different places; see patch_spirv().
           "float bm_dot(float a, float b) { return a * b; }\n"
           "float bm_dot(vec2 a, vec2 b) { a *= b; return a.x + a.y; }\n"
@@ -145,8 +140,6 @@ static void write_webgl(FILE *out, const char *user, const struct pass *p) {
     fprintf(out, "vec4 bm_finish(vec4 c) { return bm_mark > 0.0 && bm_loops > %du ? vec4(%d, %d, %d, 255) / 255.0 : %s; }\n",
             LOOP_LIMIT, MARK_R, MARK_G, MARK_B, screen || p->format == RGBA8 ? "mix(c, vec4(0.0), isnan(c))" : "c");
     define(out, user, "HW_PERFORMANCE", "1");
-    define(out, user, "samplerCube", "sampler2D");
-    define(out, user, "sampler3D", "sampler2D");
     define(out, user, "texture2D", "texture");
     define(out, user, "dot", "bm_dot");
     for (size_t i = 0; i < sizeof reserved / sizeof *reserved; i++) {
@@ -296,12 +289,15 @@ static void start_glslc(struct job *j, const char *glslc) {
 }
 
 // Keeps the lines about errors and drops what every one of them repeats.
-static void add_errors(char *text, char *error, size_t size) {
+static void add_errors(const char *source, char *text, char *error, size_t size) {
     char *rest = text, *line, *mark;
+    bool other_sampler = has_word(source, "samplerCube") || has_word(source, "sampler3D");
     while ((line = strsep(&rest, "\n")))
         if ((mark = strstr(line, " error: "))) {
             size_t n = strlen(error);
-            snprintf(error + n, size - n, "%s%.*s %s", n ? "\n" : "", (int)(mark - line), line, mark + 8 + strspn(mark + 8, " "));
+            bool texture = strstr(mark, "no matching overloaded function") && (other_sampler || strstr(mark, "'tex"));
+            snprintf(error + n, size - n, "%s%.*s %s%s", n ? "\n" : "", (int)(mark - line), line, mark + 8 + strspn(mark + 8, " "),
+                     texture ? ". Channels are sampler2D: cube maps and 3D textures are not supported" : "");
         }
 }
 
@@ -316,7 +312,7 @@ static bool finish_glslc(struct job *j, const char *scene, char *error, size_t s
     else {
         char *text = read_all(j->err, &n);
         size_t before = strlen(error);
-        add_errors(text, error, size);
+        add_errors(j->text, text, error, size);
         if (strlen(error) == before) snprintf(error + before, size - before, "%s%s/%s: glslc failed", before ? "\n" : "", scene, j->file);
         free(text);
     }
