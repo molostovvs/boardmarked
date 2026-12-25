@@ -1,4 +1,4 @@
-//! The window of boardmarked: scenes, their settings and import. It runs only while it is open.
+//! The window of boardmarked: scenes and their settings. It runs only while it is open.
 
 mod app;
 mod color;

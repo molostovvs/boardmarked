@@ -472,4 +472,13 @@ fn the_files_are_read_again_when_someone_changes_them() {
     next(&|disk| disk.scenes.iter().any(|scene| scene.name == "New"));
     fs::write(new.join("scene.toml"), "name = \"Newer\"\nfrag = \"image.frag\"\n").unwrap();
     next(&|disk| disk.scenes.iter().any(|scene| scene.name == "Newer"));
+    // Files that come right after their directory, while the watcher still reads.
+    for number in 0..40 {
+        let dir = desk.dirs.user_scenes.join(format!("fast-{number}"));
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("scene.toml"), "frag = \"image.frag\"\n").unwrap();
+        thread::sleep(MS);
+        fs::write(dir.join("image.frag"), "void mainImage").unwrap();
+        next(&|disk| disk.versions.get(&format!("fast-{number}")) == Some(&disk::version(&dir)));
+    }
 }
