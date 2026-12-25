@@ -207,8 +207,10 @@ static int run(double fps, double seconds) {
         double wait = hidden ? 3600 : next - now();
         if (seconds > 0) wait = fmin(wait, start + seconds - now());
         wait = fmax(wait, 0);
+        pfd[0].events = hidden ? POLLIN : 0;    // while drawing, Wayland events wait for the next frame
         ppoll(pfd, 2, &(struct timespec){wait, fmod(wait, 1) * 1e9}, NULL);
-        if (pfd[0].revents & POLLIN) wl_display_read_events(wl); else wl_display_cancel_read(wl);
+        double woke = now();
+        if (pfd[0].revents || woke >= next) wl_display_read_events(wl); else wl_display_cancel_read(wl);
         if (wl_display_dispatch_pending(wl) < 0) die("wayland connection lost");
         char junk[4096];
         if (pfd[1].revents && read(events, junk, sizeof junk) <= 0) {
@@ -219,11 +221,10 @@ static int run(double fps, double seconds) {
             int was = hidden;
             update_hidden();
             pfd[1].fd = events;
-            if (was && !hidden) next = now() + period;
+            if (was && !hidden) next = woke + period;
         }
-        double late = now() - next;
-        if (!hidden && late >= 0) {
-            next += period * (1 + floor(late / period));
+        if (!hidden && woke >= next) {
+            next += period * (1 + floor((woke - next) / period));
             if (vk.stale || w != W || h != H) {
                 terrain_close_outputs();
                 terrain_open_outputs(w = W, h = H);
