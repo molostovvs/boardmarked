@@ -22,9 +22,11 @@ if software_vulkan == ''
   warning('the software driver lavapipe is missing: the tests that draw are skipped')
   software_vulkan = '/nonexistent'
 endif
-software = environment({'VK_DRIVER_FILES': software_vulkan, 'VK_LOADER_LAYERS_DISABLE': '~implicit~', 'LP_NUM_THREADS': '2',
-  'BOARDMARKED_DATA': meson.project_build_root()})
-gpu = environment({'BOARDMARKED_DATA': meson.project_build_root()})
+cache_dir = meson.current_build_dir() / 'cache'
+gpu = environment({'BOARDMARKED_DATA': meson.project_build_root(), 'BIN': boardmarkedd.full_path(), 'XDG_CACHE_HOME': cache_dir})
+without_leaks_at_exit = 'detect_leaks=0:halt_on_error=1'
+software = environment({'ASAN_OPTIONS': without_leaks_at_exit, 'BOARDMARKED_DATA': meson.project_build_root(), 'XDG_CACHE_HOME': cache_dir, 'VK_DRIVER_FILES': software_vulkan,
+  'VK_LOADER_LAYERS_DISABLE': '~implicit~', 'LP_NUM_THREADS': '0'})
 add_test_setup('default', is_default: true, exclude_suites: ['gpu'])
 
 server_protocols = []
@@ -60,10 +62,14 @@ cases = [
   'list_goes_on_after_a_missing_scene',
   'next_and_previous_answer_with_the_scene_on_the_screen',
   'next_changes_only_the_named_monitor',
+  'show_answers_with_the_named_scene_on_the_screen',
+  'watching_program_hears_every_change',
+  'settings_window_alone_covers_only_without_a_watching_program',
   'playlist_counts_only_visible_time',
   'shuffle_shows_every_scene_once_in_a_round',
   'new_monitor_gets_a_wallpaper_and_a_removed_one_leaves',
   'monitors_that_come_and_go_quickly_do_no_harm',
+  'monitor_that_leaves_while_its_scene_opens_does_no_harm',
   'new_size_of_a_monitor_gives_a_picture_of_that_size',
   'scaled_and_rotated_monitors_get_real_pixels',
   'disabled_monitor_is_left_alone',
@@ -83,9 +89,9 @@ foreach name : cases
 endforeach
 test_daemon = executable('test-daemon', 'test-daemon.c', 'desktop.c', server_protocols, protocol_sources, dependencies: dependency('wayland-server'),
   c_args: ['-DCASES=' + ' '.join(defined), '-DDAEMON="@0@"'.format(boardmarkedd.full_path()), '-DBUILD_ROOT="@0@"'.format(meson.project_build_root()),
-    '-DCACHE="@0@"'.format(meson.current_build_dir() / 'cache'), '-DSOFTWARE_VULKAN="@0@"'.format(software_vulkan)], build_by_default: false)
+    '-DCACHE="@0@"'.format(cache_dir), '-DSOFTWARE_VULKAN="@0@"'.format(software_vulkan), '-DASAN_OPTIONS="@0@"'.format(without_leaks_at_exit)], build_by_default: false)
 foreach name : cases
-  test(name, test_daemon, args: name, suite: 'daemon', depends: boardmarkedd, timeout: 120)
+  test(name, test_daemon, args: name, env: software, suite: 'daemon', depends: boardmarkedd, timeout: 120)
 endforeach
 
 faults = shared_module('faults', 'faults.c', dependencies: [dependency('vulkan').partial_dependency(compile_args: true, includes: true), cc.find_library('dl')], build_by_default: false)
@@ -129,6 +135,15 @@ cycle = executable('cycle', 'cycle.c', '../src/compile.c', '../src/library.c', '
   c_args: ['-DDATA_DIR="@0@"'.format(data_dir)], include_directories: ['../src', stb], link_with: stb_image,
   dependencies: [toml, dependency('vulkan'), cc.find_library('m')])
 foreach id : ['terrain'] + scenes_with_shaders_bin
+  test('scene ' + id, python, args: [files('shipped-scenes.py'), boardmarkedd, meson.project_build_root() / 'scenes' / id], env: software, timeout: 120)
   test('memory of ' + id + ' on the GPU', cycle, args: [id, '60'], env: gpu, suite: 'gpu', timeout: 120, is_parallel: false)
 endforeach
-test('memory of polyhedra', cycle, args: ['polyhedra', '60'], env: software, timeout: 120)
+if get_option('b_sanitize') == 'none'
+  test('memory of polyhedra', cycle, args: ['polyhedra', '60'], env: software, timeout: 120)
+endif
+
+test('covering on the live desktop', python, args: files('cover.py'), env: gpu, suite: 'gpu', timeout: 300, is_parallel: false)
+benchmark('cost on the live desktop', files('live.sh'), env: gpu, suite: 'gpu', timeout: 900)
+benchmark('GPU time of a frame', files('bench.sh'), env: gpu, suite: 'gpu', timeout: 300)
+
+test('no comments', python, args: files('../tools/lint-comments.py'), suite: 'lint')

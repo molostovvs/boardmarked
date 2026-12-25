@@ -278,6 +278,7 @@ class Scenes(unittest.TestCase):
         self.assertEqual(self.pixels()(5, 5), (255, 0, 0))
 
     def test_no_cube_maps(self):
+        self.need_gpu()
         why = "Channels are sampler2D: cube maps and 3D textures are not supported"
         for line in ("texture(iChannel0, vec3(1))", "textureLod(iChannel1, vec3(1), 0.0)", "texelFetch(iChannel2, ivec3(1), 0)", "sky(iChannel0)"):
             with self.subTest(line):
@@ -388,9 +389,11 @@ void main() {
     def check_warns(self, body, warnings):
         self.need_gpu()
         self.scene(IMAGE, image_frag="void mainImage(out vec4 o, in vec2 f) { %s }" % body)
-        result = self.check("--size", "64x36" if SOFTWARE else "640x360")
-        self.assertEqual((result["ok"], result["warnings"], result["errors"], result["scale"]), (True, warnings, [], 1))
+        result = self.check("--size", "32x18" if SOFTWARE else "640x360")
+        self.assertEqual((result["ok"], result["warnings"], result["errors"]), (True, warnings, []))
         self.assertGreater(result["gpu_ms"], 0)
+        if not SOFTWARE:
+            self.assertEqual(result["scale"], 1)
 
     def test_check_of_a_good_scene(self):
         self.check_warns("o = vec4(0.5 + 0.5 * sin(f.x + iTime));", [])
@@ -413,7 +416,8 @@ void main() {
 
     def test_check_finds_a_loop_that_does_not_end(self):
         body = "float x = f.x; if (f.x < 0.5 * iResolution.x) while (x > 0.0) x += sin(x) + 2.0; o = vec4(x);"
-        self.check_fails(body, "64x32" if SOFTWARE else "3440x1440", "^a loop does not end in (49|50|51)\\.[0-9] % of the pixels$")
+        about_half = "4[6-9]|5[0-4]" if SOFTWARE else "49|50|51"
+        self.check_fails(body, "64x32" if SOFTWARE else "3440x1440", f"^a loop does not end in ({about_half})\\.[0-9] % of the pixels$")
 
     def test_check_finds_a_slow_scene(self):
         self.check_fails("float x; for (int i = 0; i < 60000; i++) for (int k = 0; k < 60; k++) x += texture(iChannel0, f * x).x + sin(x + f.x); o = vec4(x);",

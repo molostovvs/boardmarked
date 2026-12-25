@@ -391,6 +391,44 @@ static void next_changes_only_the_named_monitor(void) {
     CHECK(shown(left, ID) == 1);
 }
 
+static void show_answers_with_the_named_scene_on_the_screen(void) {
+    struct screen *s = start("scene = [\"one\", \"two\", \"three\"]\nevery = \"0\"\nfps = 240\n");
+    CHECK(strstr(request("show three"), "\"scene\": \"three\"") != NULL);
+    CHECK(shown(s, ID) == 3);
+    CHECK_STR(request("show four"), "{\"error\": \"the config does not name this scene: four\"}\n");
+    write_config("scene = [\"three\", \"two\"]\nevery = \"0\"\nfps = 240\n");
+    CHECK(strstr(request("show two DP-1"), "\"scene\": \"two\"") != NULL);
+    CHECK(shown(s, ID) == 2);
+}
+
+static void watching_program_hears_every_change(void) {
+    struct screen *s = start("scene = \"one\"\nfps = 60\n");
+    struct conversation *watcher = say("watch");
+    WAIT(strstr(watcher->text, "\"state\": \"running\""));
+    set_windows(s, 1);
+    WAIT(strstr(watcher->text, "\"state\": \"covered\""));
+    write_config("sceen = 1\n");
+    WAIT(strstr(watcher->text, "unknown key"));
+    CHECK(!watcher->ended);
+    hang_up(watcher);
+}
+
+static void settings_window_alone_covers_only_without_a_watching_program(void) {
+    struct screen *s = start("scene = \"one\"\nfps = 240\n");
+    s->title_of_last_window = "boardmarked";
+    set_windows(s, 1);
+    WAIT(s->images == 0);
+    struct conversation *watcher = say("watch");
+    wait_for_frames(s, 20);
+    set_windows(s, 2);
+    WAIT(s->images == 0);
+    set_windows(s, 1);
+    wait_for_frames(s, 20);
+    hang_up(watcher);
+    WAIT(s->images == 0);
+    CHECK_STR(field("DP-1", "state"), "covered");
+}
+
 static void playlist_counts_only_visible_time(void) {
     enum { EVERY_SECONDS = 1 };
     struct screen *s = start("scene = [\"one\", \"two\"]\nevery = \"1s\"\nfps = 60\n");
@@ -438,6 +476,28 @@ static void monitors_that_come_and_go_quickly_do_no_harm(void) {
         unplug(guest);
     }
     wait_for_field("DP-2", "width", "no such output");
+    wait_for_frames(s, 5);
+}
+
+static void write_probe_that_takes_long_to_open(const char *id, int number) {
+    char text[2048];
+    snprintf(text, sizeof text, "%sconst float NOT_IN_THE_CACHE = %f;\n", probe_shader, seconds_now());
+    write_probe(id, number);
+    write_shader(id, text);
+}
+
+static void monitor_that_leaves_while_its_scene_opens_does_no_harm(void) {
+    write_probe_that_takes_long_to_open("slow", 4);
+    write_probe_that_takes_long_to_open("slower", 5);
+    struct screen *s = start("scene = \"one\"\nfps = 240\n[outputs.DP-2]\nscene = \"slow\"\n[outputs.DP-3]\nscene = \"slower\"\n");
+    struct screen *leaves = plug("DP-2", W, H);
+    WAIT(leaves->surface);
+    unplug(leaves);
+    WAIT(!leaves->surface);
+    CHECK(leaves->frames == 0);
+    struct screen *opens_later = plug("DP-3", W, H);
+    WAIT(opens_later->frames > 0);
+    CHECK(shown(opens_later, ID) == 5);
     wait_for_frames(s, 5);
 }
 

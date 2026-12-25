@@ -22,6 +22,7 @@ struct screen {
 
     int windows, special_windows;
     bool special_open, fullscreen;
+    const char *title_of_last_window;
 
     struct surface *surface;
     int surfaces_created;
@@ -79,5 +80,14 @@ void start_daemon(void);
 void start_daemon_with(const char *const *extra_environment);
 int run_daemon(const char *const *arguments);
 int end_of_daemon(void);
+struct conversation {
+    int fd;
+    struct wl_event_source *source;
+    char text[16384];
+    size_t length;
+    bool ended;
+};
+struct conversation *say(const char *line);
+void hang_up(struct conversation *c);
 const char *request(const char *line);
 const char *field(const char *output, const char *key);
