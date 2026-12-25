@@ -32,6 +32,13 @@ static void write_probe(const char *id, int number) {
     put_file(toml, "data/boardmarked/scenes/%s/scene.toml", id);
 }
 
+static void write_probe_that_takes_long_to_open(const char *id, int number) {
+    char text[2048];
+    snprintf(text, sizeof text, "%sconst float NOT_IN_THE_CACHE = %f;\n", probe_shader, seconds_now());
+    write_probe(id, number);
+    write_shader(id, text);
+}
+
 static void write_config(const char *text) { put_file(text, "config/boardmarked/config.toml"); }
 
 static void prepare(const char *config) {
@@ -380,6 +387,18 @@ static void next_and_previous_answer_with_the_scene_on_the_screen(void) {
     CHECK(shown(s, ID) == 2);
 }
 
+static void next_while_a_scene_opens_goes_to_the_one_after_it(void) {
+    write_probe_that_takes_long_to_open("slow", 4);
+    struct screen *s = start("scene = [\"one\", \"slow\", \"two\"]\nevery = \"0\"\nfps = 240\n");
+    struct conversation *first = say("next"), *second = say("next");
+    WAIT(first->ended && second->ended);
+    hang_up(first);
+    hang_up(second);
+    wait_for_frames(s, 2);
+    CHECK(shown(s, ID) == 2);
+    for (int i = 0; i < s->frames; i++) CHECK(number_in(&s->frame[i], ID) != 4);
+}
+
 static void next_changes_only_the_named_monitor(void) {
     prepare("scene = [\"one\", \"two\"]\nevery = \"0\"\nfps = 240\n");
     struct screen *left = plug("DP-1", W, H), *right = plug("DP-2", W, H);
@@ -477,13 +496,6 @@ static void monitors_that_come_and_go_quickly_do_no_harm(void) {
     }
     wait_for_field("DP-2", "width", "no such output");
     wait_for_frames(s, 5);
-}
-
-static void write_probe_that_takes_long_to_open(const char *id, int number) {
-    char text[2048];
-    snprintf(text, sizeof text, "%sconst float NOT_IN_THE_CACHE = %f;\n", probe_shader, seconds_now());
-    write_probe(id, number);
-    write_shader(id, text);
 }
 
 static void monitor_that_leaves_while_its_scene_opens_does_no_harm(void) {

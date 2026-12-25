@@ -16,7 +16,7 @@
 #include "wlr-layer-shell-unstable-v1-server-protocol.h"
 #undef namespace
 
-enum { LIMIT_SECONDS = 40, MAX_EVENT_STREAMS = 8, REFRESH_MHZ = 1000000 };
+enum { LIMIT_SECONDS = 100, MAX_EVENT_STREAMS = 8, REFRESH_MHZ = 1000000 };
 
 static const char INSTANCE[] = "0123456789abcdef0123456789abcdef01234567_1766700000_1234567890";
 

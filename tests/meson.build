@@ -61,6 +61,7 @@ cases = [
   'missing_scene_keeps_the_picture_until_it_appears',
   'list_goes_on_after_a_missing_scene',
   'next_and_previous_answer_with_the_scene_on_the_screen',
+  'next_while_a_scene_opens_goes_to_the_one_after_it',
   'next_changes_only_the_named_monitor',
   'show_answers_with_the_named_scene_on_the_screen',
   'watching_program_hears_every_change',
