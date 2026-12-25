@@ -75,7 +75,10 @@ impl Desk {
         let mut others = Vec::new();
         for effect in effects {
             let next = match effect {
-                Effect::Write(edits) => self.send(Message::Written(disk::write(&self.dirs, &edits))),
+                Effect::Write(edits) => {
+                    let (disk, error) = disk::write(&self.dirs, &edits);
+                    self.send(Message::Written(disk, error))
+                }
                 Effect::WakeAfter(time) => {
                     self.now += time;
                     self.send(Message::Wake)
@@ -124,9 +127,10 @@ fn write(key: &str, value: &str) -> Effect {
     Effect::Write(Edits::from([(key.into(), Some(value.into()))]))
 }
 
-fn imported(desk: &Desk, id: &str, errors: Vec<String>) -> Result<Import> {
-    let disk = Disk::read(&desk.dirs);
-    Ok(Import { id: id.into(), name: id.into(), license: "MIT".into(), notes: Vec::new(), errors, gpu_ms: None, disk })
+fn imported(desk: &Desk, id: &str, errors: Vec<String>) -> Result<(Import, Disk)> {
+    let import =
+        Import { id: id.into(), name: id.into(), license: "MIT".into(), notes: Vec::new(), errors, gpu_ms: None };
+    Ok((import, Disk::read(&desk.dirs)))
 }
 
 #[test]
@@ -136,8 +140,8 @@ fn a_dragged_slider_writes_every_50_ms_and_always_its_last_value() {
     // The first write is still on its way.
     desk.now += 10 * MS;
     assert_eq!(desk.send(Message::Slide(Control::Speed, 2.0)), []);
-    let done = disk::write(&desk.dirs, &Edits::from([("scenes.orbits.speed".into(), Some("1.5".into()))]));
-    assert_eq!(desk.send(Message::Written(done)), [Effect::WakeAfter(40 * MS)]);
+    let (disk, error) = disk::write(&desk.dirs, &Edits::from([("scenes.orbits.speed".into(), Some("1.5".into()))]));
+    assert_eq!(desk.send(Message::Written(disk, error)), [Effect::WakeAfter(40 * MS)]);
     assert_eq!(desk.speed(), 2.0, "the older value in the file does not move the slider back");
     // One timer is enough, however many values come.
     desk.now += 10 * MS;

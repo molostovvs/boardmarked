@@ -79,14 +79,15 @@ pub enum Message {
     Pasted(Option<String>),
     Wake,
     Disk(Disk),
-    Written(std::result::Result<Disk, (Disk, Error)>),
+    /// After a write, and why it failed.
+    Written(Disk, Option<Error>),
     /// `None`: no daemon runs.
     Daemon(Option<Status>),
     Answer(Result<Status>),
     Failed(String),
     Picture(String, Picture),
     ImportStep(u64, &'static str),
-    Imported(u64, Result<Import>),
+    Imported(u64, Result<(Import, Disk)>),
 }
 
 /// What an import has made.
@@ -98,7 +99,6 @@ pub struct Import {
     pub notes: Vec<String>,
     pub errors: Vec<String>,
     pub gpu_ms: Option<f64>,
-    pub disk: Disk,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -283,7 +283,7 @@ impl App {
                 return self.write(now);
             }
             Message::Disk(disk) => self.take_disk(disk),
-            Message::Written(result) => return self.written(result, now),
+            Message::Written(disk, error) => return self.written(disk, error, now),
             Message::Daemon(status) => self.take_status(status),
             Message::Answer(Ok(status)) => self.take_status(Some(status)),
             Message::Answer(Err(Error::NotRunning)) => {
@@ -352,14 +352,11 @@ impl App {
         vec![Effect::Write(edits)]
     }
 
-    fn written(&mut self, result: std::result::Result<Disk, (Disk, Error)>, now: Instant) -> Vec<Effect> {
+    fn written(&mut self, disk: Disk, error: Option<Error>, now: Instant) -> Vec<Effect> {
         self.writing = None;
-        match result {
-            Ok(disk) => self.take_disk(disk),
-            Err((disk, error)) => {
-                self.take_disk(disk);
-                self.problem = Some(format!("Not saved: {error}"));
-            }
+        self.take_disk(disk);
+        if let Some(error) = error {
+            self.problem = Some(format!("Not saved: {error}"));
         }
         self.write(now)
     }
@@ -1069,10 +1066,11 @@ impl App {
         vec![Effect::Import(self.import, text)]
     }
 
-    fn imported(&mut self, import: u64, result: Result<Import>, now: Instant) -> Vec<Effect> {
-        if let Ok(done) = &result {
-            self.take_disk(done.disk.clone());
-        }
+    fn imported(&mut self, import: u64, result: Result<(Import, Disk)>, now: Instant) -> Vec<Effect> {
+        let result = result.map(|(done, disk)| {
+            self.take_disk(disk);
+            done
+        });
         if import != self.import {
             return Vec::new();
         }

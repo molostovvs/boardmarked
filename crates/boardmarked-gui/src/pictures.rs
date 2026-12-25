@@ -31,8 +31,8 @@ pub fn scale(rgb: &[u8], (width, height): (u32, u32)) -> Handle {
     let columns = weights(from.0, to.0);
     let mut narrow = vec![0f32; to.0 * from.1 * 3];
     for (row, target) in rgb.chunks_exact(from.0 * 3).zip(narrow.chunks_exact_mut(to.0 * 3)) {
-        for ((first, weights), pixel) in columns.iter().zip(target.chunks_exact_mut(3)) {
-            for (source, weight) in row[first * 3..].chunks_exact(3).zip(weights) {
+        for ((first, weights), pixel) in columns.iter().zip(target.as_chunks_mut::<3>().0) {
+            for (source, weight) in row[first * 3..].as_chunks::<3>().0.iter().zip(weights) {
                 (0..3).for_each(|channel| pixel[channel] += f32::from(source[channel]) * weight);
             }
         }
@@ -45,7 +45,10 @@ pub fn scale(rgb: &[u8], (width, height): (u32, u32)) -> Handle {
             line.iter_mut().zip(row).for_each(|(sum, value)| *sum += value * weight);
         }
         pixels.extend(
-            line.chunks_exact(3).flat_map(|p| [p[0].round() as u8, p[1].round() as u8, p[2].round() as u8, 255]),
+            line.as_chunks::<3>()
+                .0
+                .iter()
+                .flat_map(|p| [p[0].round() as u8, p[1].round() as u8, p[2].round() as u8, 255]),
         );
     }
     Handle::from_rgba(width, height, pixels)
@@ -189,13 +192,13 @@ mod tests {
         for size in [(207, 116), SIZE, (501, 282)] {
             let Handle::Rgba { width, height, pixels, .. } = scale(&flat, size) else { panic!("pixels") };
             assert_eq!((width, height), size);
-            assert!(pixels.chunks_exact(4).all(|pixel| pixel == [10, 200, 255, 255]));
+            assert!(pixels.as_chunks::<4>().0.iter().all(|pixel| *pixel == [10, 200, 255, 255]));
         }
         // Left half black, right half white.
         let halves: Vec<u8> =
             (0..SIZE.0 * SIZE.1).flat_map(|i| [if i % SIZE.0 < SIZE.0 / 2 { 0 } else { 255 }; 3]).collect();
         let Handle::Rgba { pixels, .. } = scale(&halves, (100, 56)) else { panic!("pixels") };
-        let sum: u32 = pixels.chunks_exact(4).map(|pixel| u32::from(pixel[0])).sum();
+        let sum: u32 = pixels.as_chunks::<4>().0.iter().map(|pixel| u32::from(pixel[0])).sum();
         assert_eq!((sum as f32 / 5600.0).round(), 128.0);
     }
 }

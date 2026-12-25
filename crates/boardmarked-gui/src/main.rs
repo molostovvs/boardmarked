@@ -127,7 +127,8 @@ impl Desk {
     fn run(&self, app: &App, effect: Effect) -> Task<Message> {
         match effect {
             Effect::Write(edits) => self.spawn(move |dirs, send| {
-                send(Message::Written(disk::write(&dirs, &edits)));
+                let (disk, error) = disk::write(&dirs, &edits);
+                send(Message::Written(disk, error));
             }),
             Effect::WakeAfter(time) => self.spawn(move |_, send| {
                 thread::sleep(time);

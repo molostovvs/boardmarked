@@ -52,8 +52,8 @@ fn empty(dirs: &Dirs) -> Config {
     Config::load(&nowhere).expect("a missing file is an empty one")
 }
 
-/// Writes the edits and returns what is in the files after it.
-pub fn write(dirs: &Dirs, edits: &Edits) -> std::result::Result<Disk, (Disk, Error)> {
+/// Writes the edits and returns what is in the files after it, and why the edits are not.
+pub fn write(dirs: &Dirs, edits: &Edits) -> (Disk, Option<Error>) {
     let save = || {
         let mut config = Config::load(dirs)?;
         for (key, value) in edits {
@@ -63,8 +63,7 @@ pub fn write(dirs: &Dirs, edits: &Edits) -> std::result::Result<Disk, (Disk, Err
     };
     // Another program may have saved the file between our reading and writing.
     let result: Result<()> = save().or_else(|_| save());
-    let disk = Disk::read(dirs);
-    result.map(|()| disk.clone()).map_err(|error| (disk, error))
+    (Disk::read(dirs), result.err())
 }
 
 /// Calls `changed` after every change of the files, until it returns false.

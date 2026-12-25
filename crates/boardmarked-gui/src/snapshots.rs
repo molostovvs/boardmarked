@@ -233,7 +233,6 @@ fn draws_the_window_in_many_states() {
             ],
             errors: Vec::new(),
             gpu_ms: Some(0.85),
-            disk: Disk::read(&dirs),
         };
         app.notice = Notice::Done(import.clone());
         save(&app, &mut renderer, &format!("{width}-imported"));

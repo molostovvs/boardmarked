@@ -7,7 +7,7 @@ use boardmarked::{Dirs, Error, Result, ipc, render, scenes, shadertoy};
 use crate::app::Import;
 use crate::disk::Disk;
 
-pub fn import(dirs: &Dirs, text: &str, mut step: impl FnMut(&'static str)) -> Result<Import> {
+pub fn import(dirs: &Dirs, text: &str, mut step: impl FnMut(&'static str)) -> Result<(Import, Disk)> {
     let copied = copied_file(text);
     let text = copied.as_deref().unwrap_or(text);
     let is_link = shadertoy::shader_id(text).is_some();
@@ -45,15 +45,15 @@ pub fn import(dirs: &Dirs, text: &str, mut step: impl FnMut(&'static str)) -> Re
             (Vec::new(), None)
         }
     };
-    Ok(Import {
+    let import = Import {
         id: first.id.clone(),
         name: first.name.clone(),
         license: first.license.clone(),
         notes,
         errors,
         gpu_ms,
-        disk: Disk::read(dirs),
-    })
+    };
+    Ok((import, Disk::read(dirs)))
 }
 
 /// The path of a file that was copied in a file manager, which gives it as a `file://` address.
