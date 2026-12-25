@@ -224,6 +224,7 @@ static double answer_clients(struct ipc *ipc, double now) {
     for (int i = 0; i < IPC_CLIENTS; i++) {
         struct client *c = &ipc->client[i];
         if (c->fd < 0 || !c->asked || c->watching) continue;
+        if (files_changed() && !quit) continue;
         if (monitor_busy() && now < c->patience) { wake = fmin(wake, c->patience); continue; }
         char *text = status(true);
         ipc_answer(c, text);

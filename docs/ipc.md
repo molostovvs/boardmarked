@@ -16,7 +16,8 @@ answer is one line of JSON, then the daemon closes the connection. Settings are 
 
 Every request answers with the status after the request, or with `{"error": "unknown request: foo"}`. `next`,
 `previous`, `show` and `reload` answer when the new scene is on the screen or has failed, but after 4 seconds at the
-latest. A client has 5 seconds to send its request.
+latest. A client has 5 seconds to send its request. No `reload` is needed after a change of a file: every answer knows
+the files that were saved before its request.
 
 While a program watches, its window with the title `boardmarked` does not cover the wallpaper when it is alone on a
 workspace of Hyprland, so that the user sees what the settings do. That ends with the connection.
@@ -44,7 +45,7 @@ workspace of Hyprland, so that the user sees what the settings do. That ends wit
 
 `error` at the top is the error of the config file, as `line 3: unknown key "sceen"`. An output's `error` is the
 error of the scene that it should show, as `orbits/image.frag:12: 'foo' : undeclared identifier`, with a line for each
-error; `scene` is the one that it shows.
+error; `scene` is the one that it shows, as the config names it: an id, or the absolute path of a directory.
 `width` and `height` are pixels, after the rotation of the monitor.
 `state` is `running`, `covered`, `paused` (by request), `still` (`fps = 0`) or `disabled`.
 `gpu_ms` is the GPU time of a recent frame, `null` before the first one. At low rates the GPU lowers its clock, so the
@@ -55,5 +56,5 @@ quarter, at most once in three seconds.
 ## After a crash
 
 When the daemon or the graphics driver crashes, the scenes that were on the screen are not opened again until a file of
-the scene changes or a `reload` arrives, as after every change with the `boardmarked` command. `error` says so, and
-`terrain` takes their place.
+the scene changes or a `reload` arrives. The `boardmarked` command sends one when a change leaves the config as it is, so
+`boardmarked use SCENE` tries the scene again. `error` says so, and `terrain` takes their place.
