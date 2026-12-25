@@ -268,7 +268,8 @@ impl Server {
     }
 
     /// Compile a scene and measure it at the size of the monitor: GPU milliseconds per frame, video memory, errors
-    /// with file and line. `scale` is the drawing scale at which the scene is cheap; set `scenes.ID.scale` to it.
+    /// with file and line. `scale` is the drawing scale at which the scene is cheap: if it is lower than the scale in
+    /// show_scene, set `scenes.ID.scale` to it.
     #[tool(annotations(read_only_hint = true))]
     async fn check_scene(&self, Parameters(request): Parameters<SceneName>) -> Answer {
         let scene = self.scene(&request.scene)?;

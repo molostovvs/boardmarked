@@ -135,7 +135,8 @@ fn run(dirs: &Dirs, command: Command) -> Result<ExitCode> {
                 print_json(&check);
             } else {
                 print_check(&check);
-                if let Some(scale) = check.scale.filter(|scale| *scale < scene.scale) {
+                let current = Config::load(dirs)?.scene_settings(None, &scene).scale;
+                if let Some(scale) = check.scale.filter(|scale| *scale < current) {
                     print(&format!("make it cheaper: boardmarked set scenes.{}.scale {scale}\n", scene.id));
                 }
             }
