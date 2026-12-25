@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Mesa's software driver is the only one here. meson test does not find a graphics card without it.
+  PACKAGES: >-
+    cargo clippy gcc glslc libasan libubsan mesa-vulkan-drivers meson python3-scipy rustfmt tar vulkan-loader-devel
+    wayland-devel wayland-protocols-devel zstd
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    container: registry.fedoraproject.org/fedora:45
+    timeout-minutes: 30
+    env:
+      # Meson builds the Rust programs in this directory, so each crate is compiled once.
+      CARGO_TARGET_DIR: build/target
+    steps:
+      - run: dnf install -y --setopt=install_weak_deps=False $PACKAGES
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: echo "RUSTC=$(rustc --version | tr -c 'a-zA-Z0-9.\n' -)" >> "$GITHUB_ENV"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            build/target
+          key: ${{ env.RUSTC }}-${{ hashFiles('Cargo.lock') }}
+      - run: cargo fmt --all --check
+      - run: meson setup build --prefix=/usr --werror
+      - run: meson compile -C build
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace
+      - run: meson test -C build --print-errorlogs --timeout-multiplier 5
+      - run: meson install -C build --no-rebuild --destdir "$PWD/install"
+
+  sanitizers:
+    runs-on: ubuntu-24.04
+    container: registry.fedoraproject.org/fedora:45
+    timeout-minutes: 30
+    env:
+      # `check` and `render` leave their memory to the end of the process. The cycle tests find what grows, and for them
+      # freed memory must not wait long.
+      ASAN_OPTIONS: detect_leaks=0:abort_on_error=1:quarantine_size_mb=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - run: dnf install -y --setopt=install_weak_deps=False $PACKAGES
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: meson setup build -Db_sanitize=address,undefined
+      # Only what the tests need, so no Rust: the scenes here and the programs with `meson test`.
+      - run: ninja -C build $(ninja -C build -t targets all | grep -o '^scenes/[^:]*')
+      - run: meson test -C build --print-errorlogs --timeout-multiplier 10
