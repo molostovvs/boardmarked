@@ -40,5 +40,5 @@ Every request answers with the status after the request, or with `{"error": "unk
 `error` at the top is the error of the config file, as `line 3: unknown key "sceen"`. An output's `error` is the
 error of its scene, as `orbits/image.frag:12: 'foo' : undeclared identifier`.
 `state` is `running`, `covered`, `paused` (by request), `still` (`fps = 0`) or `disabled`.
-`gpu_ms` is the GPU time of a recent frame, `null` before the first one. For `watch`, only a change of the GPU time by
-a quarter counts, at most once a second.
+`gpu_ms` is the GPU time of a recent frame, `null` before the first one. For `watch`, only a clear
+change of the GPU time counts, more than a quarter and 0.05 ms, at most once a second.

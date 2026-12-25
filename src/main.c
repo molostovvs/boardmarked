@@ -239,7 +239,7 @@ static void tell_watchers(struct ipc *ipc, double now) {
         double cost = 0;
         for (struct monitor *m = monitors; m; m = m->next_monitor) cost += fmax(monitor_gpu_ms(m), 0);
         char *known = status(false);
-        if (c->told && !strcmp(c->told, known) && (now - c->told_at < 1 || fabs(cost - c->cost) <= c->cost / 4)) {
+        if (c->told && !strcmp(c->told, known) && (now - c->told_at < 1 || fabs(cost - c->cost) <= (c->cost > 0 ? 0.05 + c->cost / 4 : 0))) {
             free(known);
             continue;
         }
