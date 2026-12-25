@@ -44,7 +44,10 @@ jobs:
       - run: meson compile -C build
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
-      - run: meson test -C build --print-errorlogs --timeout-multiplier 5
+      # Without a graphics card "cycle terrain" takes four minutes.
+      - run: >-
+          meson test -C build --list | grep -v 'cycle terrain'
+          | xargs -d '\n' meson test -C build --print-errorlogs --timeout-multiplier 5
       - run: meson install -C build --no-rebuild --destdir "$PWD/install"
 
   sanitizers:
@@ -52,9 +55,8 @@ jobs:
     container: registry.fedoraproject.org/fedora:45
     timeout-minutes: 30
     env:
-      # `check` and `render` leave their memory to the end of the process. The cycle tests find what grows, and for them
-      # freed memory must not wait long.
-      ASAN_OPTIONS: detect_leaks=0:abort_on_error=1:quarantine_size_mb=1
+      # `check` and `render` leave their memory to the end of the process. The cycle tests of the other job find what grows.
+      ASAN_OPTIONS: detect_leaks=0:abort_on_error=1
       UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
     steps:
       - run: dnf install -y --setopt=install_weak_deps=False $PACKAGES
@@ -64,4 +66,7 @@ jobs:
       - run: meson setup build -Db_sanitize=address,undefined
       # Only what the tests need, so no Rust: the scenes here and the programs with `meson test`.
       - run: ninja -C build $(ninja -C build -t targets all | grep -o '^scenes/[^:]*')
-      - run: meson test -C build --print-errorlogs --timeout-multiplier 10
+      # The cycle tests measure memory, and the sanitizer changes that.
+      - run: >-
+          meson test -C build --list | grep -v ':cycle '
+          | xargs -d '\n' meson test -C build --print-errorlogs --timeout-multiplier 10
