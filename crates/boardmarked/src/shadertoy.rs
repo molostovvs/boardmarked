@@ -95,13 +95,16 @@ fn nullable<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(from: D) -> s
     Ok(Option::deserialize(from)?.unwrap_or_default())
 }
 
-/// The new scene, and what the user should know about it.
+/// The scene of a shader, and what the user should know about it.
 #[derive(Debug, Clone, Serialize)]
 pub struct Imported {
     pub id: String,
     pub name: String,
     pub dir: PathBuf,
-    pub license: String,
+    /// The scene was there before and nothing changed. The other fields describe it as it is now.
+    pub existing: bool,
+    /// `None` for GLSL code without a notice: the user may be its author.
+    pub license: Option<String>,
     /// What was replaced or left out, and what may look different.
     pub notes: Vec<String>,
 }
@@ -194,7 +197,7 @@ pub fn download(path: &str) -> Result<Vec<u8>> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|error| Error::new(format!("cannot start curl: {error}")))?;
+        .map_err(|error| Error::new(format!("cannot start curl ({error}); install curl")))?;
     // Through stdin, because every user of the machine can read the arguments of a process, and the path has the key.
     let config = format!("url = \"https://www.shadertoy.com{path}\"\n");
     curl.stdin.take().expect("piped").write_all(config.as_bytes()).map_err(|error| Error::new(error.to_string()))?;
@@ -207,11 +210,33 @@ pub fn download(path: &str) -> Result<Vec<u8>> {
     }
 }
 
-/// Writes a shader as a scene of the user. `download` gets the files of the site by their path.
+/// The scene of the user that an earlier import made from the shader with this id.
+pub fn imported(dirs: &Dirs, id: &str) -> Option<Imported> {
+    let source = Some(link(id));
+    let scene = scenes::list(dirs).scenes.into_iter().find(|scene| scene.user && scene.source == source)?;
+    let scenes::Scene { id, name, dir, license, .. } = scene;
+    Some(Imported { id, name, dir, existing: true, license, notes: Vec::new() })
+}
+
+fn link(id: &str) -> String {
+    format!("https://www.shadertoy.com/view/{id}")
+}
+
+/// Writes a shader as a scene of the user, unless an earlier import did: the user may have changed that scene.
+/// `download` gets the files of the site by their path.
 pub fn import(dirs: &Dirs, shader: &Shader, download: impl Fn(&str) -> Result<Vec<u8>>) -> Result<Imported> {
+    match shader_id(&shader.info.id).and_then(|id| imported(dirs, id)) {
+        Some(imported) => Ok(imported),
+        None => replace(dirs, shader, download),
+    }
+}
+
+/// Like `import`, but writes the scene of an earlier import again and removes everything else in its directory.
+pub fn replace(dirs: &Dirs, shader: &Shader, download: impl Fn(&str) -> Result<Vec<u8>>) -> Result<Imported> {
     let mut notes = Vec::new();
     let info = &shader.info;
-    let source = shader_id(&info.id).map(|id| format!("https://www.shadertoy.com/view/{id}"));
+    let shader_id = shader_id(&info.id);
+    let source = shader_id.map(link);
     let common: Vec<_> =
         shader.renderpass.iter().filter(|pass| pass.kind == "common").map(|p| p.code.as_str()).collect();
     let common = common.join("\n");
@@ -268,7 +293,9 @@ pub fn import(dirs: &Dirs, shader: &Shader, download: impl Fn(&str) -> Result<Ve
     if !info.username.is_empty() {
         document["author"] = shorten(&info.username, 100).into();
     }
-    document["license"] = license.as_str().into();
+    if let Some(license) = &license {
+        document["license"] = license.as_str().into();
+    }
     if let Some(source) = &source {
         document["source"] = source.as_str().into();
     }
@@ -287,11 +314,13 @@ pub fn import(dirs: &Dirs, shader: &Shader, download: impl Fn(&str) -> Result<Ve
     }
     content.insert("scene.toml".into(), document.to_string().into_bytes());
 
-    let id = free_id(dirs, &info.name, source.as_deref());
-    let dir = dirs.user_scenes.join(&id);
-    if dir.is_dir() {
-        notes.push("this replaces the files of the earlier import".into());
-    }
+    let (id, dir) = match shader_id.and_then(|id| imported(dirs, id)) {
+        Some(earlier) => (earlier.id, earlier.dir),
+        None => {
+            let id = free_id(dirs, &info.name, shader_id);
+            (id.clone(), dirs.user_scenes.join(id))
+        }
+    };
     // `scene.toml` comes last: the scene begins to exist with it, or begins to use the new files.
     let scene = content.remove("scene.toml").expect("written above");
     for (file, content) in &content {
@@ -304,7 +333,7 @@ pub fn import(dirs: &Dirs, shader: &Shader, download: impl Fn(&str) -> Result<Ve
             let _ = fs::remove_file(entry.path());
         }
     }
-    Ok(Imported { id, name: shorten(name, 100), dir, license, notes })
+    Ok(Imported { id, name: shorten(name, 100), dir, existing: false, license, notes })
 }
 
 /// The passes that reach the screen, in the order in which Shadertoy runs them: the buffers a to d, then the image.
@@ -566,9 +595,9 @@ fn unix_lines(code: &str) -> String {
 }
 
 /// The license that the site or a comment in the code names.
-fn license(shader: &Shader, notes: &mut Vec<String>) -> String {
+fn license(shader: &Shader, notes: &mut Vec<String>) -> Option<String> {
     if let Some(license) = shader.info.license.as_deref().map(str::trim).filter(|license| !license.is_empty()) {
-        return shorten(license, 100);
+        return Some(shorten(license, 100));
     }
     let comments: String = shader.renderpass.iter().map(|pass| comments(&pass.code)).collect();
     let words = comments.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ");
@@ -588,18 +617,19 @@ fn license(shader: &Shader, notes: &mut Vec<String>) -> String {
         ("bsd 2-clause", "BSD-2-Clause"),
     ];
     if let Some((_, license)) = known.iter().find(|(notice, _)| words.contains(notice)) {
-        return (*license).to_owned();
+        return Some((*license).to_owned());
     }
     if let Some(license) = creative_commons(&words) {
-        return license;
+        return Some(license);
     }
     if ["license", "licence", "all rights reserved"].iter().any(|word| words.contains(word)) {
         notes.push(
             "the code has a license notice that the import does not know; read it before you share the scene".into(),
         );
-        return "see the notice in the code".into();
+        return Some("see the notice in the code".into());
     }
-    DEFAULT_LICENSE.into()
+    // Only a shader of the site has an id, and only there the terms of the site apply.
+    (!shader.info.id.is_empty()).then(|| DEFAULT_LICENSE.into())
 }
 
 /// `CC BY-NC-SA 4.0` from "creative commons attribution-noncommercial-sharealike 4.0 international" and the like.
@@ -647,15 +677,11 @@ fn shorten(text: &str, max: usize) -> String {
 }
 
 /// An id from the name. An earlier import of the same shader is replaced, another scene is not.
-fn free_id(dirs: &Dirs, name: &str, source: Option<&str>) -> String {
-    let id = scene_id(name).or_else(|| scene_id(source?.rsplit('/').next()?)).unwrap_or_else(|| "shader".into());
-    let same = |id: &str| {
-        let scene = scenes::find(dirs, id).ok();
-        scene.is_some_and(|scene| scene.user && source.is_some() && scene.source.as_deref() == source)
-    };
+fn free_id(dirs: &Dirs, name: &str, shader_id: Option<&str>) -> String {
+    let id = scene_id(name).or_else(|| scene_id(shader_id?)).unwrap_or_else(|| "shader".into());
     let taken = |id: &str| [&dirs.user_scenes, &dirs.system_scenes].iter().any(|root| root.join(id).exists());
     let numbered = (2..).map(|n| format!("{id}-{n}"));
-    std::iter::once(id.clone()).chain(numbered).find(|id| same(id) || !taken(id)).expect("numbers do not end")
+    std::iter::once(id.clone()).chain(numbered).find(|id| !taken(id)).expect("numbers do not end")
 }
 
 /// Makes `creation-by-silexars` from `Creation by Silexars`.

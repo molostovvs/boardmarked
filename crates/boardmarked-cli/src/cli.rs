@@ -117,6 +117,9 @@ pub struct Import {
     /// Name of the scene, for GLSL code that has none
     #[arg(long)]
     pub name: Option<String>,
+    /// Import a shader of Shadertoy again and overwrite the changes in its scene
+    #[arg(long)]
+    pub replace: bool,
     /// Show the scene at once
     #[arg(long = "use")]
     pub show: bool,

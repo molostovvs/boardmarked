@@ -36,6 +36,9 @@ pictures look right and suit a desktop. Then `boardmarked use ID`, and `boardmar
 
   Both give all passes, inputs, author and license. Code copied from the editor is only the open tab.
 
+A shader that was imported before keeps its scene as it is: the import says "already imported". `--replace` gets it
+again and drops the user's changes, so ask before you use it.
+
 Read the `note:` lines of the import: they name every input that was replaced. Keep `author`, `license` and `source` in
 `scene.toml`. Without a notice a Shadertoy shader is CC BY-NC-SA 3.0: fine on this desktop, not in a product.
 

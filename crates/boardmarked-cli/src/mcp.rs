@@ -5,7 +5,7 @@ use std::fs;
 
 use boardmarked::ipc;
 use boardmarked::scenes::{self, Scene};
-use boardmarked::{Config, Dirs, Error, Value, shadertoy};
+use boardmarked::{Config, Dirs, Error, Value};
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{CallToolResult, ContentBlock};
 use rmcp::{ServerHandler, ServiceExt, tool, tool_handler, tool_router};
@@ -98,6 +98,9 @@ struct ImportShader {
     source: String,
     /// Name of the scene, for GLSL code that has none
     name: Option<String>,
+    /// Import a shader of Shadertoy again and lose every change in its scene. Only when the user wants that
+    #[serde(default)]
+    replace: bool,
 }
 
 type Answer = Result<CallToolResult, CallToolResult>;
@@ -277,14 +280,14 @@ impl Server {
     }
 
     /// Make a scene from a Shadertoy shader, then compile and measure it. `notes` in the answer say what was replaced
-    /// and may look different.
+    /// and may look different. `existing` = true: this shader was imported before, and its scene stays as it is.
     ///
     /// A link uses the Shadertoy.com API and works only with an API key of the user. Without one, pass the JSON or the
     /// code, or a file with it. Show the scene afterwards with change_settings.
     #[tool]
     async fn import_shader(&self, Parameters(request): Parameters<ImportShader>) -> Answer {
-        let shaders = shadertoy::load(&self.dirs, &request.source, request.name.as_deref()).map_err(failed)?;
-        answer(actions::import(&self.dirs, &shaders).map_err(failed)?)
+        let ImportShader { source, name, replace } = request;
+        answer(actions::import(&self.dirs, &source, name.as_deref(), replace).map_err(failed)?)
     }
 }
 
