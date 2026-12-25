@@ -148,6 +148,27 @@ static int covered(void) {
     return n > 0;
 }
 
+static int events = -1, hidden, warned;
+static double retry;
+
+// Hyprland drops an event client that falls behind, so connect again, at most every 5 s. Without a
+// connection the wallpaper draws.
+static void update_hidden(void) {
+    int was = hidden, lost = events < 0;
+    if (lost && now() >= retry) {
+        events = hypr_socket(".socket2.sock");
+        retry = now() + 5;
+    }
+    hidden = events >= 0 && covered();
+    if (events < 0) {
+        if (!warned) fprintf(stderr, "warning: no Hyprland event socket, drawing even when covered\n");
+        warned = 1;
+    } else {
+        if (lost || hidden != was) fprintf(stderr, hidden ? "covered: stopped\n" : "visible: running\n");
+        warned = 0;
+    }
+}
+
 static int run(double fps, double seconds) {
     struct wl_display *wl = wl_display_connect(NULL);
     if (!wl) die("no wayland");
@@ -173,11 +194,9 @@ static int run(double fps, double seconds) {
     int w = W, h = H;
     terrain_open_outputs(w, h);
 
-    find_hyprland(wl);
-    int ev = getenv("NO_PAUSE") ? -1 : hypr_socket(".socket2.sock"), hidden = ev >= 0 && covered();
-    if (ev < 0) fprintf(stderr, "warning: no Hyprland event socket, drawing even when covered\n");
-    else fprintf(stderr, hidden ? "covered: stopped\n" : "visible: running\n");
-    struct pollfd pfd[2] = {{wl_display_get_fd(wl), POLLIN, 0}, {ev, POLLIN, 0}};
+    if (!getenv("NO_PAUSE")) find_hyprland(wl);
+    update_hidden();
+    struct pollfd pfd[2] = {{wl_display_get_fd(wl), POLLIN, 0}, {events, POLLIN, 0}};
     double period = 1 / fps, next = now() + period;
     draw(vk_acquire(), 0);              // a first frame even when hidden, so the layer is never empty
     double start = now(), report = start, t = 0;
@@ -191,15 +210,16 @@ static int run(double fps, double seconds) {
         ppoll(pfd, 2, &(struct timespec){wait, fmod(wait, 1) * 1e9}, NULL);
         if (pfd[0].revents & POLLIN) wl_display_read_events(wl); else wl_display_cancel_read(wl);
         if (wl_display_dispatch_pending(wl) < 0) die("wayland connection lost");
-        if (pfd[1].revents) {
-            char junk[4096];
-            if (read(ev, junk, sizeof junk) <= 0) pfd[1].fd = -1;
-            int h = covered();
-            if (h != hidden) {
-                hidden = h;
-                next = now() + period;
-                fprintf(stderr, hidden ? "covered: stopped\n" : "visible: running\n");
-            }
+        char junk[4096];
+        if (pfd[1].revents && read(events, junk, sizeof junk) <= 0) {
+            close(events);
+            events = -1;
+        }
+        if (pfd[1].revents || (events < 0 && now() >= retry)) {
+            int was = hidden;
+            update_hidden();
+            pfd[1].fd = events;
+            if (was && !hidden) next = now() + period;
         }
         double late = now() - next;
         if (!hidden && late >= 0) {
