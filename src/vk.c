@@ -73,10 +73,14 @@ void vk_open(struct wl_display *display) {
 
     float priority = 1;
     VkDeviceQueueCreateInfo qi = {VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueFamilyIndex = family, .queueCount = 1, .pQueuePriorities = &priority};
-    VkPhysicalDeviceVulkan13Features f13 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES, .synchronization2 = 1, .dynamicRendering = 1};
+    VkPhysicalDeviceVulkan13Features f13 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES, .shaderDemoteToHelperInvocation = 1,
+                                           .synchronization2 = 1, .dynamicRendering = 1};
     const char *de[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    VkPhysicalDeviceFeatures has, wanted = {0};
+    vkGetPhysicalDeviceFeatures(gpu, &has);
+    wanted.largePoints = has.largePoints;
     VkDeviceCreateInfo di = {VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &f13, .queueCreateInfoCount = 1, .pQueueCreateInfos = &qi,
-                             .enabledExtensionCount = display ? 1 : 0, .ppEnabledExtensionNames = de};
+                             .enabledExtensionCount = display ? 1 : 0, .ppEnabledExtensionNames = de, .pEnabledFeatures = &wanted};
     VK(vkCreateDevice(gpu, &di, NULL, &vk.dev));
     vkGetDeviceQueue(vk.dev, family, 0, &vk.queue);
 
@@ -149,6 +153,7 @@ VkDeviceMemory vk_allocate(struct image *images, int n, VkBuffer buffer) {
                                .memoryTypeIndex = memory_type(types, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)};
     VkDeviceMemory m;
     VK(vkAllocateMemory(vk.dev, &ai, NULL, &m));
+    vk.allocated += ai.allocationSize;
     for (int i = 0; i < n; i++) {
         VK(vkBindImageMemory(vk.dev, images[i].image, m, offset[i]));
         create_view(&images[i]);
@@ -205,7 +210,8 @@ void vk_open_output(struct output *o, uint32_t w, uint32_t h) {
     VK(vkCreateQueryPool(vk.dev, &qp, NULL, &o->stamps));
     o->drawn = 0;
     VkCommandBufferAllocateInfo ai = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, .commandPool = pool, .commandBufferCount = o->count};
-    VK(vkAllocateCommandBuffers(vk.dev, &ai, o->cmd));
+    for (int i = 0; i < 2; i++) VK(vkAllocateCommandBuffers(vk.dev, &ai, o->cmd[i]));
+    o->variant = 0;
     VkFenceCreateInfo fi = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, .flags = VK_FENCE_CREATE_SIGNALED_BIT};
     VkSemaphoreCreateInfo si = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
     for (uint32_t i = 0; i < o->count; i++) VK(vkCreateFence(vk.dev, &fi, NULL, &o->done[i]));
@@ -223,7 +229,7 @@ void vk_close_output(struct output *o) {
         vkFreeMemory(vk.dev, o->memory, NULL);
     }
     vkDestroyQueryPool(vk.dev, o->stamps, NULL);
-    vkFreeCommandBuffers(vk.dev, pool, o->count, o->cmd);
+    for (int i = 0; i < 2; i++) vkFreeCommandBuffers(vk.dev, pool, o->count, o->cmd[i]);
     for (uint32_t i = 0; i < o->count; i++) vkDestroyFence(vk.dev, o->done[i], NULL);
     for (uint32_t i = 0; o->surface && i < o->count; i++) vkDestroySemaphore(vk.dev, o->rendered[i], NULL);
     for (uint32_t i = 0; o->surface && i <= o->count; i++) vkDestroySemaphore(vk.dev, o->acquired[i], NULL);
@@ -249,7 +255,8 @@ VkPipeline vk_pipeline(const struct pipeline *p) {
     VkPipelineViewportStateCreateInfo vp = {VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, .viewportCount = 1, .scissorCount = 1};
     VkPipelineRasterizationStateCreateInfo rs = {VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO, .lineWidth = 1};
     VkPipelineMultisampleStateCreateInfo ms = {VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, .rasterizationSamples = 1};
-    VkPipelineColorBlendAttachmentState write = {.colorWriteMask = 15};
+    VkPipelineColorBlendAttachmentState write = {p->blend_new || p->blend_old, p->blend_new, p->blend_old, VK_BLEND_OP_ADD,
+                                                 VK_BLEND_FACTOR_ONE, p->blend_old, VK_BLEND_OP_ADD, .colorWriteMask = 15};
     VkPipelineColorBlendStateCreateInfo cb = {VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, .attachmentCount = 1, .pAttachments = &write};
     VkDynamicState dynamic[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
     VkPipelineDynamicStateCreateInfo ds = {VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, .dynamicStateCount = 2, .pDynamicStates = dynamic};
@@ -258,7 +265,7 @@ VkPipeline vk_pipeline(const struct pipeline *p) {
         .pVertexInputState = &vi, .pInputAssemblyState = &ia, .pViewportState = &vp, .pRasterizationState = &rs,
         .pMultisampleState = &ms, .pColorBlendState = &cb, .pDynamicState = &ds, .layout = p->layout};
     VkPipeline pipeline;
-    VK(vkCreateGraphicsPipelines(vk.dev, NULL, 1, &ci, NULL, &pipeline));
+    if (vkCreateGraphicsPipelines(vk.dev, NULL, 1, &ci, NULL, &pipeline)) pipeline = NULL;
     vkDestroyShaderModule(vk.dev, stages[0].module, NULL);
     vkDestroyShaderModule(vk.dev, stages[1].module, NULL);
     return pipeline;
@@ -288,17 +295,19 @@ void vk_end_once(VkCommandBuffer c) {
 
 VkCommandBuffer vk_begin(struct output *o, uint32_t i) {
     VkCommandBufferBeginInfo bi = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-    VK(vkBeginCommandBuffer(o->cmd[i], &bi));
-    vkCmdResetQueryPool(o->cmd[i], o->stamps, 2 * i, 2);
-    vkCmdWriteTimestamp2(o->cmd[i], VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, o->stamps, 2 * i);
-    return o->cmd[i];
+    VkCommandBuffer c = o->cmd[o->variant][i];
+    VK(vkBeginCommandBuffer(c, &bi));
+    vkCmdResetQueryPool(c, o->stamps, 2 * i, 2);
+    vkCmdWriteTimestamp2(c, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, o->stamps, 2 * i);
+    return c;
 }
 
 void vk_end(struct output *o, uint32_t i) {
-    vk_barrier(o->cmd[i], o->image[i].image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+    VkCommandBuffer c = o->cmd[o->variant][i];
+    vk_barrier(c, o->image[i].image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                o->surface ? VK_IMAGE_LAYOUT_PRESENT_SRC_KHR : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-    vkCmdWriteTimestamp2(o->cmd[i], VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, o->stamps, 2 * i + 1);
-    VK(vkEndCommandBuffer(o->cmd[i]));
+    vkCmdWriteTimestamp2(c, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, o->stamps, 2 * i + 1);
+    VK(vkEndCommandBuffer(c));
 }
 
 void vk_label(VkCommandBuffer c, const char *name) {
@@ -361,7 +370,7 @@ void vk_submit(struct output *o, uint32_t i) {
     VK(vkResetFences(vk.dev, 1, &o->done[i]));
     VkSemaphoreSubmitInfo wait = {VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO, .semaphore = o->acquired[i], .stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT};
     VkSemaphoreSubmitInfo signal = {VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO, .semaphore = o->rendered[i], .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT};
-    VkCommandBufferSubmitInfo ci = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, .commandBuffer = o->cmd[i]};
+    VkCommandBufferSubmitInfo ci = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, .commandBuffer = o->cmd[o->variant][i]};
     uint32_t semaphores = o->surface ? 1 : 0;
     VkSubmitInfo2 si = {VK_STRUCTURE_TYPE_SUBMIT_INFO_2, .waitSemaphoreInfoCount = semaphores, .pWaitSemaphoreInfos = &wait,
                         .commandBufferInfoCount = 1, .pCommandBufferInfos = &ci, .signalSemaphoreInfoCount = semaphores, .pSignalSemaphoreInfos = &signal};

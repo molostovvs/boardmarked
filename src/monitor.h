@@ -56,7 +56,7 @@ struct monitor {
     bool again;                                // open the scene of the list again when the thread is done
     int failures;                              // scenes of the list that failed in a row
     bool changed;                              // files of the scene changed
-    char error[1024];
+    char error[4096];
 
     double seconds;                            // animation time
     int64_t frames;

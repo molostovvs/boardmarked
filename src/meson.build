@@ -16,10 +16,13 @@ foreach s : ['terrain.vert', 'terrain.frag', 'terrain_small.frag', 'terrain_post
 endforeach
 
 tomlc17 = static_library('tomlc17', '../third_party/tomlc17/tomlc17.c', c_args: '-w')
+stb = include_directories('../third_party/stb', is_system: true)
+stb_image = static_library('stb_image', '../third_party/stb/stb_image.c', include_directories: stb, c_args: '-w')
 toml = declare_dependency(link_with: tomlc17, include_directories: include_directories('../third_party/tomlc17'))
 
-boardmarkedd = executable('boardmarkedd', 'main.c', 'config.c', 'crash.c', 'hyprland.c', 'ipc.c', 'library.c', 'monitor.c', 'offscreen.c',
-  'terrain.c', 'vk.c', 'watch.c', protocol_sources, shaders,
+boardmarkedd = executable('boardmarkedd', 'main.c', 'compile.c', 'config.c', 'crash.c', 'hyprland.c', 'ipc.c', 'library.c', 'monitor.c',
+  'offscreen.c', 'shader.c', 'terrain.c', 'vk.c', 'watch.c', protocol_sources, shaders,
   c_args: ['-DDATA_DIR="@0@"'.format(data_dir), '-DVERSION="@0@"'.format(meson.project_version())],
+  include_directories: stb, link_with: stb_image,
   dependencies: [toml, dependency('wayland-client'), dependency('vulkan'), dependency('threads'), cc.find_library('m')],
   install: true)

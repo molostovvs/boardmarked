@@ -21,6 +21,7 @@ struct pipeline {
     size_t vert_size, frag_size;
     VkSpecializationInfo constants;   // of both shaders
     VkPrimitiveTopology topology;
+    VkBlendFactor blend_new, blend_old;   // what the new color and the old one are multiplied with; both 0: no blending
     VkFormat format;
     VkPipelineLayout layout;
 };
@@ -28,6 +29,7 @@ struct pipeline {
 extern struct vk {
     VkDevice dev;
     VkQueue queue;
+    _Atomic uint64_t allocated;           // bytes that vk_allocate gave out since the start
 } vk;
 
 // What a scene draws to: the swapchain of one monitor, or one offscreen image.
@@ -36,11 +38,12 @@ struct output {
     uint32_t count;
     struct image image[MAX_IMAGES];
     int stale;                     // the swapchain no longer fits the surface, open the output again
+    int variant;                   // 0 or 1: which of an image's two recordings vk_begin, vk_end and vk_submit use
 
     // private to vk.c
     VkSwapchainKHR swapchain;
     VkDeviceMemory memory;
-    VkCommandBuffer cmd[MAX_IMAGES];
+    VkCommandBuffer cmd[2][MAX_IMAGES];
     VkFence done[MAX_IMAGES];      // the GPU finished the last submission of this image
     VkSemaphore acquired[MAX_IMAGES + 1], rendered[MAX_IMAGES];
     VkQueryPool stamps;            // GPU time at the start and the end of the last frame of each image
@@ -63,7 +66,7 @@ VkBuffer vk_buffer(VkDeviceSize size, VkBufferUsageFlags usage);
 VkDeviceMemory vk_allocate(struct image *images, int n, VkBuffer buffer);
 void vk_destroy_images(struct image *images, int n);
 VkDeviceMemory vk_map(VkBuffer buffer, void **data);
-VkPipeline vk_pipeline(const struct pipeline *p);
+VkPipeline vk_pipeline(const struct pipeline *p);   // NULL when the driver does not accept the shaders
 
 VkCommandBuffer vk_begin_once(void);
 void vk_end_once(VkCommandBuffer c);     // submits, waits, and makes the copies visible

@@ -176,7 +176,7 @@ static VkFormat format(int i) {
          : i == GLOW ? VK_FORMAT_R16G16_SFLOAT : VK_FORMAT_R16_SFLOAT;
 }
 
-static void create_pipelines(struct terrain *t) {
+static bool create_pipelines(struct terrain *t) {
     static const VkSpecializationMapEntry columns = {0, 0, 4};
     static const int32_t small_columns = SMALL_COLS;
     struct pipeline p = {.vert = scene_vert, .vert_size = sizeof scene_vert, .frag = scene_frag, .frag_size = sizeof scene_frag,
@@ -190,10 +190,14 @@ static void create_pipelines(struct terrain *t) {
 
     static const VkSpecializationMapEntry e[] = {{0, offsetof(struct pass, mode), 4}, {1, offsetof(struct pass, dx), 4},
         {2, offsetof(struct pass, dy), 4}, {3, offsetof(struct pass, sigma), 4}};
-    for (int i = 0; i < PASSES; i++)
+    bool ok = t->full && t->small;
+    for (int i = 0; i < PASSES; i++) {
         t->post[i] = vk_pipeline(&(struct pipeline){.vert = full_vert, .vert_size = sizeof full_vert, .frag = post_frag, .frag_size = sizeof post_frag,
             .constants = {4, e, sizeof *passes, &passes[i]}, .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
             .format = format(passes[i].target), .layout = t->layout});
+        ok &= t->post[i] != NULL;
+    }
+    return ok;
 }
 
 static void begin_image(VkCommandBuffer c, const struct image *im, VkAttachmentLoadOp load) {
@@ -246,12 +250,18 @@ static void record(struct terrain *t, struct output *o, uint32_t image) {
     vk_end(o, image);
 }
 
+static void terrain_close(struct scene *s);
+
 static struct scene *terrain_open(const struct scene_info *info, char *error, size_t size) {
     struct terrain *t = calloc(1, sizeof *t);
     t->scene.type = &terrain_scene;
     snprintf(t->file, sizeof t->file, "%s/terrain.bin", info->dir);
     create_descriptors(t);
-    create_pipelines(t);
+    if (!create_pipelines(t)) {
+        snprintf(error, size, "%s: the graphics driver does not accept the shaders", info->id);
+        terrain_close(&t->scene);
+        return NULL;
+    }
     return &t->scene;
 }
 

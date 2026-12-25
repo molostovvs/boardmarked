@@ -155,13 +155,13 @@ struct opening {
     char name[PATH_MAX];
     struct scene_info declared, info;
     struct scene *scene;
-    char error[1024];
+    char error[4096];
     atomic_bool done;
 };
 static struct opening *openings;
 
 static const struct scene_type *engine(const char *name) {
-    static const struct scene_type *const engines[] = {&terrain_scene};
+    static const struct scene_type *const engines[] = {&terrain_scene, &shader_scene};
     for (size_t i = 0; i < sizeof engines / sizeof *engines; i++)
         if (!strcmp(engines[i]->engine, name)) return engines[i];
     return NULL;
