@@ -45,8 +45,9 @@ struct output {
     VkCommandBuffer cmd[2][MAX_IMAGES];
     VkFence done[MAX_IMAGES];      // the GPU finished the last submission of this image
     VkSemaphore acquired[MAX_IMAGES + 1], rendered[MAX_IMAGES];
-    VkQueryPool stamps;            // GPU time at the start and the end of the last frame of each image
-    uint32_t drawn, last;          // the images that had a frame, as bits, and the latest one
+    VkQueryPool stamps;            // GPU time at the start and the end of the last timed frame
+    VkCommandBuffer clock[2];      // write them, before and after the commands of an image
+    uint64_t frames;
 };
 
 _Noreturn void die(const char *message);
