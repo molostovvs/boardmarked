@@ -56,9 +56,9 @@ jobs:
       - run: meson compile -C build
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
-      - name: Test, without the one that takes minutes on a software driver
+      - name: Test, without those that measure the memory of the driver
         run: >-
-          meson test -C build --list | grep -v 'cycle terrain'
+          meson test -C build --list | grep -v ':cycle '
           | xargs -d '\n' meson test -C build --print-errorlogs --timeout-multiplier 5
       - run: meson install -C build --no-rebuild --destdir "$PWD/install"
 
@@ -79,7 +79,7 @@ jobs:
       - run: meson setup build -Db_sanitize=address,undefined
       - name: Build the scenes for the tests, and no Rust
         run: ninja -C build $(ninja -C build -t targets all | grep -o '^scenes/[^:]*')
-      - name: Test, without those that measure memory
+      - name: Test, without those that measure the memory of the driver
         run: >-
           meson test -C build --list | grep -v ':cycle '
           | xargs -d '\n' meson test -C build --print-errorlogs --timeout-multiplier 10

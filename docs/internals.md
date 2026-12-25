@@ -56,9 +56,10 @@ so this is where to look when something seems pointless. Each entry starts with 
 - `libxkbcommon` in `PKGBUILD`: `boardmarked-gui` loads it at run time, so `ldd` and `namcap` do not see it.
 - `sha256sums` in `PKGBUILD`: `updpkgsums` writes the sum once the release exists.
 - `check` in `PKGBUILD`: names the tests that work without a graphics card. `scenes` skips what needs one.
-- `mesa-vulkan-drivers` in `ci.yml`: its software driver is the only one there. `cycle terrain` takes minutes with it.
-- `ASAN_OPTIONS` in `ci.yml`: `check` and `render` leave their memory to the end of the process. The `cycle` tests find what
-  grows, but AddressSanitizer changes what they measure.
+- `mesa-vulkan-drivers` in `ci.yml`: its software driver is the only one there. The `cycle` tests are left out, run them on
+  a graphics card: the heap of the software driver moves by up to 1 MB in 60 cycles without a trend, more than the limit of
+  these tests, and AddressSanitizer changes what they measure. `cycle terrain` would also take minutes.
+- `ASAN_OPTIONS` in `ci.yml`: `check` and `render` leave their memory to the end of the process.
 
 ## Tests
 
