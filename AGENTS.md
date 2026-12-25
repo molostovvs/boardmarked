@@ -20,20 +20,15 @@ The config file is the only state. Programs write settings there; the daemon onl
 ## Build and test
 
 ```sh
-<<<<<<< HEAD
 meson setup build          # -Dgui=false leaves out the window
 ninja -C build             # also the Rust programs, with a target directory of its own
-meson test -C build
-=======
-meson setup build
-ninja -C build
 meson test -C build        # the tests that draw are skipped without a GPU
->>>>>>> app-scenes
 BOARDMARKED_DATA=$PWD/build build/src/boardmarkedd
 cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
 ```
 
-Some of these tests need a GPU. `tests/look.py` and `tests/cover.py` need a desktop too: run them by hand.
+`tests/look.py` and `tests/cover.py` need a GPU and a desktop: run them by hand.
+`SNAPSHOTS=DIR cargo test -p boardmarked-gui -- --ignored draws` draws the window in many states, without a desktop.
 
 ## Rules
 
