@@ -55,8 +55,7 @@ esac
             .env("XDG_CONFIG_HOME", self.0.join("config"))
             .env("XDG_DATA_HOME", self.0.join("data"))
             .env("XDG_RUNTIME_DIR", self.0.join("run"))
-            .env("BOARDMARKED_DATA", self.0.join("system"))
-            .env_remove("SHADERTOY_KEY");
+            .env("BOARDMARKED_DATA", self.0.join("system"));
         command
     }
 
@@ -105,55 +104,6 @@ fn a_change_reports_what_the_daemon_says() {
     assert_eq!(home.config(), "scene = \"terrain\"\n");
 }
 
-#[test]
-fn an_import_measures_the_scene_and_shows_it() {
-    let home = Home::new("cli_import").with_renderer();
-    home.write("Slow Glow.frag", "void mainImage(out vec4 c, in vec2 p) { c = vec4(1.0); }\n");
-    let (output, text) = home.run(&["import", "Slow Glow.frag", "--use"]);
-    assert!(output.status.success() && text.contains("9.50 ms"), "{text}");
-    let scene = fs::read_to_string(home.0.join("data/boardmarked/scenes/slow-glow/scene.toml")).unwrap();
-    assert!(scene.contains("scale = 0.5\n") && !scene.contains("license"), "{scene}");
-    let (_, text) = home.run(&["list"]);
-    assert!(text.contains("slow-glow  Slow Glow  (yours, license: unknown)"), "{text}");
-    assert_eq!(home.config(), "scene = \"slow-glow\"\n");
-    let (_, text) = home.run(&["check", "slow-glow"]);
-    assert!(!text.contains("set scenes.slow-glow.scale"), "{text}");
-    home.write("data/boardmarked/scenes/slow-glow/scene.toml", &scene.replace("scale = 0.5\n", ""));
-    let (_, text) = home.run(&["check", "slow-glow"]);
-    assert!(text.contains("set scenes.slow-glow.scale 0.5"), "{text}");
-}
-
-#[test]
-fn an_import_of_a_known_shader_only_shows_it() {
-    let home = Home::new("cli_import_again").with_renderer();
-    let shader = json!({ "info": { "id": "XsXXDn", "name": "Glow" }, "renderpass": [{ "type": "image", "inputs": [],
-        "code": "void mainImage(out vec4 c, in vec2 p) { c = vec4(1.0); }" }] });
-    home.write("glow.json", &shader.to_string());
-    let (_, text) = home.run(&["import", "glow.json"]);
-    assert!(text.contains("license: CC BY-NC-SA 3.0"), "{text}");
-    home.write("data/boardmarked/scenes/glow/image.frag", "// mine");
-    let link = "https://www.shadertoy.com/view/XsXXDn";
-    let (output, text) = home.run(&["import", link, "--use"]);
-    assert!(output.status.success() && text.contains("already imported"), "{text}");
-    assert_eq!(home.config(), "scene = \"glow\"\n");
-    let answers = mcp(&home, &[call("import_shader", json!({ "source": "glow.json" }))]);
-    assert!(answers[1]["content"][0]["text"].as_str().unwrap().contains("\"existing\":true"), "{}", answers[1]);
-    let code = || fs::read_to_string(home.0.join("data/boardmarked/scenes/glow/image.frag")).unwrap();
-    assert_eq!(code(), "// mine");
-    let (output, _) = home.run(&["import", "glow.json", "--replace"]);
-    assert!(output.status.success() && code().contains("mainImage"));
-}
-
-#[test]
-fn a_link_without_a_key_leads_to_the_bookmark() {
-    let home = Home::new("cli_link");
-    let (output, text) = home.run(&["import", "https://www.shadertoy.com/view/XsXXDn"]);
-    assert!(output.status.code() == Some(1) && text.contains("import --bookmarklet"), "{text}");
-    let (output, _) = home.run(&["import", "--bookmarklet"]);
-    let address = String::from_utf8(output.stdout).unwrap();
-    assert!(address.starts_with("javascript:(async%20()") && address.trim_end().lines().count() == 1, "{address}");
-}
-
 /// Sends the requests one after another and returns the results, or the errors, in the same order.
 fn mcp(home: &Home, requests: &[(&str, Value)]) -> Vec<Value> {
     let mut server = home.command(&["mcp"]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
@@ -198,8 +148,7 @@ fn an_agent_can_make_a_scene_look_at_it_and_show_it() {
     );
     assert!(answers[0]["instructions"].as_str().unwrap().contains("wallpaper"));
     let tools: Vec<_> = answers[1]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    let expected =
-        "change_settings check_scene control import_shader list_scenes preview show_scene status write_scene";
+    let expected = "change_settings check_scene control list_scenes preview show_scene status write_scene";
     assert_eq!(tools.join(" "), expected);
     let text = |i: usize| answers[i]["content"][0]["text"].as_str().unwrap();
     assert!(text(2).contains("\"gpu_ms\":9.5"), "{}", text(2));

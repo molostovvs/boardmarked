@@ -6,9 +6,7 @@ use std::time::{Duration, Instant};
 use boardmarked::ipc::{self, Status};
 use boardmarked::render::{self, Check, Preview};
 use boardmarked::scenes::{Param, ParamValue};
-use boardmarked::shadertoy::{self, Imported};
 use boardmarked::{Config, Dirs, Error, Result, Scene};
-use serde::Serialize;
 
 /// Opening a scene takes the daemon a moment, mostly for its shaders.
 const PATIENCE: Duration = Duration::from_secs(3);
@@ -88,43 +86,4 @@ pub fn preview(
         return Err(Error::new("the time must be a number of seconds from 0"));
     }
     render::preview(scene, &Preview { size, seconds, scale: settings.scale, params: &values })
-}
-
-/// The result of an import with the measurement that came after it.
-#[derive(Serialize)]
-pub struct Import {
-    #[serde(flatten)]
-    pub scene: Imported,
-    pub check: Option<Check>,
-    /// Why there is no `check` of a new scene.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub check_failed: Option<String>,
-}
-
-/// `text` is what `shadertoy::load` reads. Only with `replace` it writes a scene that an earlier import made.
-pub fn import(dirs: &Dirs, text: &str, name: Option<&str>, replace: bool) -> Result<Vec<Import>> {
-    let existing = |scene| Import { scene, check: None, check_failed: None };
-    // A link to a shader that is here needs neither the API key nor the network.
-    let earlier = shadertoy::shader_id(text).and_then(|id| shadertoy::imported(dirs, id));
-    if let (Some(scene), false) = (earlier, replace) {
-        return Ok(vec![existing(scene)]);
-    }
-    let shaders = shadertoy::load(dirs, text, name)?;
-    let screen = screen(dirs);
-    let import = |shader| {
-        let scene = match replace {
-            true => shadertoy::replace(dirs, shader, shadertoy::download)?,
-            false => shadertoy::import(dirs, shader, shadertoy::download)?,
-        };
-        if scene.existing {
-            return Ok(existing(scene));
-        }
-        let check = boardmarked::scenes::find(dirs, &scene.id).and_then(|scene| render::tune(&scene, screen));
-        let (check, check_failed) = match check {
-            Ok(check) => (Some(check), None),
-            Err(error) => (None, Some(error.to_string())),
-        };
-        Ok(Import { scene, check, check_failed })
-    };
-    shaders.iter().map(import).collect()
 }

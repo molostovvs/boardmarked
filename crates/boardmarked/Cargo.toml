@@ -1,6 +1,6 @@
 [package]
 name = "boardmarked"
-description = "Settings, scenes, socket and import of the boardmarked animated wallpaper"
+description = "Settings, scenes and socket of the boardmarked animated wallpaper"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,4 +11,3 @@ serde.workspace = true
 serde_json.workspace = true
 toml_edit.workspace = true
 png = "0.18"
-zune-jpeg = { version = "0.5", default-features = false, features = ["std"] }

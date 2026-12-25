@@ -18,9 +18,7 @@ depends=(
 )
 makedepends=(cargo meson python-scipy shaderc vulkan-headers wayland-protocols)
 optdepends=(
-  'curl: import a shader by its link, and textures of imported shaders'
-  'shaderc: use your own and imported shaders'
-  'wl-clipboard: import a shader from the clipboard with the boardmarked command'
+  'shaderc: use your own scenes'
   'xdg-utils: open links and directories from boardmarked-gui'
 )
 source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")

@@ -35,7 +35,6 @@ impl Desk {
             user_scenes: root.join("scenes"),
             system_scenes: root.join("system"),
             socket: root.join("socket"),
-            shadertoy_key: root.join("key"),
         };
         for id in ["dunes", "orbits", "rain"] {
             let toml = "author = \"Me\"\nfrag = \"image.frag\"\nfps = 30\n[params.color]\ntype = \"color\"\ndefault = \"#7aa2f7\"\n\

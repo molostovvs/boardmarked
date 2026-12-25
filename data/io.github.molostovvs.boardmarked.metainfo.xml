@@ -15,7 +15,7 @@
     </p>
     <ul>
       <li>Scenes with colors and other settings that change at once</li>
-      <li>Import of shaders from Shadertoy</li>
+      <li>Your own scenes from GLSL shaders, with the rules of Shadertoy</li>
       <li>Different scenes on each monitor, and playlists</li>
       <li>A command and an MCP server for AI agents</li>
     </ul>

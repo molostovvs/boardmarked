@@ -104,7 +104,6 @@ fn every_control_of_the_tab_key_is_in_the_window() {
         user_scenes: concat!(env!("CARGO_MANIFEST_DIR"), "/../../scenes").into(),
         system_scenes: "/nonexistent".into(),
         socket: "/nonexistent/socket".into(),
-        shadertoy_key: "/nonexistent/key".into(),
     };
     let now = Instant::now();
     for (width, page) in

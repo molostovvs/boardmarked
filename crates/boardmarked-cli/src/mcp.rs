@@ -92,17 +92,6 @@ struct WriteScene {
     files: BTreeMap<String, String>,
 }
 
-#[derive(Deserialize, JsonSchema)]
-struct ImportShader {
-    /// Path of a file with shader JSON from Shadertoy or GLSL code with mainImage, the text itself, or a Shadertoy link
-    source: String,
-    /// Name of the scene, for GLSL code that has none
-    name: Option<String>,
-    /// Import a shader of Shadertoy again and lose every change in its scene. Only when the user wants that
-    #[serde(default)]
-    replace: bool,
-}
-
 type Answer = Result<CallToolResult, CallToolResult>;
 
 fn failed(error: Error) -> CallToolResult {
@@ -278,24 +267,13 @@ impl Server {
         let scene = self.scene(&request.scene)?;
         answer(actions::check(&self.dirs, &scene, None).map_err(failed)?)
     }
-
-    /// Make a scene from a Shadertoy shader, then compile and measure it. `notes` in the answer say what was replaced
-    /// and may look different. `existing` = true: this shader was imported before, and its scene stays as it is.
-    ///
-    /// A link uses the Shadertoy.com API and works only with an API key of the user. Without one, pass the JSON or the
-    /// code, or a file with it. Show the scene afterwards with change_settings.
-    #[tool]
-    async fn import_shader(&self, Parameters(request): Parameters<ImportShader>) -> Answer {
-        let ImportShader { source, name, replace } = request;
-        answer(actions::import(&self.dirs, &source, name.as_deref(), replace).map_err(failed)?)
-    }
 }
 
 #[tool_handler(
     name = "boardmarked",
     instructions = "boardmarked draws the animated wallpaper of this Linux desktop. A scene is a set of GLSL shaders with \
         parameters. Start with status and list_scenes. Change what is on screen with change_settings and look at the \
-        result with preview. For a new look, write_scene or import_shader, then correct what check reports and look at \
+        result with preview. For a new look, write_scene, then correct what check reports and look at \
         previews at two times. A wallpaper sits behind windows and draws all day: keep it calm, dark enough for text on \
         top, and below 1 ms of GPU time per frame."
 )]
