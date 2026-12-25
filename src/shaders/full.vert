@@ -1,8 +1,9 @@
 #version 460
-// One triangle that covers the screen; uv starts in the top left corner.
 layout(location = 0) out vec2 uv;
 
+const vec2 one_triangle_over_the_screen_uv[] = {{0.0, 0.0}, {2.0, 0.0}, {0.0, 2.0}};
+
 void main() {
-    uv = vec2(gl_VertexIndex << 1 & 2, gl_VertexIndex & 2);
+    uv = one_triangle_over_the_screen_uv[gl_VertexIndex];
     gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);
 }

@@ -197,7 +197,7 @@ static struct scene *shader_open(const struct scene_info *info, char *error, siz
     create_layouts(s);
     bool ok = find_needed_images(s, error, size) && create_pipelines(s, &code, error, size);
     free_shaders(&code);
-    for (int i = 0; i < BUFFERS; i++) s->scene.remembers |= s->buffer[i].needs_previous_frame;
+    for (int i = 0; i < BUFFERS; i++) s->scene.needs_previous_frames |= s->buffer[i].needs_previous_frame;
     if (ok) return &s->scene;
     shader_close(&s->scene);
     return NULL;

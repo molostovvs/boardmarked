@@ -1,22 +1,19 @@
-// Asks Hyprland what covers each monitor. It sends frame callbacks to a fully covered layer too, so they do not tell.
 #pragma once
 #include <stdbool.h>
 #include <sys/types.h>
 
 struct hypr {
-    char dir[108];                   // empty: the compositor is not Hyprland
-    int events;                      // the event socket, -1 without a connection
+    char dir[108];
+    int events;
 };
 
 enum cover { COVER_UNKNOWN = -1, COVER_NONE, COVER_WINDOW, COVER_FULLSCREEN };
 
-// Finds the sockets of the Hyprland with this pid. HYPRLAND_INSTANCE_SIGNATURE is not enough: tmux keeps the value of a
-// dead session.
 bool hypr_find(struct hypr *h, const char *runtime_dir, pid_t compositor);
+static inline bool hypr_is_found(const struct hypr *h) { return *h->dir; }
 bool hypr_connect(struct hypr *h);
+static inline bool hypr_is_connected(const struct hypr *h) { return h->events >= 0; }
 void hypr_disconnect(struct hypr *h);
-// Reads the waiting events. Returns whether one of them can change what is covered. Closes a lost connection.
 bool hypr_read(struct hypr *h);
-// The answer with the state of all monitors, for hypr_cover. NULL when Hyprland does not answer. The caller frees it.
 char *hypr_ask(const struct hypr *h);
 enum cover hypr_cover(const char *answer, const char *monitor, bool settings_open);

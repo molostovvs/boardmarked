@@ -5,6 +5,24 @@ so this is where to look when something seems pointless. Each entry starts with 
 
 ## Daemon
 
+- `hypr_ask`: Hyprland sends frame callbacks to a layer that windows cover completely, too. So the daemon has to ask what
+  covers a monitor.
+- `hypr_find`: `HYPRLAND_INSTANCE_SIGNATURE` is not enough, because tmux and systemd can hand on the one of a dead session.
+  The process at the other end of the Wayland socket is the right Hyprland.
+- `never_changes_the_cover`: these events come often, for example with every new title of a terminal. An event that is cut
+  at the end of the buffer may not be recognized, which only costs one more question.
+- `LONGEST_WAIT_FOR_HYPRLAND_US`: a Hyprland that hangs must not hang the daemon.
+- `lock_until_the_process_ends`: the kernel drops the lock with the process, so whoever holds it may replace the socket
+  that a crashed daemon left behind.
+- `ipc_answer` writes without waiting: an answer is much smaller than the buffer of a socket.
+- `watch_file` walks along the path like the kernel does. A change can happen where a symlink stands, where a part is
+  missing, and in the directory of the file itself. What to watch can change with every event, so the paths are named again
+  after each one, and before the files are read: a change in between would be lost.
+- `is_helper_file_of_an_editor`: editors put hidden and backup files next to the one they save.
+- `crash_open`: after a crash systemd starts the daemon again, and the scene that broke the graphics driver would break it
+  again, until systemd gives up. So the daemon leaves the names of the scenes on screen in a file, and does not open them.
+- `crash_enter_thread`: a full stack leaves no room for the signal handler, so each thread needs another stack for it.
+
 ## Vulkan
 
 ## Terrain

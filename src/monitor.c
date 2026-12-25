@@ -181,10 +181,10 @@ static const struct scene_type *engine(const char *name) {
 
 static void *open_scene(void *data) {
     struct opening *o = data;
-    struct crash_stack stack;
-    crash_use_stack(&stack);
+    struct crash_handler_stack stack;
+    crash_enter_thread(&stack);
     o->scene = engine(o->info.engine)->open(&o->info, o->error, sizeof o->error);
-    crash_leave_stack();
+    crash_leave_thread();
     o->done = true;
     eventfd_write(desktop.loaded, 1);
     return NULL;
@@ -213,7 +213,7 @@ static void name_suspects(void) {
         if (m->ready) n = add_suspect(names, sizeof names, n, m->ready->name);
     }
     for (const struct opening *o = openings; o; o = o->next) n = add_suspect(names, sizeof names, n, o->name);
-    crash_suspects(names);
+    crash_name_suspects(names);
 }
 
 static void abandon_opening(struct monitor *m) {

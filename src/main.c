@@ -105,8 +105,8 @@ static void reload(bool reopen) {
 static bool settings_open;
 
 static bool ask_hyprland(void) {
-    if (hypr.events < 0) hypr_connect(&hypr);
-    bool connected = hypr.events >= 0;
+    if (!hypr_is_connected(&hypr)) hypr_connect(&hypr);
+    bool connected = hypr_is_connected(&hypr);
     char *answer = connected ? hypr_ask(&hypr) : NULL;
     bool answered = answer, known = !monitors;
     for (struct monitor *m = monitors; m; m = m->next_monitor) {
@@ -223,14 +223,14 @@ static void handle(struct client *c, double now) {
     const char *r = c->request;
     size_t word = strcspn(r, " ");
     const char *output = r + word + strspn(r + word, " ");
-    c->patience = now + ANSWER;
+    c->answer_at_the_latest = now + ANSWER;
     if (word == 4 && !strncmp(r, "next", 4)) step(c, output, 1);
     else if (word == 8 && !strncmp(r, "previous", 8)) step(c, output, -1);
     else if (word == 4 && !strncmp(r, "show", 4)) show(c, c->request + word + strspn(r + word, " "));
     else if (!strcmp(r, "watch")) c->watching = true;
     else if (!strcmp(r, "reload")) reload(true);
     else {
-        c->patience = now;
+        c->answer_at_the_latest = now;
         if (!strcmp(r, "pause")) desktop.paused = true;
         else if (!strcmp(r, "resume")) desktop.paused = false;
         else if (!strcmp(r, "quit")) quit = 1;
@@ -244,7 +244,7 @@ static double answer_clients(struct ipc *ipc, double now) {
     for (int i = 0; i < IPC_CLIENTS; i++) {
         struct client *c = &ipc->client[i];
         if (c->fd < 0 || !c->asked || c->watching) continue;
-        if (monitor_busy() && now < c->patience) { wake = fmin(wake, c->patience); continue; }
+        if (monitor_busy() && now < c->answer_at_the_latest) { wake = fmin(wake, c->answer_at_the_latest); continue; }
         char *text = status(true);
         ipc_answer(c, text);
         free(text);
@@ -303,7 +303,7 @@ static void on_signal(int signal) { quit = 1; }
 
 static void blame_the_scenes(void) {
     bool compositor_is_gone = wl_display_get_error(desktop.display);
-    if (!compositor_is_gone) crash_save();
+    if (!compositor_is_gone) crash_blame_suspects();
 }
 
 static int run(void) {
@@ -363,13 +363,13 @@ static int run(void) {
         }
         if (fresh) watch_files();
         if (fresh) ask = now;
-        if (*hypr.dir && now >= ask) ask = ask_hyprland() ? INFINITY : now + RETRY;
+        if (hypr_is_found(&hypr) && now >= ask) ask = ask_hyprland() ? INFINITY : now + RETRY;
 
         bool events = false;
         double tick = INFINITY;
         for (struct monitor *m = monitors; m; m = m->next_monitor) tick = fmin(tick, monitor_update(m, now, &events));
         double wake = fmin(read_files, answer_clients(&ipc, now));
-        if (*hypr.dir) wake = fmin(wake, ask);
+        if (hypr_is_found(&hypr)) wake = fmin(wake, ask);
         tell_watchers(&ipc, now);
 
         if (wl_display_prepare_read(wl)) continue;      // the driver has read events for us
@@ -388,7 +388,7 @@ static int run(void) {
         if (fds[WAYLAND].revents || now >= tick) {
             if (wl_display_read_events(wl) < 0) die("the connection to the compositor is lost");
         } else wl_display_cancel_read(wl);
-        if (hypr.events >= 0 && (fds[HYPRLAND].revents || now >= tick) && hypr_read(&hypr)) ask = now;
+        if (hypr_is_connected(&hypr) && (fds[HYPRLAND].revents || now >= tick) && hypr_read(&hypr)) ask = now;
         if (fds[FILES].revents) watch_read(&watcher);
         if (fds[LOADED].revents) {
             monitor_finish();

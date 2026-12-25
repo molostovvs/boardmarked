@@ -115,7 +115,7 @@ static int render(int w, int h, const char *prefix, char **times, int count) {
     int64_t frame = 0;
     for (double last = 0, t; count--; last = t, times++) {
         t = atof(*times);
-        int64_t frames_between = scene->remembers ? lround(fmin(t > last ? t - last : t, HISTORY_SECONDS) * fps) - (frame && t > last) : 0;
+        int64_t frames_between = scene->needs_previous_frames ? lround(fmin(t > last ? t - last : t, HISTORY_SECONDS) * fps) - (frame && t > last) : 0;
         for (; frames_between > 0; frames_between--) draw_gpu_ms(frame++, t - frames_between / fps);
         draw_gpu_ms(frame++, t);
         read_pixels(&r);
