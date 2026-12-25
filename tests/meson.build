@@ -25,7 +25,7 @@ endif
 cache_dir = meson.current_build_dir() / 'cache'
 gpu = environment({'BOARDMARKED_DATA': meson.project_build_root(), 'BIN': boardmarkedd.full_path(), 'XDG_CACHE_HOME': cache_dir})
 software = environment({'BOARDMARKED_DATA': meson.project_build_root(), 'XDG_CACHE_HOME': cache_dir, 'VK_DRIVER_FILES': software_vulkan,
-  'VK_LOADER_LAYERS_DISABLE': '~implicit~', 'LP_NUM_THREADS': '2'})
+  'VK_LOADER_LAYERS_DISABLE': '~implicit~', 'LP_NUM_THREADS': '0'})
 add_test_setup('default', is_default: true, exclude_suites: ['gpu'])
 
 server_protocols = []

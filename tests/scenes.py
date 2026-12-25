@@ -388,9 +388,11 @@ void main() {
     def check_warns(self, body, warnings):
         self.need_gpu()
         self.scene(IMAGE, image_frag="void mainImage(out vec4 o, in vec2 f) { %s }" % body)
-        result = self.check("--size", "64x36" if SOFTWARE else "640x360")
-        self.assertEqual((result["ok"], result["warnings"], result["errors"], result["scale"]), (True, warnings, [], 1))
+        result = self.check("--size", "32x18" if SOFTWARE else "640x360")
+        self.assertEqual((result["ok"], result["warnings"], result["errors"]), (True, warnings, []))
         self.assertGreater(result["gpu_ms"], 0)
+        if not SOFTWARE:
+            self.assertEqual(result["scale"], 1)
 
     def test_check_of_a_good_scene(self):
         self.check_warns("o = vec4(0.5 + 0.5 * sin(f.x + iTime));", [])

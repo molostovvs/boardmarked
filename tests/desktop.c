@@ -497,7 +497,7 @@ static pid_t spawn_daemon(const char *const *arguments, const char *const *extra
     static const char *const none_extra[] = {NULL};
     char path[128], home[96], runtime[96], config[96], data[96], shared[512], search[512];
     const char *argv[16] = {DAEMON}, *environment[32] = {home, runtime, config, data, shared, search, "WAYLAND_DISPLAY=wayland-0",
-        "BOARDMARKED_DATA=" BUILD_ROOT, "VK_DRIVER_FILES=" SOFTWARE_VULKAN, "VK_LOADER_LAYERS_DISABLE=~implicit~", "LP_NUM_THREADS=2",
+        "BOARDMARKED_DATA=" BUILD_ROOT, "VK_DRIVER_FILES=" SOFTWARE_VULKAN, "VK_LOADER_LAYERS_DISABLE=~implicit~", "LP_NUM_THREADS=0",
         "MESA_SHADER_CACHE_DIR=" CACHE, "UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1"};
     snprintf(home, sizeof home, "HOME=%s", desktop.dir);
     snprintf(runtime, sizeof runtime, "XDG_RUNTIME_DIR=%s", desktop.dir);
