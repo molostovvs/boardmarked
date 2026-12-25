@@ -1,4 +1,5 @@
 terrain-waves
+*.inc
 layer-shell.[ch]
 xdg-shell.c
 terrain.bin

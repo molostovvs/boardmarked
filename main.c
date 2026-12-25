@@ -3,13 +3,7 @@
 //   terrain-waves bench                   GPU and CPU time per offscreen frame
 //   terrain-waves run [FPS] [SECONDS]     layer-shell background
 #define _GNU_SOURCE
-#define GL_GLEXT_PROTOTYPES
-#include <EGL/egl.h>
-#include <EGL/eglext.h>
-#include <GL/gl.h>
-#include <GL/glext.h>
 #include <glob.h>
-#include <math.h>
 #include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,257 +14,69 @@
 #include <time.h>
 #include <unistd.h>
 #include <wayland-client.h>
-#include <wayland-egl.h>
+#include "terrain.h"
+#include "vk.h"
 #define namespace namespace_
 #include "layer-shell.h"
 #undef namespace
 
-#define TEX 1024
-#define SPOT_W 82
-#define SPOT_H 35
-enum { COLS = 860, ROWS = 560 };
-
-static void die(const char *m) { fprintf(stderr, "%s\n", m); exit(1); }
-
-static char *slurp(const char *path, size_t *len) {
-    FILE *f = fopen(path, "rb");
-    if (!f) die(path);
-    fseek(f, 0, SEEK_END);
-    long n = ftell(f);
-    rewind(f);
-    char *b = malloc(n + 1);
-    if (fread(b, 1, n, f) != (size_t)n) die("short read");
-    b[n] = 0;
-    fclose(f);
-    if (len) *len = n;
-    return b;
-}
-
-static GLuint shader(GLenum type, const char *src) {
-    GLuint s = glCreateShader(type);
-    glShaderSource(s, 1, &src, NULL);
-    glCompileShader(s);
-    GLint ok;
-    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
-    if (!ok) { char log[4096]; glGetShaderInfoLog(s, sizeof log, NULL, log); die(log); }
-    return s;
-}
-
-static GLuint program(const char *vs, const char *fs) {
-    GLuint p = glCreateProgram();
-    glAttachShader(p, shader(GL_VERTEX_SHADER, vs));
-    glAttachShader(p, shader(GL_FRAGMENT_SHADER, fs));
-    glLinkProgram(p);
-    GLint ok;
-    glGetProgramiv(p, GL_LINK_STATUS, &ok);
-    if (!ok) die("link failed");
-    return p;
-}
-
 static int W = 3440, H = 1440;
-static GLuint scene, post, vaoGrid, vaoTri, texLayers, texSpots;
-static GLsizei nidx;
-static GLuint fbo[6], tex[6], depth;  // 0 scene, 1 quarter, 2-3 quarter blur, 4-5 sixteenth
-static const int div_[6] = {1, 4, 4, 4, 16, 16};
 
-static GLuint target(int i) {
-    int w = W / div_[i], h = H / div_[i];
-    glGenTextures(1, &tex[i]);
-    glBindTexture(GL_TEXTURE_2D, tex[i]);
-    glTexStorage2D(GL_TEXTURE_2D, 1, i ? GL_R16F : GL_RG16F, w, h);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glGenFramebuffers(1, &fbo[i]);
-    glBindFramebuffer(GL_FRAMEBUFFER, fbo[i]);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex[i], 0);
-    return tex[i];
-}
-
-static void gl_init(void) {
-    char *v = slurp("scene.vert", NULL), *f = slurp("scene.frag", NULL), *p = slurp("post.frag", NULL);
-    scene = program(v, f);
-    post = program("#version 430 core\nout vec2 uv;void main(){uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2);"
-                   "gl_Position=vec4(uv*2.-1.,0,1);}", p);
-    free(v); free(f); free(p);
-
-    size_t len;
-    char *data = slurp("terrain.bin", &len);
-    if (len != TEX * TEX * 8 + SPOT_W * SPOT_H) die("bad terrain.bin");
-    glGenTextures(1, &texLayers);
-    glBindTexture(GL_TEXTURE_2D, texLayers);
-    glTexStorage2D(GL_TEXTURE_2D, 11, GL_RGBA16F, TEX, TEX);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, TEX, TEX, GL_RGBA, GL_HALF_FLOAT, data);
-    glGenerateMipmap(GL_TEXTURE_2D);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    glGenTextures(1, &texSpots);
-    glBindTexture(GL_TEXTURE_2D, texSpots);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexStorage2D(GL_TEXTURE_2D, 1, GL_R8, SPOT_W, SPOT_H);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, SPOT_W, SPOT_H, GL_RED, GL_UNSIGNED_BYTE, data + TEX * TEX * 8);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    free(data);
-
-    // near rows first, so the depth test rejects hidden terrain before shading it
-    nidx = (ROWS - 1) * (COLS * 2 + 1);
-    GLuint *idx = malloc(nidx * sizeof *idx), *q = idx, ebo;
-    for (GLuint r = 0; r + 1 < ROWS; r++) {
-        for (GLuint c = 0; c < COLS; c++) { *q++ = r * COLS + c; *q++ = (r + 1) * COLS + c; }
-        *q++ = ~0u;
-    }
-    glGenVertexArrays(1, &vaoTri);
-    glGenVertexArrays(1, &vaoGrid);
-    glBindVertexArray(vaoGrid);
-    glGenBuffers(1, &ebo);
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, nidx * sizeof *idx, idx, GL_STATIC_DRAW);
-    free(idx);
-    glEnable(GL_PRIMITIVE_RESTART_FIXED_INDEX);
-
-    for (int i = 0; i < 6; i++) target(i);
-    glGenRenderbuffers(1, &depth);
-    glBindRenderbuffer(GL_RENDERBUFFER, depth);
-    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, W, H);
-    glBindFramebuffer(GL_FRAMEBUFFER, fbo[0]);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
-    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) die("fbo");
-}
-
-static void bind_tex(int unit, GLuint t) { glActiveTexture(GL_TEXTURE0 + unit); glBindTexture(GL_TEXTURE_2D, t); }
-
-static void pass(int dst, GLuint src, int mode, float dx, float dy, float sigma) {
-    glBindFramebuffer(GL_FRAMEBUFFER, dst < 0 ? 0 : fbo[dst]);
-    glViewport(0, 0, dst < 0 ? W : W / div_[dst], dst < 0 ? H : H / div_[dst]);
-    bind_tex(0, src);
-    glUniform1i(glGetUniformLocation(post, "mode"), mode);
-    glUniform2f(glGetUniformLocation(post, "dir"), dx, dy);
-    glUniform1f(glGetUniformLocation(post, "sigma"), sigma);
-    glDrawArrays(GL_TRIANGLES, 0, 3);
-}
-
-static void draw(double t, GLuint out) {
-    // world units per second; long swells move faster than short ones, like deep water
-    static const double vel[4][2] = {{0.10, -0.42}, {-0.16, -0.30}, {0.14, -0.16}, {-0.05, -0.36}};
-    float off[8];
-    for (int i = 0; i < 4; i++)
-        for (int k = 0; k < 2; k++) {
-            double o = vel[i][k] * t / (3072 * 0.06);
-            off[i * 2 + k] = (float)(o - floor(o));
-        }
-    glPushDebugGroup(GL_DEBUG_SOURCE_APPLICATION, 0, -1, "terrain");
-    glBindFramebuffer(GL_FRAMEBUFFER, fbo[0]);
-    glViewport(0, 0, W, H);
-    glEnable(GL_DEPTH_TEST);
-    glClearColor(0, 0, 0, 0);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    glUseProgram(scene);
-    glUniform2fv(glGetUniformLocation(scene, "off"), 4, off);
-    glUniform2i(glGetUniformLocation(scene, "grid"), COLS, ROWS);
-    glUniform2f(glGetUniformLocation(scene, "res"), W, H);
-    bind_tex(0, texLayers);
-    bind_tex(1, texSpots);
-    glBindVertexArray(vaoGrid);
-    glDrawElements(GL_TRIANGLE_STRIP, nidx, GL_UNSIGNED_INT, 0);
-    GLenum att = GL_DEPTH_ATTACHMENT;
-    glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &att);
-    glDisable(GL_DEPTH_TEST);
-
-    glPopDebugGroup();
-    glPushDebugGroup(GL_DEBUG_SOURCE_APPLICATION, 0, -1, "bloom");
-    glUseProgram(post);
-    glBindVertexArray(vaoTri);
-    pass(1, tex[0], 0, 0, 0, 1);
-    pass(2, tex[1], 1, 1, 0, 1.5f);
-    pass(3, tex[2], 1, 0, 1, 1.5f);
-    pass(4, tex[3], 0, 0, 0, 1);
-    pass(5, tex[4], 1, 1, 0, 1.75f);
-    pass(4, tex[5], 1, 0, 1, 1.75f);
-    glPopDebugGroup();
-    glPushDebugGroup(GL_DEBUG_SOURCE_APPLICATION, 0, -1, "composite");
-    bind_tex(2, tex[1]);
-    bind_tex(3, tex[3]);
-    bind_tex(4, tex[4]);
-    if (out) {
-        glBindFramebuffer(GL_FRAMEBUFFER, out);
-        glViewport(0, 0, W, H);
-        bind_tex(0, tex[0]);
-        glUniform1i(glGetUniformLocation(post, "mode"), 2);
-        glDrawArrays(GL_TRIANGLES, 0, 3);
-    } else
-        pass(-1, tex[0], 2, 0, 0, 1);
-    glPopDebugGroup();
-}
-
-static EGLDisplay dpy;
-static EGLContext ctx;
-static EGLConfig cfg;
-
-static void egl_init(EGLenum platform, void *native, EGLint surface) {
-    dpy = eglGetPlatformDisplay(platform, native, NULL);
-    if (!eglInitialize(dpy, NULL, NULL)) die("eglInitialize");
-    eglBindAPI(EGL_OPENGL_API);
-    EGLint n, ca[] = {EGL_SURFACE_TYPE, surface, EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT, EGL_RED_SIZE, 8,
-                      EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 0, EGL_NONE};
-    if (!eglChooseConfig(dpy, ca, &cfg, 1, &n) || !n) die("eglChooseConfig");
-    EGLint xa[] = {EGL_CONTEXT_MAJOR_VERSION, 4, EGL_CONTEXT_MINOR_VERSION, 3, EGL_NONE};
-    ctx = eglCreateContext(dpy, cfg, EGL_NO_CONTEXT, xa);
-    if (!ctx) die("eglCreateContext");
-}
+void die(const char *m) { fprintf(stderr, "%s\n", m); exit(1); }
 
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
 
 static int by_value(const void *a, const void *b) { double d = *(double *)a - *(double *)b; return (d > 0) - (d < 0); }
 
+static void draw(int output, double t) {
+    terrain_set_time(output, t);
+    vk_submit(output);
+}
+
+static void write_ppm(const char *name, const uint8_t *bgra) {
+    FILE *o = fopen(name, "wb");
+    if (!o) die(name);
+    fprintf(o, "P6 %d %d 255\n", W, H);
+    uint8_t *row = malloc(W * 3);
+    for (int y = 0; y < H; y++) {
+        for (int x = 0; x < W; x++, bgra += 4)
+            for (int k = 0; k < 3; k++) row[x * 3 + k] = bgra[2 - k];
+        fwrite(row, 3, W, o);
+    }
+    free(row);
+    fclose(o);
+}
+
 static int offscreen(int argc, char **argv) {
-    EGLDeviceEXT dev[8];
-    EGLint nd;
-    ((PFNEGLQUERYDEVICESEXTPROC)eglGetProcAddress("eglQueryDevicesEXT"))(8, dev, &nd);
-    egl_init(EGL_PLATFORM_DEVICE_EXT, dev[0], EGL_PBUFFER_BIT);
-    eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, ctx);
-    gl_init();
-    GLuint t, f, q;
-    glGenTextures(1, &t);
-    glBindTexture(GL_TEXTURE_2D, t);
-    glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, W, H);
-    glGenFramebuffers(1, &f);
-    glBindFramebuffer(GL_FRAMEBUFFER, f);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t, 0);
+    vk_open(NULL, NULL);
+    terrain_open();
+    terrain_open_outputs(W, H);
     if (!strcmp(argv[1], "render")) {
-        unsigned char *px = malloc(W * H * 3);
-        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        uint8_t *px;
+        VkBuffer b = vk_buffer((VkDeviceSize)W * H * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+        vk_map(b, (void **)&px);
         for (int i = 3; i < argc; i++) {
             char name[512];
-            draw(atof(argv[i]), f);
-            glBindFramebuffer(GL_FRAMEBUFFER, f);
-            glReadPixels(0, 0, W, H, GL_RGB, GL_UNSIGNED_BYTE, px);
+            draw(vk_acquire(), atof(argv[i]));
+            VkCommandBuffer c = vk_begin_once();
+            vk_read_output(c, b);
+            vk_end_once(c);
             snprintf(name, sizeof name, "%s-%s.ppm", argv[2], argv[i]);
-            FILE *o = fopen(name, "wb");
-            if (!o) die(name);
-            fprintf(o, "P6 %d %d 255\n", W, H);
-            for (int y = H - 1; y >= 0; y--) fwrite(px + y * W * 3, 3, W, o);
-            fclose(o);
+            write_ppm(name, px);
         }
-        free(px);
         return 0;
     }
     enum { WARM = 600, N = 1200 };
     static double gpu[N], cpu[N];
-    glGenQueries(1, &q);
     for (int i = -WARM; i < N; i++) {
-        GLuint64 ns;
-        glBeginQuery(GL_TIME_ELAPSED, q);
         double a = now();
-        draw((i + WARM) / 30.0, f);
-        double b = now();
-        glEndQuery(GL_TIME_ELAPSED);
-        glGetQueryObjectui64v(q, GL_QUERY_RESULT, &ns);
-        if (i >= 0) { gpu[i] = ns * 1e-6; cpu[i] = (b - a) * 1e3; }
+        draw(vk_acquire(), (i + WARM) / 30.0);
+        double b = now(), ms = vk_wait(0);
+        if (i >= 0) { gpu[i] = ms; cpu[i] = (b - a) * 1e3; }
     }
     qsort(gpu, N, sizeof *gpu, by_value);
     qsort(cpu, N, sizeof *cpu, by_value);
-    printf("GPU ms/frame: median %.3f  p95 %.3f   CPU ms in draw(): median %.3f\n", gpu[N / 2], gpu[N * 95 / 100], cpu[N / 2]);
+    printf("GPU ms/frame: median %.3f  p95 %.3f   CPU ms per frame: median %.3f\n", gpu[N / 2], gpu[N * 95 / 100], cpu[N / 2]);
     return 0;
 }
 
@@ -363,12 +169,10 @@ static int run(double fps, double seconds) {
     wl_surface_commit(surf);
     while (!configured) wl_display_roundtrip(wl);
 
-    egl_init(EGL_PLATFORM_WAYLAND_KHR, wl, EGL_WINDOW_BIT);
-    struct wl_egl_window *win = wl_egl_window_create(surf, W, H);
-    EGLSurface es = eglCreatePlatformWindowSurface(dpy, cfg, win, NULL);
-    eglMakeCurrent(dpy, es, es, ctx);
-    eglSwapInterval(dpy, 0);
-    gl_init();
+    vk_open(wl, surf);
+    terrain_open();
+    int w = W, h = H;
+    terrain_open_outputs(w, h);
 
     int tfd = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC);
     long ns = 1e9 / fps;
@@ -380,8 +184,7 @@ static int run(double fps, double seconds) {
     else fprintf(stderr, hidden ? "covered: stopped\n" : "visible: running\n");
     timerfd_settime(tfd, 0, hidden ? &stop : &its, NULL);
     struct pollfd pfd[3] = {{wl_display_get_fd(wl), POLLIN, 0}, {tfd, POLLIN, 0}, {ev, POLLIN, 0}};
-    draw(0, 0);                         // a first frame even when hidden, so the layer is never empty
-    eglSwapBuffers(dpy, es);
+    draw(vk_acquire(), 0);              // a first frame even when hidden, so the layer is never empty
     double start = now(), report = start, t = 0;
     int frames = 0, skipped = 0;
     while (seconds <= 0 || now() - start < seconds) {
@@ -402,12 +205,17 @@ static int run(double fps, double seconds) {
         }
         uint64_t ticks;
         if (pfd[1].revents & POLLIN && read(tfd, &ticks, 8) == 8) {
-            if (waiting) skipped++;
+            if (vk.stale || w != W || h != H) {
+                terrain_close_outputs();
+                terrain_open_outputs(w = W, h = H);
+                waiting = 0;            // a failed present never commits, so its frame callback never comes
+            }
+            int output = waiting ? -1 : vk_acquire();
+            if (output < 0) skipped++;
             else {
                 waiting = 1;
                 wl_callback_add_listener(wl_surface_frame(surf), &cb_l, NULL);
-                draw(t, 0);
-                eglSwapBuffers(dpy, es);
+                draw(output, t);
                 t += 1 / fps;           // a hidden wallpaper resumes where it stopped
                 frames++;
             }

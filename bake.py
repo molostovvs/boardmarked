@@ -1,4 +1,4 @@
-"""Bake the heightfield of gen-terrain-lines.py as 4 separately movable layers + the light-spot mask."""
+"""Bake the heightfield of gen-terrain-lines.py as 4 separately movable layers, their mip levels 4 and 5, + the light-spot mask."""
 import sys
 import numpy as np
 from scipy import ndimage as ndi
@@ -18,6 +18,8 @@ s = rng.random((2160 // 64 + 2, 5160 // 64 + 2)).astype(np.float32)
 s = ndi.gaussian_filter(s, 1.5)
 s = np.clip((s - s.mean()) / s.std() * .5 + .5, 0, 1)
 tex = np.stack([ndi.uniform_filter(a, STEP, mode="wrap")[1::STEP, 1::STEP] for a in L], -1).astype(np.float16)
+mips = [tex.astype(np.float32).reshape(n, 1024 // n, n, 1024 // n, 4).mean((1, 3)).astype(np.float16) for n in (64, 32)]
 print(tex.shape, s.shape)
 with open(out, "wb") as f:
-    f.write(tex.tobytes()); f.write((s * 255).astype(np.uint8).tobytes())
+    for t in (tex, *mips): f.write(t.tobytes())
+    f.write((s * 255).astype(np.uint8).tobytes())
