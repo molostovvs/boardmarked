@@ -430,6 +430,31 @@ static void status_knows_the_config_that_was_saved_before_it(void) {
     }
 }
 
+static void show_finds_a_scene_that_appeared_after_the_start(void) {
+    struct screen *s = start("scene = \"all\"\nevery = \"0\"\nfps = 240\n");
+    write_probe("appeared", 77);
+    CHECK(strstr(request("show appeared"), "\"scene\": \"appeared\"") != NULL);
+    CHECK(shown(s, ID) == 77);
+}
+
+static void reload_goes_on_with_a_scene_that_did_not_change(void) {
+    struct screen *s = start("scene = \"one\"\nfps = 240\n");
+    wait_for_frames(s, 20);
+    int frame = shown(s, FRAME);
+    write_config("scene = \"one\"\nfps = 240\n[scenes.one.params]\ntone = 9\n");
+    request("reload");
+    WAIT(shown(s, TONE) == 9);
+    wait_for_frames(s, 5);
+    CHECK(shown(s, FRAME) > frame);
+}
+
+static void reload_opens_a_scene_that_did_change(void) {
+    struct screen *s = start("scene = \"one\"\nfps = 240\n");
+    write_probe("one", 11);
+    CHECK(strstr(request("reload"), "\"scene\": \"one\"") != NULL);
+    CHECK(shown(s, ID) == 11);
+}
+
 static void watching_program_hears_every_change(void) {
     struct screen *s = start("scene = \"one\"\nfps = 60\n");
     struct conversation *watcher = say("watch");

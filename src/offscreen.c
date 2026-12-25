@@ -45,6 +45,7 @@ static bool open_scene(void) {
 static void start(int w, int h) {
     vk_open_output(&out, w, h);
     scene->type->start(scene, &out);
+    if (scene->out_of_memory) die("not enough GPU memory for the images of this scene");
 }
 
 static void stop(void) {
@@ -59,7 +60,7 @@ static double draw_gpu_ms(int64_t frame, double seconds) {
     int image = vk_acquire(&out);
     scene->type->frame(scene, image, &(struct moment){seconds, 1 / fps, fps, frame});
     vk_submit(&out, image);
-    return vk_wait(&out, image);
+    return vk_wait_for_gpu_ms(&out, image);
 }
 
 static bool set_param(const char *text) {
@@ -166,7 +167,7 @@ static int render(int w, int h, const char *prefix, char **times, int count) {
     for (double last = 0, t; count--; last = t, times++) {
         alarm(PICTURE_SECONDS);
         t = atof(*times);
-        int64_t frames_between = scene->remembers ? lround(fmin(t > last ? t - last : t, HISTORY_SECONDS) * fps) - (frame && t > last) : 0;
+        int64_t frames_between = scene->needs_previous_frames ? lround(fmin(t > last ? t - last : t, HISTORY_SECONDS) * fps) - (frame && t > last) : 0;
         for (; frames_between > 0; frames_between--) {
             double ms = draw_gpu_ms(frame++, t - frames_between / fps);
             if (ms < SAFE_MS || ++slow_frames < MOST_SLOW_FRAMES) continue;
@@ -308,7 +309,7 @@ static void find_jump_around(double moment, const struct reader *r, int w, int h
     uint8_t *before = malloc(n), *after = malloc(n);
     float *change = malloc(STEPS * blocks * sizeof *change);
     const int frame_at_moment = STEPS / 2 + 1;
-    for (int i = scene->remembers ? -FRAMES_TO_SETTLE : 0; i <= STEPS; i++) {
+    for (int i = scene->needs_previous_frames ? -FRAMES_TO_SETTLE : 0; i <= STEPS; i++) {
         draw_gpu_ms(frame++, info.loop + moment + (i - frame_at_moment) / frames_per_second());
         if (i < 0) continue;
         read_pixels(r);
@@ -398,9 +399,9 @@ static int measure_scene(FILE *to, int full_w, int full_h, double at) {
     int w, h, sw, sh;
     size_at(scales ? info.scale : 1, full_w, full_h, &w, &h);
     vk_open_output(&out, w, h);
-    uint64_t before = vk.allocated;
+    uint64_t before = vk.bytes_allocated_since_start;
     scene->type->start(scene, &out);
-    double vram_mb = (vk.allocated - before) / 1048576.0;
+    double vram_mb = (vk.bytes_allocated_since_start - before) / 1048576.0;
     stop();
 
     struct measured last[2] = {0};

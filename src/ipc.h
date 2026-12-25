@@ -1,4 +1,3 @@
-// The socket of the daemon (docs/ipc.md). Nothing here waits for a client.
 #pragma once
 #include <poll.h>
 #include <stdbool.h>
@@ -11,25 +10,22 @@ struct ipc {
     int socket;
     struct sockaddr_un address;
     struct client {
-        int fd;                      // -1: free
-        double since;
+        int fd;
+        double connected_at;
         size_t length;
         char request[256];
-        bool asked;                  // the request is complete and waits for ipc_answer
-        double patience;             // for the daemon: when to answer at the latest
+        bool asked;
+        double answer_at_the_latest;
         bool watching;
         char *last_status;
         double last_status_at, last_cost;
     } client[IPC_CLIENTS];
 };
 
-// Makes sure that no other daemon runs, and listens. On an error returns false and fills `error`.
 bool ipc_open(struct ipc *s, const char *runtime_dir, char *error, size_t size);
 void ipc_close(struct ipc *s);
 
-// Fills IPC_FDS entries for poll, and returns when ipc_read has to run even without an event.
-double ipc_poll(const struct ipc *s, struct pollfd *fds);
-// Takes new clients and bytes. Returns a client whose request is complete, or NULL; call it until it returns NULL.
+double ipc_poll(const struct ipc *s, struct pollfd fds[IPC_FDS]);
 struct client *ipc_read(struct ipc *s, const struct pollfd *fds, double now);
 void ipc_answer(struct client *c, const char *text);
 void ipc_tell(struct client *watcher, const char *line);

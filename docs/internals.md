@@ -5,7 +5,61 @@ so this is where to look when something seems pointless. Each entry starts with 
 
 ## Daemon
 
+- `hypr_ask`: Hyprland sends frame callbacks to a layer that windows cover completely, too. So the daemon has to ask what
+  covers a monitor.
+- `last_frame_may_not_be_on_screen`: Hyprland 0.57 can stop updating a surface for good when a new swapchain replaces one
+  whose last frame is not on the screen yet. So the images stay until the frame callback has come.
+- `forget_callback_that_was_never_committed`: the driver commits the surface when it presents. A present that failed did not
+  commit the callback either, so it will never come.
+- `ignored_by_compositor`: a compositor sends no frame callbacks to a surface that nobody can see, for example on a monitor
+  that is off. That is the only sign of it outside of Hyprland.
+- `needs_a_frame` in `create_surface`: also a covered monitor gets one picture, so that it is never without one when a window
+  moves away.
+- `compositor_can_scale`: without a viewport a compositor takes one pixel of the image for each unit of its layout.
+- `animation_seconds` adds up the frames that were drawn instead of reading the clock, so a wallpaper that was hidden goes on
+  where it stopped.
+- `common_tick_after`: ticks are multiples of the period, so that monitors with the same rate wake the daemon up together.
+- `exit_without_handlers_of_the_driver`: the exit handlers of a graphics driver may hang after a lost device, or while a
+  thread still compiles in the driver.
+- `block_quit_signals_also_in_later_threads`: threads inherit the mask, so a signal interrupts only the `ppoll` that allows it.
+- `driver_has_read_events_for_us`: the Vulkan driver reads from the same Wayland connection.
+- `compositor_can_wait_for_the_next_frame`: an event that is not urgent is read together with the next frame, because each
+  wakeup costs more than reading it.
+- `SECONDS_FOR_EDITORS_TO_FINISH`: editors change a file in several steps.
+- `SECONDS_TO_KEEP_IMAGES_FOR_MORE_CHANGES`: a slider sends many changes, and new images for each one would be slow.
+- `hypr_find`: `HYPRLAND_INSTANCE_SIGNATURE` is not enough, because tmux and systemd can hand on the one of a dead session.
+  The process at the other end of the Wayland socket is the right Hyprland.
+- `never_changes_the_cover`: these events come often, for example with every new title of a terminal. An event that is cut
+  at the end of the buffer may not be recognized, which only costs one more question.
+- `LONGEST_WAIT_FOR_HYPRLAND_US`: a Hyprland that hangs must not hang the daemon.
+- `lock_until_the_process_ends`: the kernel drops the lock with the process, so whoever holds it may replace the socket
+  that a crashed daemon left behind.
+- `ipc_answer` writes without waiting: an answer is much smaller than the buffer of a socket.
+- `watch_file` walks along the path like the kernel does. A change can happen where a symlink stands, where a part is
+  missing, and in the directory of the file itself. What to watch can change with every event, so the paths are named again
+  after each one, and before the files are read: a change in between would be lost.
+- `is_helper_file_of_an_editor`: editors put hidden and backup files next to the one they save.
+- `crash_open`: after a crash systemd starts the daemon again, and the scene that broke the graphics driver would break it
+  again, until systemd gives up. So the daemon leaves the names of the scenes on screen in a file, and does not open those again.
+- `crash_enter_thread`: a full stack leaves no room for the signal handler, so each thread needs another stack for it.
+
 ## Vulkan
+
+- `disable_layers_for_games`: overlays and frame generators install layers into every Vulkan process.
+- `driver_found_no_device`: a driver without a device of its own can make `vkEnumeratePhysicalDevices` fail.
+- `DEVICE_OF_THE_COMPOSITOR`: images from another graphics card are copied for each frame. The main device in the feedback
+  of linux-dmabuf says which one the compositor uses. When it does not say it, the integrated one is the usual one.
+- `vk_try_allocate` puts everything in one block, because the NVIDIA driver rounds every block up to 2 MiB.
+- `vk_pipeline` returns NULL: a driver may refuse a shader that is correct SPIR-V.
+- `open` in `struct scene_type` runs on a thread of its own while another scene draws. Two threads must not use the same
+  queue or command pool of Vulkan, so `open` records and submits nothing.
+- `vk_close_output`: the compositor goes on showing the last frame of a closed swapchain.
+- `LONG_ENOUGH_TO_SEE_RETURNED_IMAGES_NS`: without explicit sync, the NVIDIA driver does not look for images that the
+  compositor gave back when the timeout is below 1 us, and the wallpaper stands still after two frames.
+- `spare` in `acquire_from_swapchain`: which image arrives is known only afterwards, so there is one semaphore more than
+  images. The one that the image had before is free: `vk_acquire` waits for the submission that waited for it.
+- `FRAMES_BETWEEN_TIMED_ONES`: timestamps make a frame about 2 % longer.
+- `VK_IMAGE_LAYOUT_PRESENT_SRC_KHR` needs no stage in `vk_barrier`, because the semaphore for presenting covers it.
 
 ## Terrain
 
@@ -14,6 +68,7 @@ so this is where to look when something seems pointless. Each entry starts with 
 - `bottom_row_first`, `top_row_first`: WebGL stores a buffer with its bottom row first and shaders from there count on
   it. The screen of Vulkan starts at the top. So only a pass to the screen is flipped, together with `gl_FragCoord` and
   the sign of `dFdy`.
+- `MARK_R`, `MARK_G`, `MARK_B`: hardly a color that a shader draws by itself.
 - `LARGEST_OFFSET_ALIGNMENT`: Vulkan does not allow a device to ask for more than 256 bytes.
 - `LOOP_LIMIT`: a shader that runs for some seconds makes the driver reset the GPU (Xid 109 on NVIDIA), and the whole
   desktop stands still until then. Vulkan cannot interrupt a draw, so the loops of a shader count themselves.

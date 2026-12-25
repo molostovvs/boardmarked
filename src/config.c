@@ -29,15 +29,16 @@ static bool is_id(toml_datum_t v) {
     return n && n < sizeof ((struct scene_info *)0)->id && strspn(v.u.s, "abcdefghijklmnopqrstuvwxyz0123456789-") == n;
 }
 
-// Seconds, or -1 when the text is not a time.
+enum { NOT_A_TIME = -1, NOT_A_PAUSE = -1 };
+
 static double seconds(toml_datum_t v) {
-    if (v.type != TOML_STRING) return -1;
+    if (v.type != TOML_STRING) return NOT_A_TIME;
     size_t digits = strspn(v.u.s, "0123456789");
     const char *unit = v.u.s + digits;
     double n = atof(v.u.s);
     if (!strcmp(v.u.s, "0")) return 0;
-    if (!digits || digits > 9 || strlen(unit) != 1) return -1;
-    return *unit == 's' ? n : *unit == 'm' ? n * 60 : *unit == 'h' ? n * 3600 : -1;
+    if (!digits || digits > 9 || strlen(unit) != 1) return NOT_A_TIME;
+    return *unit == 's' ? n : *unit == 'm' ? n * 60 : *unit == 'h' ? n * 3600 : NOT_A_TIME;
 }
 
 static const char *const pauses[] = {[PAUSE_COVERED] = "covered", [PAUSE_FULLSCREEN] = "fullscreen", [PAUSE_NEVER] = "never"};
@@ -45,7 +46,7 @@ static const char *const pauses[] = {[PAUSE_COVERED] = "covered", [PAUSE_FULLSCR
 static int pause_mode(toml_datum_t v) {
     for (int i = 0; v.type == TOML_STRING && i < 3; i++)
         if (!strcmp(v.u.s, pauses[i])) return i;
-    return -1;
+    return NOT_A_PAUSE;
 }
 
 static bool check_scenes(struct reader *r, toml_datum_t v) {
@@ -57,17 +58,20 @@ static bool check_scenes(struct reader *r, toml_datum_t v) {
     return true;
 }
 
-// Returns false without an error when the key is not one of these.
-static bool check_shared(struct reader *r, const char *key, toml_datum_t v, bool *known) {
-    *known = true;
+static bool is_shared_by_monitors(const char *key) {
+    static const char *const keys[] = {"scene", "every", "shuffle", "fps", "pause"};
+    for (size_t i = 0; i < sizeof keys / sizeof *keys; i++)
+        if (!strcmp(key, keys[i])) return true;
+    return false;
+}
+
+static bool check_shared(struct reader *r, const char *key, toml_datum_t v) {
     if (!strcmp(key, "scene")) return check_scenes(r, v);
     if (!strcmp(key, "every"))
-        return seconds(v) >= 0 || fail(r, v.lineno, "every must be a number with s, m or h, as \"90s\", or \"0\"");
+        return seconds(v) != NOT_A_TIME || fail(r, v.lineno, "every must be a number with s, m or h, as \"90s\", or \"0\"");
     if (!strcmp(key, "shuffle")) return v.type == TOML_BOOLEAN || fail(r, v.lineno, "shuffle must be true or false");
     if (!strcmp(key, "fps")) return is_number(v, 0, 240) || fail(r, v.lineno, "fps must be a number from 0 to 240");
-    if (!strcmp(key, "pause"))
-        return pause_mode(v) >= 0 || fail(r, v.lineno, "pause must be \"covered\", \"fullscreen\" or \"never\"");
-    return *known = false;
+    return pause_mode(v) != NOT_A_PAUSE || fail(r, v.lineno, "pause must be \"covered\", \"fullscreen\" or \"never\"");
 }
 
 static bool unknown_key(struct reader *r, const char *key, toml_datum_t v) { return fail(r, v.lineno, "unknown key \"%s\"", key); }
@@ -77,11 +81,10 @@ static bool check_monitor(struct reader *r, const char *name, toml_datum_t table
     for (int i = 0; i < table.u.tab.size; i++) {
         const char *key = table.u.tab.key[i];
         toml_datum_t v = table.u.tab.value[i];
-        bool known;
-        if (check_shared(r, key, v, &known)) continue;
-        if (known) return false;
-        if (strcmp(key, "enabled")) return unknown_key(r, key, v);
-        if (v.type != TOML_BOOLEAN) return fail(r, v.lineno, "enabled must be true or false");
+        if (is_shared_by_monitors(key)) {
+            if (!check_shared(r, key, v)) return false;
+        } else if (strcmp(key, "enabled")) return unknown_key(r, key, v);
+        else if (v.type != TOML_BOOLEAN) return fail(r, v.lineno, "enabled must be true or false");
     }
     return true;
 }
@@ -104,7 +107,7 @@ static bool read_param(struct reader *r, struct param *p, toml_datum_t v) {
 }
 
 static toml_datum_t scene_table(const struct config *c, const char *id) {
-    return toml_get(toml_get(c->toml.toptab, "scenes"), id);
+    return toml_get(toml_get(c->checked_toml.toptab, "scenes"), id);
 }
 
 bool config_scene(const struct config *c, struct scene_info *info, char *error, size_t size) {
@@ -133,20 +136,23 @@ static bool check_scene(struct reader *r, const struct config *c, const char *id
         } else if (strcmp(key, "params")) return unknown_key(r, key, v);
         else if (v.type != TOML_TABLE) return fail(r, v.lineno, "params must be a table");
     }
-    // The settings of a scene that is missing or broken are not wrong: its error belongs to the monitor that shows it.
+    if (!toml_get(table, "params").type) return true;
     struct scene_info info;
-    char ignored[256];
-    return !toml_get(table, "params").type || !scene_find(id, &info, ignored, sizeof ignored) || config_scene(c, &info, r->error, r->size);
+    char error_for_the_monitor_that_shows_it[256];
+    bool can_be_checked = scene_find(id, &info, error_for_the_monitor_that_shows_it, sizeof error_for_the_monitor_that_shows_it);
+    return !can_be_checked || config_scene(c, &info, r->error, r->size);
 }
 
 static bool check(struct reader *r, const struct config *c) {
-    toml_datum_t top = c->toml.toptab;
+    toml_datum_t top = c->checked_toml.toptab;
     for (int i = 0; i < top.u.tab.size; i++) {
         const char *key = top.u.tab.key[i];
         toml_datum_t v = top.u.tab.value[i];
-        bool known, outputs = !strcmp(key, "outputs");
-        if (check_shared(r, key, v, &known)) continue;
-        if (known) return false;
+        if (is_shared_by_monitors(key)) {
+            if (!check_shared(r, key, v)) return false;
+            continue;
+        }
+        bool outputs = !strcmp(key, "outputs");
         if (!outputs && strcmp(key, "scenes")) return unknown_key(r, key, v);
         if (v.type != TOML_TABLE) return fail(r, v.lineno, "%s must be a table", key);
         for (int k = 0; k < v.u.tab.size; k++)
@@ -158,23 +164,23 @@ static bool check(struct reader *r, const struct config *c) {
 bool config_parse(struct config *c, const char *text, char *error, size_t size) {
     struct reader r = {error, size};
     struct config new = {toml_parse(text, strlen(text))};
-    bool ok = new.toml.ok;
+    bool ok = new.checked_toml.ok;
     if (ok) ok = check(&r, &new);
     else {
         int line = 1, start = 0;
-        sscanf(new.toml.errmsg, "(line %d) %n", &line, &start);
-        new.toml.errmsg[strcspn(new.toml.errmsg, "\n")] = 0;
-        fail(&r, line, "%s", new.toml.errmsg + start);
+        sscanf(new.checked_toml.errmsg, "(line %d) %n", &line, &start);
+        new.checked_toml.errmsg[strcspn(new.checked_toml.errmsg, "\n")] = 0;
+        fail(&r, line, "%s", new.checked_toml.errmsg + start);
     }
     if (ok) *c = new; else config_free(&new);
     return ok;
 }
 
-void config_free(struct config *c) { toml_free(c->toml); }
+void config_free(struct config *c) { toml_free(c->checked_toml); }
 
 static toml_datum_t monitor_value(const struct config *c, const char *monitor, const char *key) {
-    toml_datum_t v = toml_get(toml_get(toml_get(c->toml.toptab, "outputs"), monitor), key);
-    return v.type ? v : toml_get(c->toml.toptab, key);
+    toml_datum_t v = toml_get(toml_get(toml_get(c->checked_toml.toptab, "outputs"), monitor), key);
+    return v.type ? v : toml_get(c->checked_toml.toptab, key);
 }
 
 struct monitor_settings config_monitor(const struct config *c, const char *monitor) {
@@ -199,9 +205,9 @@ struct monitor_settings config_monitor(const struct config *c, const char *monit
 }
 
 double config_fps(const struct config *c, const char *monitor, const struct scene_info *declared) {
-    toml_datum_t own = toml_get(toml_get(toml_get(c->toml.toptab, "outputs"), monitor), "fps"),
+    toml_datum_t own = toml_get(toml_get(toml_get(c->checked_toml.toptab, "outputs"), monitor), "fps"),
                  scene = toml_get(scene_table(c, declared->id), "fps");
-    return number(own, number(scene, number(toml_get(c->toml.toptab, "fps"), declared->fps)));
+    return number(own, number(scene, number(toml_get(c->checked_toml.toptab, "fps"), declared->fps)));
 }
 
 double config_speed(const struct config *c, const char *scene) { return number(toml_get(scene_table(c, scene), "speed"), 1); }
