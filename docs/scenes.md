@@ -78,7 +78,21 @@ A buffer that reads itself, or a buffer that a later pass writes, gets the conte
 at 0, and start again when the size of the monitor changes; `iFrame` is 0 then.
 
 A parameter needs `type` and `default`. `min`, `max` and `label` are optional, a color and a bool have no `min` and
-`max`. All files are in the directory of the scene or below it. A key that is not in this document is an error.
+`max`. An `int` without them goes from -16777216 to 16777216. All files are in the directory of the scene or below it. A
+key that is not in this document is an error.
+
+## Limits
+
+| What | At most |
+|---|---|
+| passes, parameters, image files | 16 of each |
+| channels of a pass | 4 |
+| name of a parameter, name of a file | 31 and 127 characters |
+| a shader with all files that it includes | 4 MiB of text, and 8 files deep |
+| compiling a shader | 10 s and 512 MiB of memory for `glslc` |
+| an image file | 64 MiB, and 8192 pixels on a side |
+| all images of a scene, with 4 bytes for each pixel | 256 MiB, which is one image of 8192x8192 |
+| vertices of a pass | 16777216 |
 
 ## Geometry
 
@@ -104,7 +118,7 @@ also works for a pass without a vertex shader.
 ## In the shaders
 
 GLSL 4.60 for Vulkan. A fragment shader has either `mainImage`, or its own `main` and `layout(location = 0) out vec4`.
-`#include "file.glsl"` works; a `#version` line is not needed and is ignored.
+`#include "file.glsl"` works on a line of its own; a `#version` line is not needed and is ignored.
 
 | Name | Meaning |
 |---|---|
@@ -131,22 +145,45 @@ is slow, but it does not stop the desktop.
 `boardmarkedd` can draw a scene without a desktop:
 
 ```sh
-boardmarkedd check orbits --size 3440x1440
+boardmarkedd check orbits --size 3440x1440 --param count=64 --at 330
 boardmarkedd render orbits /tmp/orbits --size 1720x720 --param count=20 0 2.5 60   # /tmp/orbits-0.ppm and so on
 ```
 
-`check` prints one JSON object: `ok`; `gpu_ms`, the GPU time of a frame; `vram_mb`, the memory of the buffers and images;
-`compile_ms`; `scale`, the largest drawing resolution that keeps a frame below about 2 ms; `errors`, a list of objects
-with `file`, `line` and `message`; and `warnings`, such as `the picture is black`. With an error there are only `ok`,
-`errors` and `warnings`. A scene that is too slow even at the lowest scale is an error.
+`check` prints one JSON object:
 
-`render` with `--scale 0.5` writes pictures of half the size: the desktop does the enlarging.
+| Key | Meaning |
+|---|---|
+| `ok` | false when there is an error. Then only `errors` and `warnings` follow |
+| `width`, `height` | the size that was measured: `--size` times the `scale` of `scene.toml` |
+| `device` | the name of the GPU |
+| `at` | the animation time of the picture in seconds, from `--at`. Default: 10 |
+| `gpu_ms` | the GPU time of a frame |
+| `vram_mb` | the memory of the buffers and images |
+| `compile_ms` | the time to open the scene |
+| `scale` | the largest drawing resolution that keeps a frame below about 2 ms |
+| `mean`, `peak` | brightness of the picture from 0 to 255; a thousandth of the pixels is brighter than `peak` |
+| `dark` | the share of the picture below a quarter of full brightness, 0 to 1 |
+| `errors` | a list of objects with `file`, `line` and `message` |
+| `warnings` | a list of texts |
+
+`mean`, `peak` and `dark` are missing when the graphics driver is too slow to look at a picture. A scene that is too slow
+even at the lowest scale is an error.
+
+A warning says that the picture is black, has one color or does not move; that it is too dark to see (`peak` below 40) or
+too bright behind text (`dark` below 0.5); that a frame takes more than 1 ms; or that the picture jumps. For jumps,
+`check` compares neighbouring frames at the end of the loop, and at 15 moments spread over it, such as a half, a third and
+a quarter of it. So it finds a loop that does not close, but not every jump that happens once in the middle.
+
+`render` with `--scale 0.5` writes pictures of half the size: the desktop does the enlarging. It stops with a message and
+exit code 1 when a frame would take more than half a second, when 20 of the earlier frames that a scene needs take more
+than 50 ms each, or when a picture is not ready after 25 s.
 
 ## Compiling
 
 boardmarked compiles shaders with the program `glslc` when a scene opens, and keeps the result in
 `$XDG_CACHE_HOME/boardmarked`, at most 32 MiB. The scenes that come with boardmarked have a file `shaders.bin` with the
-compiled shaders and need no `glslc`; `boardmarkedd compile SCENE FILE` writes such a file.
+compiled shaders and need no `glslc`; `boardmarkedd compile SCENE FILE` writes such a file. In other scenes boardmarked
+ignores it: nobody can see what compiled shaders do.
 
 ## Engines
 

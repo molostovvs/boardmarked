@@ -4,20 +4,27 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
 #include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 extern char **environ;
 
 enum { MAX_INCLUDES = 8, MAX_SOURCE = 4 << 20, CACHE_BYTES = 32 << 20 };
+enum { GLSLC_MIB = 512, GLSLC_CPU_SECONDS = 10, GLSLC_SECONDS = 20 };
+enum { LONGEST_GAP_IN_DIRECTIVE = 1000 };
 
-#define PATCH_VERSION "4"
+#define PATCH_VERSION "5"
 static const char compiler_options_and_patch_version[] = "-O0 --target-env=vulkan1.3 patch " PATCH_VERSION;
 
 struct job { struct shader *shader; const char *file; char *text; size_t length; bool vertex; pid_t pid; int in, out, err; };
@@ -61,6 +68,36 @@ static bool defines(const char *s, const char *name) {
     return false;
 }
 
+static const char *after_continued_lines(const char *s) {
+    while (*s == '\\' && (s[1] == '\n' || s[1] == '\r')) s += s[1] == '\r' && s[2] == '\n' ? 3 : 2;
+    return s;
+}
+
+static const char *following(const char *s) { return after_continued_lines(s + 1); }
+
+static bool may_be_include(const char *hash) {
+    const char *s = following(hash);
+    bool in_comment = false;
+    for (int gap = 0; *s; gap++) {
+        if (gap == LONGEST_GAP_IN_DIRECTIVE) return true;
+        bool opens = !in_comment && *s == '/' && *following(s) == '*', closes = in_comment && *s == '*' && *following(s) == '/';
+        if (!in_comment && !opens && (unsigned char)*s > ' ') break;
+        if (opens || closes) {
+            in_comment = opens;
+            s = following(s);
+        }
+        s = following(s);
+    }
+    for (const char *w = "include"; *w; w++, s = following(s))
+        if (*s != *w) return false;
+    return true;
+}
+
+static void disarm_hidden_includes(char *text) {
+    for (char *hash = text; (hash = strchr(hash, '#')); hash++)
+        if (may_be_include(hash)) *hash = ' ';
+}
+
 static bool write_with_includes(FILE *out, const struct scene_info *info, const char *file, int depth, char *error, size_t size) {
     char path[PATH_MAX + 256];
     size_t length;
@@ -68,6 +105,11 @@ static bool write_with_includes(FILE *out, const struct scene_info *info, const 
     char *text = read_file(path, &length);
     if (!text) {
         snprintf(error, size, "%s/%s: cannot read the file, or it is larger than %d MiB", info->id, file, MAX_SOURCE >> 20);
+        return false;
+    }
+    if (ftell(out) + (long)length > MAX_SOURCE) {
+        snprintf(error, size, "%s/%s: the shader is larger than %d MiB with all files that it includes", info->id, file, MAX_SOURCE >> 20);
+        free(text);
         return false;
     }
     fprintf(out, "\n#line 1 \"%s/%s\"\n", info->id, file);
@@ -91,6 +133,9 @@ static bool write_with_includes(FILE *out, const struct scene_info *info, const 
                 ok = write_with_includes(out, info, name, depth + 1, error, size);
                 fprintf(out, "\n#line %d \"%s/%s\"\n", line + 1, info->id, file);
             }
+        } else if (!strncmp(p, "include", 7) && !in_word(p[7])) {
+            snprintf(error, size, "%s/%s:%d: write an include as #include \"file.glsl\"", info->id, file, line);
+            ok = false;
         } else fwrite(s, 1, end - s, out);
     }
     free(text);
@@ -155,6 +200,7 @@ static bool assemble(struct job *j, const struct scene_info *info, const struct 
     bool ok = (!*all->common || write_with_includes(out, info, all->common, 0, error, size)) && write_with_includes(out, info, j->file, 0, error, size);
     fclose(out);
     if (!ok) { free(user); return false; }
+    disarm_hidden_includes(user);
 
     bool image = !j->vertex && has_word_outside_comments(user, "mainImage"), points = j->vertex && p->topology == POINTS;
     out = open_memstream(&j->text, &j->length);
@@ -212,11 +258,18 @@ static bool take_code(struct shader *s, char *data, size_t size) {
     return false;
 }
 
+static const char UNFINISHED[] = "new-";
+
 struct cached { char name[64]; struct timespec used; off_t size; };
 
 static int by_age(const void *a, const void *b) {
     const struct timespec *x = &((const struct cached *)a)->used, *y = &((const struct cached *)b)->used;
     return x->tv_sec != y->tv_sec ? (x->tv_sec > y->tv_sec) - (x->tv_sec < y->tv_sec) : (x->tv_nsec > y->tv_nsec) - (x->tv_nsec < y->tv_nsec);
+}
+
+static bool is_of_shader_cache(const char *name) {
+    const char *ending = strrchr(name, '.');
+    return (ending && !strcmp(ending, ".spv")) || !strncmp(name, UNFINISHED, sizeof UNFINISHED - 1);
 }
 
 static void delete_least_recently_used(const char *dir) {
@@ -227,7 +280,7 @@ static void delete_least_recently_used(const char *dir) {
     struct dirent *e;
     struct stat st;
     while (d && (e = readdir(d))) {
-        if (strlen(e->d_name) >= sizeof files->name || fstatat(dirfd(d), e->d_name, &st, 0) || !S_ISREG(st.st_mode)) continue;
+        if (!is_of_shader_cache(e->d_name) || strlen(e->d_name) >= sizeof files->name || fstatat(dirfd(d), e->d_name, &st, 0) || !S_ISREG(st.st_mode)) continue;
         if (n % 64 == 0) files = realloc(files, (n + 64) * sizeof *files);
         strcpy(files[n].name, e->d_name);
         files[n].used = st.st_mtim;
@@ -249,7 +302,7 @@ static void mark_as_used(const char *path) {
 
 static void store(const char *dir, const char *path, const struct shader *s) {
     char temporary[PATH_MAX];
-    snprintf(temporary, sizeof temporary, "%s/new-XXXXXX", dir);
+    snprintf(temporary, sizeof temporary, "%s/%sXXXXXX", dir, UNFINISHED);
     int fd = mkostemp(temporary, O_CLOEXEC);
     if (fd < 0) return;
     bool ok = write(fd, s->code, s->code_bytes) == (ssize_t)s->code_bytes;
@@ -268,6 +321,12 @@ static char *read_all(int fd, size_t *size) {
     return data;
 }
 
+static void limit_glslc(pid_t pid) {
+    prlimit(pid, RLIMIT_AS, &(struct rlimit){(rlim_t)GLSLC_MIB << 20, (rlim_t)GLSLC_MIB << 20}, NULL);
+    prlimit(pid, RLIMIT_CPU, &(struct rlimit){GLSLC_CPU_SECONDS, GLSLC_CPU_SECONDS}, NULL);
+    prlimit(pid, RLIMIT_CORE, &(struct rlimit){0, 0}, NULL);
+}
+
 static void start_glslc(struct job *j, const char *glslc) {
     char *argv[] = {"glslc", "-O0", "--target-env=vulkan1.3", j->vertex ? "-fshader-stage=vert" : "-fshader-stage=frag", "-o", "-", "-", NULL};
     j->in = memfd_create("source", MFD_CLOEXEC);
@@ -278,7 +337,15 @@ static void start_glslc(struct job *j, const char *glslc) {
     posix_spawn_file_actions_adddup2(&files, j->in, 0);
     posix_spawn_file_actions_adddup2(&files, j->out, 1);
     posix_spawn_file_actions_adddup2(&files, j->err, 2);
-    if (write(j->in, j->text, j->length) != (ssize_t)j->length || lseek(j->in, 0, SEEK_SET) || posix_spawn(&j->pid, glslc, &files, NULL, argv, environ)) j->pid = 0;
+    posix_spawnattr_t attributes;
+    sigset_t none;
+    sigemptyset(&none);
+    posix_spawnattr_init(&attributes);
+    posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGMASK);
+    posix_spawnattr_setsigmask(&attributes, &none);
+    if (write(j->in, j->text, j->length) != (ssize_t)j->length || lseek(j->in, 0, SEEK_SET) || posix_spawn(&j->pid, glslc, &files, &attributes, argv, environ)) j->pid = 0;
+    if (j->pid) limit_glslc(j->pid);
+    posix_spawnattr_destroy(&attributes);
     posix_spawn_file_actions_destroy(&files);
 }
 
@@ -294,9 +361,31 @@ static void keep_only_error_lines(const char *source, char *text, char *error, s
         }
 }
 
-static bool finish_glslc(struct job *j, const char *scene, char *error, size_t size) {
+static int64_t now_ms(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1000ll + t.tv_nsec / 1000000;
+}
+
+static bool ends_before(pid_t pid, int64_t deadline) {
+    struct pollfd process = {syscall(SYS_pidfd_open, pid, 0), POLLIN, 0};
+    int ready;
+    do ready = poll(&process, 1, deadline > now_ms() ? deadline - now_ms() : 0); while (ready < 0 && errno == EINTR);
+    if (process.fd >= 0) close(process.fd);
+    return ready > 0;
+}
+
+static void explain_failure(int status, char *text, size_t size) {
+    if (WIFSIGNALED(status) && (WTERMSIG(status) == SIGXCPU || WTERMSIG(status) == SIGKILL))
+        snprintf(text, size, "glslc was stopped, because this shader takes more than %d s to compile", GLSLC_CPU_SECONDS);
+    else if (WIFSIGNALED(status)) snprintf(text, size, "glslc crashed on this shader: %s", strsignal(WTERMSIG(status)));
+    else snprintf(text, size, "glslc failed without a message. Maybe the shader needs more than %d MiB to compile: look for macros that contain each other", GLSLC_MIB);
+}
+
+static bool finish_glslc(struct job *j, int64_t deadline, const char *scene, char *error, size_t size) {
     int status = -1;
     size_t n = 0;
+    if (j->pid && !ends_before(j->pid, deadline)) kill(j->pid, SIGKILL);
     if (j->pid) while (waitpid(j->pid, &status, 0) < 0 && errno == EINTR) {}
     char *code = status ? NULL : read_all(j->out, &n);
     struct shader raw = {0};
@@ -306,7 +395,9 @@ static bool finish_glslc(struct job *j, const char *scene, char *error, size_t s
         char *text = read_all(j->err, &n);
         size_t before = strlen(error);
         keep_only_error_lines(j->text, text, error, size);
-        if (strlen(error) == before) snprintf(error + before, size - before, "%s%s/%s: glslc failed", before ? "\n" : "", scene, j->file);
+        char reason[256] = "glslc does not start";
+        if (j->pid) explain_failure(status, reason, sizeof reason);
+        if (strlen(error) == before) snprintf(error + before, size - before, "%s%s/%s: %s", before ? "\n" : "", scene, j->file, reason);
         free(text);
     }
     free(raw.code);
@@ -349,7 +440,7 @@ bool compile_shaders(const struct scene_info *info, const struct passes *passes,
     struct stat st = {0};
     size_t pack_size = 0;
     snprintf(path, sizeof path, "%s/shaders.bin", info->dir);
-    char *pack = ignore_cache ? NULL : read_file(path, &pack_size);
+    char *pack = ignore_cache || !scene_is_shipped(info) ? NULL : read_file(path, &pack_size);
     bool have_glslc = find_glslc(glslc, sizeof glslc, &st), have_cache = !ignore_cache && cache_dir(cache, sizeof cache), stored = false;
     char names[MAX_PASSES * 2][PATH_MAX + 64];
     for (int i = 0; ok && i < count; i++) {
@@ -365,7 +456,7 @@ bool compile_shaders(const struct scene_info *info, const struct passes *passes,
             fnv1a_128(&h, &st.st_size, sizeof st.st_size);
             fnv1a_128(&h, &st.st_mtim, sizeof st.st_mtim);
         }
-        snprintf(names[i], sizeof names[i], "%s/%016llx%016llx.spv", cache, (unsigned long long)(h >> 64), (unsigned long long)h);
+        if (have_cache) snprintf(names[i], sizeof names[i], "%s/%016llx%016llx.spv", cache, (unsigned long long)(h >> 64), (unsigned long long)h);
         size_t n = 0;
         char *cached = have_cache ? read_file(names[i], &n) : NULL;
         if (take_code(j->shader, cached, n)) {
@@ -377,10 +468,11 @@ bool compile_shaders(const struct scene_info *info, const struct passes *passes,
             ok = false;
         } else start_glslc(j, glslc);
     }
+    int64_t deadline = now_ms() + GLSLC_SECONDS * 1000;
     for (int i = 0; i < count; i++) {
         struct job *j = &jobs[i];
         if (j->in) {
-            bool good = finish_glslc(j, info->id, error, size);
+            bool good = finish_glslc(j, deadline, info->id, error, size);
             if (good && have_cache) store(cache, names[i], j->shader);
             stored |= good;
             ok &= good;

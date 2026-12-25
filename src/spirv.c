@@ -56,6 +56,8 @@ static uint32_t passes_of_short_counting_loop(const struct id *ids, const uint32
         if (!goes_on) return n;
         if (real) value += minus ? -as_float(by[3]) : as_float(by[3]);
         else whole += minus ? -(int64_t)(int32_t)by[3] : (int32_t)by[3];
+        bool wraps_around = whole != (int32_t)whole;
+        if (wraps_around) return 0;
     }
     return 0;
 }

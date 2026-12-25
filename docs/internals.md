@@ -26,8 +26,23 @@ so this is where to look when something seems pointless. Each entry starts with 
   same happens in `length()`, which stays as it is: its error is too small to see in usual noise.
 - `bm_finish`: NaN in a color is black in WebGL, and undefined in Vulkan.
 - `PATCH_VERSION`: is a part of the cache key. SPIR-V in the caches of users stays as it was until this number changes.
-- `growing_widths`: few pixels do not fill the GPU, so a small picture looks slower per pixel than a large one. And the
-  time of an unknown shader is only safe to find out in small steps, because a long draw stops the desktop.
+- `growing_widths`: the time of an unknown shader is only safe to find out in small steps, because a long draw stops the
+  desktop. `expected_ms` needs two sizes: a part of the time, such as that of the vertices, does not grow with the picture.
+- `scene_is_shipped`: compiled shaders in a scene from the internet could hold anything. Drivers do not check SPIR-V, and
+  `patch_spirv` with its `LOOP_LIMIT` works only on what `glslc` wrote.
+- `disarm_hidden_includes`: `glslc` always allows `#include`, also without the extension, and would open any file of the
+  user. The preprocessor accepts comments and continued lines between and inside of the words of a directive, so the search
+  knows them. It ignores whether a `#` is itself in a comment, where a space in its place changes nothing.
+- `limit_glslc`: nested macros of a few lines need all memory of the machine. When memory is missing, `glslc` ends without
+  any message. `posix_spawn` cannot set limits, so they come right after the start.
+- `sigemptyset` in `start_glslc`: the daemon blocks SIGTERM, a child inherits that, and `systemctl stop` would wait for it.
+- `wraps_around`: a counter in a shader has 32 bits and starts again at the other end, so such a loop may never end.
+- `find_jump_around`: a thing that pops changes its block of pixels once, and hardly in the frames beside it. Something that
+  moves fast or flickers changes it in the frames beside it too. The built-in scenes stay below 0.8 levels, one small ring
+  that pops changes 1.2 to 2.3.
+- `shares_of_the_loop`: authors divide a loop into whole numbers of cycles, so mistakes gather at its simple fractions.
+- `first_device_that_draws`: Vulkan does not tell the name of the GPU of a `VkDevice`. It makes the same choice as `vk_open`
+  without a display.
 - `median_gpu_ms_at_full_clocks`: an idle GPU runs at a low clock, and needs some time under load to leave it.
 - `check` draws in a child process, because a bad shader can crash the driver inside of the process.
 

@@ -13,7 +13,8 @@ enum param_type { PARAM_FLOAT, PARAM_INT, PARAM_BOOL, PARAM_COLOR };
 struct param {
     char name[32];
     enum param_type type;
-    float value[3], min, max;      // value[1] and [2] only for a color
+    float value[3];                // value[1] and [2] only for a color
+    double min, max;
 };
 
 // What scene.toml says to everybody. The passes are the business of the shader engine.
@@ -29,6 +30,7 @@ struct scene_info {
 bool scene_find(const char *name, struct scene_info *info, char *error, size_t size);
 // The ids of all scenes, sorted, with a NULL at the end. The caller frees the ids and the list.
 char **scene_list(void);
+bool scene_is_shipped(const struct scene_info *info);
 
 struct scene {                     // the first member of every engine's own struct
     const struct scene_type *type;
