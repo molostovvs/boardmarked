@@ -11,6 +11,7 @@ use toml_edit::{DocumentMut, Value};
 
 use crate::Dirs;
 use crate::error::{Error, Result, err, toml_error};
+use crate::files;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Scene {
@@ -113,6 +114,61 @@ pub fn find(dirs: &Dirs, name: &str) -> Result<Scene> {
         Some(dir) => read(dirs, dir),
         None => err!("no scene {name:?}; `boardmarked list` shows the scenes"),
     }
+}
+
+/// The smallest scene of `docs/scenes.md`.
+const SMALLEST: &str = "\
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec2 p = (2.0 * fragCoord - iResolution.xy) / iResolution.y;
+    float d = abs(length(p) - 0.5 - 0.1 * sin(iTime));
+    fragColor = vec4(vec3(0.01 / d), 1.0);
+}
+";
+
+/// Makes a new scene of the user from the smallest example.
+pub fn create(dirs: &Dirs, id: &str) -> Result<Scene> {
+    if let Ok(scene) = find(dirs, id) {
+        return err!("there is already a scene {id:?} in {}", scene.dir.display());
+    }
+    let mut name: Vec<char> = id.replace('-', " ").chars().collect();
+    if let Some(first) = name.first_mut() {
+        *first = first.to_ascii_uppercase();
+    }
+    let toml = format!("name = \"{}\"\nfrag = \"image.frag\"\n", name.iter().collect::<String>());
+    write_files(dirs, id, &[("image.frag", SMALLEST), ("scene.toml", &toml)])
+}
+
+/// Writes text files of a scene of the user and never anything outside of its directory, so that a program may pass
+/// on names it got from somewhere else.
+pub fn write_files(dirs: &Dirs, id: &str, files: &[(&str, &str)]) -> Result<Scene> {
+    if !valid_id(id) {
+        return err!("{id:?} is not a scene id: use lowercase letters, digits and `-`");
+    }
+    let dir = dirs.user_scenes.join(id);
+    if dir.is_symlink() {
+        return err!("{} is a link; change the files where it points to", dir.display());
+    }
+    for (file, _) in files {
+        let plain = file.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b)) && !file.starts_with('.');
+        if !plain || !["toml", "frag", "vert", "glsl"].iter().any(|end| file.ends_with(&format!(".{end}"))) {
+            return err!(
+                "{file:?} is not a file of a scene; use scene.toml or a plain name with .frag, .vert or .glsl"
+            );
+        }
+        if dir.join(file).is_symlink() {
+            return err!("{} is a link; change the file where it points to", dir.join(file).display());
+        }
+    }
+    let new = !dir.join("scene.toml").exists();
+    if new && !files.iter().any(|(file, _)| *file == "scene.toml") {
+        return err!("there is no scene {id:?} of the user yet; a new one needs a scene.toml, too");
+    }
+    // `scene.toml` comes last, because it names the other files.
+    let (toml, shaders): (Vec<_>, Vec<_>) = files.iter().partition(|(file, _)| *file == "scene.toml");
+    for (file, content) in shaders.iter().chain(&toml) {
+        files::write(&dir.join(file), content.as_bytes())?;
+    }
+    read(dirs, &dir)
 }
 
 fn read(dirs: &Dirs, dir: &Path) -> Result<Scene> {

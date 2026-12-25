@@ -1,5 +1,7 @@
 mod common;
 
+use std::os::unix::fs::symlink;
+
 use boardmarked::scenes::{self, ParamKind, ParamValue};
 use common::Home;
 
@@ -46,4 +48,40 @@ fn a_name_cannot_leave_the_scene_directories() {
         let error = scenes::find(&home.dirs, name).unwrap_err().to_string();
         assert!(error.contains("not a scene id"), "{name:?}: {error}");
     }
+}
+
+#[test]
+fn a_new_scene_is_the_smallest_one() {
+    let home = Home::new("create");
+    let scene = scenes::create(&home.dirs, "slow-pulse").unwrap();
+    assert_eq!((scene.name.as_str(), scene.user), ("Slow pulse", true));
+    assert!(home.read("user/slow-pulse/image.frag").contains("mainImage"));
+    for taken in ["slow-pulse", "orbits"] {
+        assert!(scenes::create(&home.dirs, taken).unwrap_err().to_string().contains("already"));
+    }
+    assert!(scenes::create(&home.dirs, "../x").unwrap_err().to_string().contains("not a scene id"));
+}
+
+#[test]
+fn scene_files_stay_in_their_directory() {
+    let home = Home::new("write_files");
+    scenes::create(&home.dirs, "pulse").unwrap();
+    let write = |id: &str, file: &str| scenes::write_files(&home.dirs, id, &[(file, "x")]).map_err(|e| e.to_string());
+    for file in ["../x.frag", "/tmp/x.frag", "a/x.frag", "..", ".frag", ".hidden.frag", "x.sh", "x.frag\n", ""] {
+        assert!(write("pulse", file).unwrap_err().contains("not a file of a scene"), "{file:?}");
+    }
+    for id in ["../pulse", "..", "/tmp", ""] {
+        assert!(write(id, "x.frag").unwrap_err().contains("not a scene id"), "{id:?}");
+    }
+    assert!(write("orbits", "image.frag").unwrap_err().contains("needs a scene.toml"));
+
+    home.write("outside/x.frag", "old");
+    symlink("../../outside/x.frag", home.root.join("user/pulse/x.frag")).unwrap();
+    symlink("../outside", home.root.join("user/linked")).unwrap();
+    assert!(write("pulse", "x.frag").unwrap_err().contains("is a link"));
+    assert!(write("linked", "x.frag").unwrap_err().contains("is a link"));
+    assert_eq!(home.read("outside/x.frag"), "old");
+
+    write("pulse", "extra.glsl").unwrap();
+    assert_eq!(home.read("user/pulse/extra.glsl"), "x");
 }

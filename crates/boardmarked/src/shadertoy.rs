@@ -139,6 +139,14 @@ pub fn fetch(dirs: &Dirs, id: &str) -> Result<Vec<Shader>> {
     parse(&String::from_utf8_lossy(&answer), None)
 }
 
+/// Gets the shaders from text that a user copied: a link to a shader, its id, JSON or GLSL.
+pub fn load(dirs: &Dirs, text: &str, name: Option<&str>) -> Result<Vec<Shader>> {
+    match shader_id(text) {
+        Some(id) => fetch(dirs, id),
+        None => parse(text, name),
+    }
+}
+
 /// Reads JSON as the API, the site, its export or the browser extension give it, or the GLSL code of one pass.
 pub fn parse(text: &str, name: Option<&str>) -> Result<Vec<Shader>> {
     let text = text.trim_start_matches('\u{feff}').trim();
@@ -224,7 +232,12 @@ pub fn import(dirs: &Dirs, shader: &Shader, download: impl Fn(&str) -> Result<Ve
         for input in used_inputs(pass, &common) {
             cubemap |= input.ctype == "cubemap";
             volume |= input.ctype == "volume";
-            channels[input.channel] = channel(input, &passes, &download, &mut content, &mut notes);
+            let place = match letter {
+                Some(letter) => format!("iChannel{} of buffer {letter}", input.channel),
+                None => format!("iChannel{} of the image", input.channel),
+            };
+            let note = |text: String| notes.push(format!("{place}: {text}"));
+            channels[input.channel] = channel(input, &passes, &download, &mut content, note);
         }
         if let Some(last) = channels.iter().rposition(Option::is_some) {
             let channels = channels.into_iter().take(last + 1).map(|channel| channel.unwrap_or_else(|| "".into()));
@@ -329,11 +342,10 @@ fn passes<'a>(shader: &'a Shader, common: &str, notes: &mut Vec<String>) -> Resu
     Ok(all)
 }
 
-fn used_inputs<'a>(pass: &'a Pass, common: &str) -> impl Iterator<Item = &'a Input> {
-    let common = common.contains("iChannel").then(|| common.to_owned()).unwrap_or_default();
+fn used_inputs<'a>(pass: &'a Pass, common: &'a str) -> impl Iterator<Item = &'a Input> {
     pass.inputs.iter().filter(move |input| {
         let name = format!("iChannel{}", input.channel);
-        input.channel < 4 && (pass.code.contains(&name) || common.contains(&name))
+        input.channel < 4 && [&pass.code, common].iter().any(|code| code.contains(&name))
     })
 }
 
@@ -383,50 +395,41 @@ fn channel(
     passes: &[(Option<char>, &Pass)],
     download: &impl Fn(&str) -> Result<Vec<u8>>,
     content: &mut BTreeMap<String, Vec<u8>>,
-    notes: &mut Vec<String>,
+    mut note: impl FnMut(String),
 ) -> Option<Value> {
-    let name = format!("iChannel{}", input.channel);
     let upright = !matches!(&input.sampler.vflip, Json::Bool(false)) && input.sampler.vflip != "false";
-    let mut note = |text: String| {
-        if !notes.contains(&text) {
-            notes.push(text);
-        }
-    };
     let (source, default_wrap) = match input.ctype.as_str() {
-        "buffer" => match buffer(input, passes) {
-            Some(letter) => (letter.to_string(), "clamp"),
-            None => return None,
-        },
+        "buffer" => (buffer(input, passes)?.to_string(), "clamp"),
         "texture" => match texture(&input.src, upright, download) {
             Ok((file, data)) => {
                 content.insert(file.clone(), data);
                 (file, "repeat")
             }
             Err(error) => {
-                note(format!("{name}: noise replaces the texture {} ({error})", input.src));
+                note(format!("noise replaces the texture {} ({error})", input.src));
                 (noise(upright, content), "repeat")
             }
         },
         "volume" => {
-            note(format!("{name}: 2D noise replaces the 3D texture; the noise looks alike, but is not the same"));
+            note("2D noise replaces the 3D texture; the noise looks alike, but is not the same".into());
             (noise(true, content), "repeat")
         }
         "cubemap" => {
-            note(format!("{name}: a plain sky replaces the cube map, so reflections look simpler"));
+            note("a plain sky replaces the cube map, so reflections look simpler".into());
             return None;
         }
         "keyboard" => {
-            note(format!("{name}: a wallpaper gets no keys, so no key is ever down"));
+            note("a wallpaper gets no keys, so no key is ever down".into());
             content.insert("keyboard.png".into(), Image::draw(256, 3, |_, _| [0; 4]).to_png());
             ("keyboard.png".into(), "clamp")
         }
         "music" | "musicstream" | "mic" => {
-            note(format!("{name}: a still spectrum replaces the sound, so nothing moves with music"));
+            note("a still spectrum replaces the sound, so nothing moves with music".into());
             content.insert("sound.png".into(), sound().to_png());
             ("sound.png".into(), "clamp")
         }
         kind => {
-            note(format!("{name}: a still picture replaces the {kind}"));
+            note(format!("a still picture replaces the {kind}"));
             content.insert("picture.png".into(), picture().to_png());
             ("picture.png".into(), "clamp")
         }

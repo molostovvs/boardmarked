@@ -10,5 +10,19 @@ rust-version.workspace = true
 name = "boardmarked"
 path = "src/main.rs"
 
+[[example]]
+name = "generate"
+path = "generate.rs"
+
 [dependencies]
 boardmarked.workspace = true
+clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions"] }
+rmcp = { version = "3.17", default-features = false, features = ["macros", "server", "transport-io"] }
+schemars = "1"
+serde.workspace = true
+serde_json.workspace = true
+tokio = { version = "1", default-features = false, features = ["rt"] }
+
+[dev-dependencies]
+clap_complete = "4"
+clap_mangen = "0.3"

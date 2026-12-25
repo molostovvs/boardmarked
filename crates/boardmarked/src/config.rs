@@ -97,6 +97,11 @@ impl Config {
         self.document.to_string()
     }
 
+    /// What the file sets, as JSON.
+    pub fn to_json(&self) -> serde_json::Value {
+        table_to_json(self.document.as_table())
+    }
+
     /// Whether the file itself sets the key.
     pub fn is_set(&self, key: &str) -> Result<bool> {
         Ok(self.item(&split(key)?).is_some())
@@ -344,6 +349,26 @@ impl Rule {
             },
             Rule::Param(param) => param.check(&value).map(Value::from),
         }
+    }
+}
+
+fn table_to_json(table: &dyn TableLike) -> serde_json::Value {
+    let item = |item: &Item| match item.as_table_like() {
+        Some(table) => Some(table_to_json(table)),
+        None => item.as_value().map(to_json),
+    };
+    table.iter().filter_map(|(key, value)| Some((key.to_owned(), item(value)?))).collect()
+}
+
+pub fn to_json(value: &Value) -> serde_json::Value {
+    match value {
+        Value::String(text) => text.value().as_str().into(),
+        Value::Integer(n) => (*n.value()).into(),
+        Value::Float(n) => (*n.value()).into(),
+        Value::Boolean(flag) => (*flag.value()).into(),
+        Value::Datetime(date) => date.value().to_string().into(),
+        Value::Array(list) => list.iter().map(to_json).collect(),
+        Value::InlineTable(table) => table_to_json(table),
     }
 }
 
