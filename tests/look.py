@@ -8,7 +8,8 @@ import fcntl, os, subprocess, sys, tempfile
 import numpy as np
 from PIL import Image
 
-TIMES = "0 10 25 60 300 485 840 5000 36000".split()
+# 18954.18: a hill reaches the near edge of the mesh and shows its back side
+TIMES = "0 10 25 60 300 485 840 5000 18954.18 36000".split()
 MEAN, FAR = 0.30, 0.10       # mean abs difference in 8-bit levels; % of pixels more than 12 levels off
 gold = os.environ.get("GOLDEN", "/var/tmp/anim-wallpaper/golden")
 crops = sys.argv[sys.argv.index("--crops") + 1] if "--crops" in sys.argv else None
