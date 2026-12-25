@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use boardmarked::image::Part;
 use clap::{Args, Parser, Subcommand};
 
 #[derive(Parser)]
@@ -43,7 +44,11 @@ pub enum Command {
         Keys are written as in the config file: fps, every, pause, outputs.DP-1.fps, scenes.orbits.speed, \
         scenes.orbits.params.color"
     )]
-    Set { key: String, value: String },
+    Set {
+        key: String,
+        #[arg(allow_negative_numbers = true)]
+        value: String,
+    },
     #[command(about = "Show a setting that applies, or the whole config file")]
     Get {
         key: Option<String>,
@@ -60,14 +65,25 @@ pub enum Command {
     Pause,
     #[command(about = "Start drawing again")]
     Resume,
-    #[command(about = "Make a new scene from a small example")]
-    New { id: String },
+    #[command(about = "Make a new scene from a small example, or from the files of another scene")]
+    New {
+        id: String,
+        #[arg(help = "Start with a copy of this scene")]
+        #[arg(long, value_name = "SCENE")]
+        from: Option<String>,
+    },
     #[command(about = "Compile a scene and measure its cost")]
     Check {
         scene: String,
         #[arg(help = "Screen size, for example 2560x1440 [default: the first monitor]")]
         #[arg(long, value_name = "WxH", value_parser = size)]
         size: Option<(u32, u32)>,
+        #[arg(help = "Animation time to measure [default: 10]")]
+        #[arg(long, value_name = "SECONDS")]
+        at: Option<f64>,
+        #[arg(help = "Measure with this value of a parameter; can be repeated")]
+        #[arg(long, value_name = "NAME=VALUE", value_parser = param)]
+        param: Vec<(String, String)>,
         #[command(flatten)]
         json: Json,
     },
@@ -77,10 +93,13 @@ pub enum Command {
         #[arg(help = "[default: SCENE.png]")]
         #[arg(short, value_name = "FILE.png")]
         output: Option<PathBuf>,
-        #[arg(help = "Of one picture, when the file has several")]
-        #[arg(long, value_name = "WxH", default_value = "1280x720", value_parser = size)]
-        size: (u32, u32),
-        #[arg(help = "Animation time; can be repeated, for a row of the file each")]
+        #[arg(help = "Screen size [default: the first monitor; 1280 wide if the file has several pictures]")]
+        #[arg(long, value_name = "WxH", value_parser = size)]
+        size: Option<(u32, u32)>,
+        #[arg(help = "Keep only this part of each picture, in pixels of the whole screen")]
+        #[arg(long, value_name = "WxH+LEFT+TOP")]
+        crop: Option<Part>,
+        #[arg(help = "Animation time; can be repeated, each one is a row of the file")]
         #[arg(long, value_name = "SECONDS", default_value = "5")]
         at: Vec<f64>,
         #[arg(help = "Draw this scene, too, on the right")]

@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
 use std::{env, fs};
 
 use boardmarked::render::{self, Preview};
@@ -13,6 +14,7 @@ use crate::disk;
 pub const SIZE: (u32, u32) = (384, 216);
 const SUPERSAMPLING: u32 = 3;
 const PREVIEW_SECONDS: f64 = 20.0;
+const COSTLY_TO_TRY_AGAIN: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone)]
 pub enum Picture {
@@ -86,25 +88,25 @@ pub fn draw_missing(scenes: &Receiver<Vec<Scene>>, cache: &Path, mut done: impl 
             if known.get(&scene.id) == Some(&fingerprint) {
                 continue;
             }
-            let file = cache.join(format!("{}-{fingerprint:016x}.png", scene.id));
-            match fs::read(&file).ok().and_then(|png| decode(&png).ok()) {
-                Some((SIZE, pixels)) => {
+            let entry = CacheEntry::new(cache, &scene, fingerprint);
+            match entry.read() {
+                Some(picture) => {
                     known.insert(scene.id.clone(), fingerprint);
-                    done(scene.id, Picture::ReadyRgb(pixels));
+                    done(scene.id, picture);
                 }
-                _ => missing.push((scene, fingerprint, file)),
+                None => missing.push((scene, fingerprint, entry)),
             }
         }
-        for (scene, fingerprint, file) in missing {
+        for (scene, fingerprint, entry) in missing {
             if let Ok(newer) = scenes.try_recv() {
                 next = Some(newer);
                 break;
             }
             known.insert(scene.id.clone(), fingerprint);
-            done(
-                scene.id.clone(),
-                draw(&scene, cache, &file).unwrap_or_else(|error| Picture::Failed(error.to_string())),
-            );
+            let begun = Instant::now();
+            let picture = draw(&scene).unwrap_or_else(|error| Picture::Failed(error.to_string()));
+            entry.write(&picture, begun.elapsed());
+            done(scene.id.clone(), picture);
         }
         if next.is_none() {
             next = scenes.recv().ok();
@@ -112,22 +114,52 @@ pub fn draw_missing(scenes: &Receiver<Vec<Scene>>, cache: &Path, mut done: impl 
     }
 }
 
-fn draw(scene: &Scene, cache: &Path, file: &Path) -> Result<Picture> {
-    let size = (SIZE.0 * SUPERSAMPLING, SIZE.1 * SUPERSAMPLING);
-    let png = render::preview(scene, &Preview { size, seconds: PREVIEW_SECONDS, scale: 1.0, params: &[] })?;
-    let ((width, height), pixels) = decode(&png)?;
-    if (width, height) != size {
-        return Err(Error::new("the picture has the wrong size"));
+struct CacheEntry {
+    scene: String,
+    picture: PathBuf,
+    failure: PathBuf,
+}
+
+impl CacheEntry {
+    fn new(cache: &Path, scene: &Scene, fingerprint: u64) -> Self {
+        let file = |end| cache.join(format!("{}-{fingerprint:016x}.{end}", scene.id));
+        CacheEntry { scene: scene.id.clone(), picture: file("png"), failure: file("failed") }
     }
-    let pixels = shrink(&pixels);
-    for old in fs::read_dir(cache).into_iter().flatten().flatten() {
-        let name = old.file_name().to_string_lossy().into_owned();
-        if name.rsplit_once('-').is_some_and(|(id, end)| id == scene.id && end.ends_with(".png")) {
-            let _ = fs::remove_file(old.path());
+
+    fn read(&self) -> Option<Picture> {
+        if let Some((SIZE, pixels)) = fs::read(&self.picture).ok().and_then(|png| decode(&png).ok()) {
+            return Some(Picture::ReadyRgb(pixels));
+        }
+        fs::read_to_string(&self.failure).ok().map(Picture::Failed)
+    }
+
+    fn write(&self, picture: &Picture, spent: Duration) {
+        self.remove_older();
+        match picture {
+            Picture::ReadyRgb(pixels) => try_to_cache(&self.picture, &encode(pixels)),
+            Picture::Failed(error) if spent > COSTLY_TO_TRY_AGAIN => try_to_cache(&self.failure, error.as_bytes()),
+            Picture::Failed(_) => {}
         }
     }
-    try_to_cache(file, &encode(&pixels));
-    Ok(Picture::ReadyRgb(pixels))
+
+    fn remove_older(&self) {
+        for old in self.picture.parent().and_then(|cache| fs::read_dir(cache).ok()).into_iter().flatten().flatten() {
+            let name = old.file_name().to_string_lossy().into_owned();
+            let ours = |end: &str| end.ends_with(".png") || end.ends_with(".failed");
+            if name.rsplit_once('-').is_some_and(|(id, end)| id == self.scene && ours(end)) {
+                let _ = fs::remove_file(old.path());
+            }
+        }
+    }
+}
+
+fn draw(scene: &Scene) -> Result<Picture> {
+    let size = (SIZE.0 * SUPERSAMPLING, SIZE.1 * SUPERSAMPLING);
+    let image = render::frame(scene, &Preview { size, seconds: PREVIEW_SECONDS, scale: 1.0, params: &[] })?;
+    if (image.width, image.height) != size {
+        return Err(Error::new("the picture has the wrong size"));
+    }
+    Ok(Picture::ReadyRgb(shrink(&image.pixels)))
 }
 
 fn shrink(pixels: &[u8]) -> Vec<u8> {
@@ -173,6 +205,29 @@ fn encode(pixels: &[u8]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_failure_that_took_long_is_remembered_until_the_scene_changes() {
+        let root = env::temp_dir().join(format!("boardmarked-failures-{}", std::process::id()));
+        let dirs = boardmarked::Dirs {
+            config: root.join("config.toml"),
+            user_scenes: root.join("scenes"),
+            system_scenes: root.join("system"),
+            socket: root.join("socket"),
+        };
+        let scene = boardmarked::scenes::create(&dirs, "slow-one", None).unwrap();
+        let (entry, after_a_change) = (CacheEntry::new(&root, &scene, 1), CacheEntry::new(&root, &scene, 2));
+        let failed = Picture::Failed("too slow".into());
+        entry.write(&failed, Duration::from_millis(100));
+        assert!(entry.read().is_none());
+        entry.write(&failed, Duration::from_secs(30));
+        assert!(matches!(entry.read(), Some(Picture::Failed(error)) if error == "too slow"));
+        assert!(after_a_change.read().is_none());
+        after_a_change.write(&Picture::ReadyRgb(vec![7; (SIZE.0 * SIZE.1 * 3) as usize]), Duration::ZERO);
+        assert!(matches!(after_a_change.read(), Some(Picture::ReadyRgb(_))));
+        assert!(entry.read().is_none());
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn scaling_keeps_a_flat_color_and_the_average() {

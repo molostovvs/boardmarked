@@ -420,6 +420,16 @@ static void show_answers_with_the_named_scene_on_the_screen(void) {
     CHECK(shown(s, ID) == 2);
 }
 
+static void status_knows_the_config_that_was_saved_before_it(void) {
+    start("scene = \"one\"\n");
+    for (int i = 0; i < 20; i++) {
+        write_config("sceen = 1\n");
+        CHECK(strstr(request("status"), "unknown key") != NULL);
+        write_config("scene = \"one\"\n");
+        CHECK(strstr(request("status"), "unknown key") == NULL);
+    }
+}
+
 static void watching_program_hears_every_change(void) {
     struct screen *s = start("scene = \"one\"\nfps = 60\n");
     struct conversation *watcher = say("watch");

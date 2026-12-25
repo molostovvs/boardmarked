@@ -6,7 +6,7 @@ use iced::widget::{
 };
 use iced::{Color, Element, Fill, Length, Padding, Pixels, Shrink, Size, mouse};
 
-use crate::app::{App, Card, Control, Message, Page, decimal, is_named};
+use crate::app::{App, Card, Control, Message, Page, decimal, is_named, web_source};
 use crate::color::{Hsv, rgb};
 use crate::crisp::{self, Crisp, pt, px};
 use crate::pictures::Picture;
@@ -443,7 +443,8 @@ fn scene_settings(app: &App) -> Piece<'_> {
         head = head.push(container(words(by, SMALL, FAINT)).padding(pad(0.0, 4.0)));
     }
     let mut links = row![].spacing(px(6.0));
-    if let Some(source) = &scene.source {
+    let web_source = web_source(scene);
+    if let Some(source) = web_source {
         let label = source.trim_start_matches("https://").trim_start_matches("www.");
         links = links.push(link(app, Control::Source, shorten(label, SMALL, px(260.0))));
     }
@@ -451,7 +452,7 @@ fn scene_settings(app: &App) -> Piece<'_> {
         links = links.push(link(app, Control::Folder, "folder".into()));
         links = links.push(link(app, Control::Delete, "delete".into()));
     }
-    if scene.source.is_some() || scene.user {
+    if web_source.is_some() || scene.user {
         head = head.push(links);
     }
     let mut list = section().push(head).push(space().height(px(8.0)));

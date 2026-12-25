@@ -474,3 +474,53 @@ fn files_that_come_right_after_their_directory_are_not_missed() {
         next(&|disk| disk.fingerprints.get(&format!("fast-{number}")) == Some(&disk::fingerprint(&dir)));
     }
 }
+
+#[test]
+fn a_changed_file_below_the_directory_of_a_scene_is_a_change_of_the_scene() {
+    let desk = Desk::new("");
+    let parts = desk.dirs.user_scenes.join("rain/parts/deep");
+    fs::create_dir_all(&parts).unwrap();
+    fs::write(parts.join("noise.glsl"), "1").unwrap();
+    let before = disk::fingerprint(&desk.dirs.user_scenes.join("rain"));
+    let next = watch(&desk);
+    next(&|disk| disk.fingerprints["rain"] == before);
+    fs::write(parts.join("noise.glsl"), "22").unwrap();
+    next(&|disk| disk.fingerprints["rain"] != before);
+}
+
+#[test]
+fn a_click_keeps_the_members_of_a_list_that_are_missing() {
+    let mut desk = Desk::new("scene = [\"orbits\", \"gone\"]\n");
+    let effects = desk.send(Message::ShowScene("rain".into()));
+    desk.settle(effects);
+    assert_eq!(desk.app.problem, None);
+    assert_eq!(desk.file(), "scene = [\"orbits\", \"gone\", \"rain\"]\n");
+}
+
+#[test]
+fn a_slider_reaches_the_exact_ends_of_a_range() {
+    let mut desk = Desk::new("scene = \"rain\"\n");
+    let toml = "frag = \"image.frag\"\n[params.size]\ntype = \"float\"\ndefault = 1.0\nmin = 0.015\nmax = 1.985\n";
+    fs::write(desk.dirs.user_scenes.join("rain/scene.toml"), toml).unwrap();
+    desk.send(Message::Disk(Disk::read(&desk.dirs)));
+    for (end, written) in [(0.0, "size = 0.015\n"), (9.0, "size = 1.985\n")] {
+        desk.now += 60 * MS;
+        let effects = desk.send(Message::Slide(Control::Param("size".into()), end));
+        desk.settle(effects);
+        assert_eq!(desk.app.problem, None);
+        assert!(desk.file().ends_with(written), "{}", desk.file());
+    }
+}
+
+#[test]
+fn only_a_web_address_is_a_link() {
+    let mut desk = Desk::new("scene = \"rain\"\n");
+    for (source, opens) in [("https://a.example/x", true), ("file:///etc/passwd", false), ("smb://host/x", false)] {
+        let toml = format!("frag = \"image.frag\"\nsource = \"{source}\"\n");
+        fs::write(desk.dirs.user_scenes.join("rain/scene.toml"), toml).unwrap();
+        desk.send(Message::Disk(Disk::read(&desk.dirs)));
+        assert_eq!(desk.app.controls().contains(&Control::Source), opens);
+        let expected = if opens { vec![Effect::Open(source.into())] } else { Vec::new() };
+        assert_eq!(desk.send(Message::Press(Control::Source)), expected);
+    }
+}

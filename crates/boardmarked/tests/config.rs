@@ -24,9 +24,11 @@ fps = 60
 "##;
 
 fn edit(home: &Home, change: impl FnOnce(&mut Config)) -> String {
-    let mut config = Config::load(&home.dirs).unwrap();
-    change(&mut config);
-    config.save().unwrap();
+    Config::change(&home.dirs, |config| {
+        change(config);
+        Ok(())
+    })
+    .unwrap();
     home.read("config/config.toml")
 }
 
@@ -202,9 +204,83 @@ fn a_file_that_is_not_toml_is_left_alone() {
 fn a_change_by_another_program_is_not_overwritten() {
     let home = Home::new("concurrent");
     home.write("config/config.toml", "fps = 30\n");
-    let mut config = Config::load(&home.dirs).unwrap();
-    home.write("config/config.toml", "fps = 60\n");
-    config.set("shuffle", true).unwrap();
-    assert!(config.save().unwrap_err().to_string().contains("try again"));
+    let refused = Config::change(&home.dirs, |config| {
+        home.write("config/config.toml", "fps = 60\n");
+        config.set("shuffle", true)
+    });
+    assert!(refused.err().unwrap().to_string().contains("try again"));
     assert_eq!(home.read("config/config.toml"), "fps = 60\n");
+}
+
+#[test]
+fn a_list_survives_a_scene_that_is_missing_or_broken() {
+    let home = Home::new("missing_in_list");
+    home.write("user/half/scene.toml", "name = \n");
+    home.write("config/config.toml", "scene = [\"orbits\", \"half\", \"gone\"]\n");
+    let wanted = |config: &Config| match config.output("DP-1").scene {
+        Selection::Scenes(list) => list.join(" "),
+        Selection::All => "all".into(),
+    };
+    let config = Config::load(&home.dirs).unwrap();
+    assert_eq!(wanted(&config), "orbits half gone");
+    assert_eq!(config.get("scene").unwrap().unwrap().as_array().unwrap().len(), 3);
+
+    let longer = r#"["orbits", "half", "gone", "terrain"]"#;
+    assert_eq!(edit(&home, |config| config.set("scene", longer).unwrap()), format!("scene = {longer}\n"));
+    assert!(refusal(&home, "scene", r#"["orbits", "never-seen"]"#).contains("no scene \"never-seen\""));
+    assert!(refusal(&home, "scene", "gone").contains("no scene \"gone\""));
+
+    home.write("config/config.toml", "scene = \"gone\"\n");
+    assert_eq!(wanted(&Config::load(&home.dirs).unwrap()), "gone");
+}
+
+#[test]
+fn a_scene_named_by_its_directory_has_settings() {
+    let home = Home::new("settings_by_path");
+    home.write("elsewhere/pulse/scene.toml", "frag = \"image.frag\"\n[params.size]\ntype = \"float\"\ndefault = 0.5\n");
+    let path = home.root.join("elsewhere/pulse");
+    assert!(refusal(&home, "scenes.pulse.speed", 2).contains("no scene"));
+    let text = edit(&home, |config| {
+        config.set("outputs.DP-1.scene", path.to_str().unwrap()).unwrap();
+        config.set("scenes.pulse.speed", 2).unwrap();
+        config.set("scenes.pulse.params.size", 0.25).unwrap();
+    });
+    assert!(text.contains("[scenes.pulse]\nspeed = 2\n\n[scenes.pulse.params]\nsize = 0.25\n"), "{text}");
+    let config = Config::load(&home.dirs).unwrap();
+    assert_eq!(config.get("scenes.pulse.params.size").unwrap().unwrap().as_float(), Some(0.25));
+}
+
+#[test]
+fn programs_that_change_the_file_at_the_same_time_lose_nothing() {
+    const PROGRAMS: usize = 8;
+    const CHANGES: usize = 10;
+    let home = Home::new("many_writers");
+    std::thread::scope(|scope| {
+        for program in 0..PROGRAMS {
+            let dirs = &home.dirs;
+            scope.spawn(move || {
+                for change in 0..CHANGES {
+                    let key = format!("outputs.P{program}-{change}.fps");
+                    Config::change(dirs, |config| config.set(&key, 30)).unwrap();
+                }
+            });
+        }
+    });
+    let config = Config::load(&home.dirs).unwrap();
+    assert_eq!(config.to_json()["outputs"].as_object().unwrap().len(), PROGRAMS * CHANGES);
+}
+
+#[test]
+fn a_number_without_limits_has_those_of_the_daemon() {
+    let home = Home::new("default_limits");
+    home.write(
+        "user/free/scene.toml",
+        "frag = \"x.frag\"\n[params.n]\ntype = \"int\"\ndefault = 1\nmin = 0\n[params.x]\ntype = \"float\"\ndefault = 1\n",
+    );
+    assert_eq!(
+        refusal(&home, "scenes.free.params.n", 16777217),
+        "scenes.free.params.n: use a whole number from 0 to 16777216"
+    );
+    assert!(refusal(&home, "scenes.free.params.x", 2e30).contains("use a number"));
+    edit(&home, |config| config.set("scenes.free.params.n", 16777216).unwrap());
 }

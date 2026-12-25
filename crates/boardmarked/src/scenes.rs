@@ -71,11 +71,18 @@ pub struct Broken {
     pub error: String,
 }
 
+const COMPILED_SHADERS: &str = "shaders.bin";
 const DAEMON_ID_BYTES: usize = 64;
+const LARGEST_INT_EXACT_IN_FLOAT: f64 = 16777216.0;
+const LARGEST_FLOAT: f64 = 1e30;
 
 pub fn valid_id(id: &str) -> bool {
     (1..DAEMON_ID_BYTES).contains(&id.len())
         && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+pub(crate) fn not_an_id(name: &str) -> Error {
+    Error::new(format!("{name:?} is not a scene id: use lowercase letters, digits and `-`"))
 }
 
 pub fn list(dirs: &Dirs) -> List {
@@ -103,7 +110,7 @@ pub fn find(dirs: &Dirs, name: &str) -> Result<Scene> {
         return read(dirs, Path::new(name));
     }
     if !valid_id(name) {
-        return err!("{name:?} is not a scene id: use lowercase letters, digits and `-`");
+        return Err(not_an_id(name));
     }
     match [&dirs.user_scenes, &dirs.system_scenes].map(|root| root.join(name)).iter().find(|dir| dir.is_dir()) {
         Some(dir) => read(dirs, dir),
@@ -119,21 +126,60 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 }
 ";
 
-pub fn create(dirs: &Dirs, id: &str) -> Result<Scene> {
-    if let Ok(scene) = find(dirs, id) {
-        return err!("there is already a scene {id:?} in {}", scene.dir.display());
+pub fn create(dirs: &Dirs, id: &str, from: Option<&Scene>) -> Result<Scene> {
+    if !valid_id(id) {
+        return Err(not_an_id(id));
+    }
+    let taken = [&dirs.user_scenes, &dirs.system_scenes].map(|root| root.join(id));
+    if let Some(dir) = taken.iter().find(|dir| dir.symlink_metadata().is_ok()) {
+        return err!("there is already a scene {id:?} in {}", dir.display());
     }
     let mut name: Vec<char> = id.replace('-', " ").chars().collect();
     if let Some(first) = name.first_mut() {
         *first = first.to_ascii_uppercase();
     }
-    let toml = format!("name = \"{}\"\nfrag = \"image.frag\"\n", name.iter().collect::<String>());
+    let name: String = name.into_iter().collect();
+    if let Some(from) = from {
+        return copy(dirs, id, &name, from);
+    }
+    let toml = format!("name = \"{name}\"\nfrag = \"image.frag\"\n");
     write_files(dirs, id, &[("image.frag", SMALLEST_SHADER), ("scene.toml", &toml)])
+}
+
+fn copy(dirs: &Dirs, id: &str, name: &str, from: &Scene) -> Result<Scene> {
+    let read_scene = |file: &Path| Error::new(format!("cannot read {}", file.display()));
+    let toml_file = from.dir.join("scene.toml");
+    let text = files::read_text(&toml_file).map_err(|_| read_scene(&toml_file))?;
+    let mut document: DocumentMut = text.parse().map_err(|_| read_scene(&toml_file))?;
+    if document.contains_key("engine") {
+        return err!("{:?} is written in C and has no shaders to start from", from.id);
+    }
+    match document.get_mut("name").and_then(|old| old.as_value_mut()) {
+        Some(old) => {
+            let spaces_and_comment = old.decor().clone();
+            *old = name.into();
+            *old.decor_mut() = spaces_and_comment;
+        }
+        None => {
+            document.insert("name", name.into());
+        }
+    }
+    let dir = dirs.user_scenes.join(id);
+    for file in files::visible_tree(&from.dir).files {
+        let Ok(inside) = file.strip_prefix(&from.dir) else { continue };
+        if !file.is_file() || [Path::new("scene.toml"), Path::new(COMPILED_SHADERS)].contains(&inside) {
+            continue;
+        }
+        let content = fs::read(&file).map_err(|_| read_scene(&file))?;
+        files::write(&dir.join(inside), &content)?;
+    }
+    files::write(&dir.join("scene.toml"), document.to_string().as_bytes())?;
+    read(dirs, &dir)
 }
 
 pub fn write_files(dirs: &Dirs, id: &str, files: &[(&str, &str)]) -> Result<Scene> {
     if !valid_id(id) {
-        return err!("{id:?} is not a scene id: use lowercase letters, digits and `-`");
+        return Err(not_an_id(id));
     }
     let dir = dirs.user_scenes.join(id);
     if dir.is_symlink() {
@@ -189,7 +235,7 @@ fn read(dirs: &Dirs, dir: &Path) -> Result<Scene> {
     }
 
     let path = dir.join("scene.toml");
-    let text = fs::read_to_string(&path).map_err(|error| match error.kind() {
+    let text = files::read_text(&path).map_err(|error| match error.kind() {
         ErrorKind::NotFound => Error::new(format!("{} is not a scene: it has no scene.toml", dir.display())),
         _ => Error::new(format!("{}: {error}", path.display())),
     })?;
@@ -246,22 +292,28 @@ impl Param {
                 _ => err!("use a whole number{}", self.range()),
             },
             ParamKind::Float => match number {
-                Some(n) if n.is_finite() && self.contains(n) => Ok(ParamValue::Float(n)),
+                Some(n) if self.contains(n) => Ok(ParamValue::Float(n)),
                 _ => err!("use a number{}", self.range()),
             },
         }
     }
 
     fn contains(&self, n: f64) -> bool {
-        self.min.is_none_or(|min| n >= min) && self.max.is_none_or(|max| n <= max)
+        let (min, max) = self.limits();
+        (min..=max).contains(&n)
+    }
+
+    fn limits(&self) -> (f64, f64) {
+        let widest = if self.kind == ParamKind::Int { LARGEST_INT_EXACT_IN_FLOAT } else { LARGEST_FLOAT };
+        (self.min.unwrap_or(-widest), self.max.unwrap_or(widest))
     }
 
     fn range(&self) -> String {
         match (self.min, self.max) {
-            (Some(min), Some(max)) => format!(" from {min} to {max}"),
-            (Some(min), None) => format!(" of at least {min}"),
-            (None, Some(max)) => format!(" of at most {max}"),
-            (None, None) => String::new(),
+            (None, None) if self.kind == ParamKind::Float => String::new(),
+            (Some(min), None) if self.kind == ParamKind::Float => format!(" of at least {min}"),
+            (None, Some(max)) if self.kind == ParamKind::Float => format!(" of at most {max}"),
+            _ => format!(" from {} to {}", self.limits().0, self.limits().1),
         }
     }
 }

@@ -65,6 +65,7 @@ cases = [
   'next_while_a_scene_opens_goes_to_the_one_after_it',
   'next_changes_only_the_named_monitor',
   'show_answers_with_the_named_scene_on_the_screen',
+  'status_knows_the_config_that_was_saved_before_it',
   'watching_program_hears_every_change',
   'settings_window_alone_covers_only_without_a_watching_program',
   'playlist_counts_only_visible_time',
