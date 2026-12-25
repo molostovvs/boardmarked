@@ -43,15 +43,18 @@ struct output {
     VkCommandBuffer cmd[MAX_IMAGES];
     VkFence done[MAX_IMAGES];      // the GPU finished the last submission of this image
     VkSemaphore acquired[MAX_IMAGES + 1], rendered[MAX_IMAGES];
-    VkQueryPool stamps;
+    VkQueryPool stamps;            // GPU time at the start and the end of the last frame of each image
+    uint32_t drawn, last;          // the images that had a frame, as bits, and the latest one
 };
 
 _Noreturn void die(const char *message);
 #define VK(call) vk_check(call, #call)
 void vk_check(VkResult result, const char *call);
+extern void (*vk_lost)(void);      // called when the driver gave up, before the program ends
 
 void vk_open(struct wl_display *display);   // NULL: only offscreen outputs
 VkSurfaceKHR vk_surface(struct wl_display *display, struct wl_surface *surface);
+void vk_destroy_surface(VkSurfaceKHR surface);
 void vk_open_output(struct output *o, uint32_t w, uint32_t h);
 void vk_close_output(struct output *o);     // waits for the GPU; the compositor keeps showing the last frame
 
@@ -73,4 +76,5 @@ void vk_begin_rendering(VkCommandBuffer c, const struct image *target, VkAttachm
 int vk_acquire(struct output *o);  // an image that the GPU and the compositor no longer use, or -1
 void vk_submit(struct output *o, uint32_t image);
 double vk_wait(struct output *o, uint32_t image);          // waits for an offscreen image, returns its GPU time in ms
+double vk_gpu_ms(struct output *o);                        // the GPU time of a recent frame, or -1; does not wait
 void vk_read(struct output *o, VkCommandBuffer c, VkBuffer to);   // copies the drawn offscreen image

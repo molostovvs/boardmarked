@@ -6,6 +6,7 @@
 #include <vulkan/vulkan_wayland.h>
 
 struct vk vk;
+void (*vk_lost)(void);
 
 static VkInstance instance;
 static VkPhysicalDevice gpu;
@@ -17,8 +18,10 @@ static PFN_vkCmdEndDebugUtilsLabelEXT end_label;
 
 void vk_check(VkResult r, const char *call) {
     if (r == VK_SUCCESS) return;
-    fprintf(stderr, "Vulkan error %d in %s\n", r, call);
-    exit(1);
+    if (r == VK_ERROR_DEVICE_LOST && vk_lost) vk_lost();
+    char message[512];
+    snprintf(message, sizeof message, "Vulkan error %d in %s", r, call);
+    die(message);
 }
 
 static int has_extension(VkPhysicalDevice d, const char *name) {
@@ -96,6 +99,8 @@ VkSurfaceKHR vk_surface(struct wl_display *display, struct wl_surface *surface) 
     if (!ok) die("the Vulkan device cannot draw to this surface");
     return s;
 }
+
+void vk_destroy_surface(VkSurfaceKHR surface) { vkDestroySurfaceKHR(instance, surface, NULL); }
 
 static uint32_t memory_type(uint32_t allowed, VkMemoryPropertyFlags wanted) {
     VkPhysicalDeviceMemoryProperties m;
@@ -192,12 +197,13 @@ void vk_open_output(struct output *o, uint32_t w, uint32_t h) {
     o->stale = 0;
     if (o->surface) open_swapchain(o, w, h);
     else {
-        VkQueryPoolCreateInfo qp = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = 2};
-        VK(vkCreateQueryPool(vk.dev, &qp, NULL, &o->stamps));
         o->count = 1;
         o->image[0] = (struct image){VK_FORMAT_B8G8R8A8_UNORM, w, h, 1, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, NULL, NULL};
         o->memory = vk_allocate(o->image, 1, NULL);
     }
+    VkQueryPoolCreateInfo qp = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = 2 * o->count};
+    VK(vkCreateQueryPool(vk.dev, &qp, NULL, &o->stamps));
+    o->drawn = 0;
     VkCommandBufferAllocateInfo ai = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, .commandPool = pool, .commandBufferCount = o->count};
     VK(vkAllocateCommandBuffers(vk.dev, &ai, o->cmd));
     VkFenceCreateInfo fi = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, .flags = VK_FENCE_CREATE_SIGNALED_BIT};
@@ -213,10 +219,10 @@ void vk_close_output(struct output *o) {
         for (uint32_t i = 0; i < o->count; i++) vkDestroyImageView(vk.dev, o->image[i].view, NULL);
         vkDestroySwapchainKHR(vk.dev, o->swapchain, NULL);
     } else {
-        vkDestroyQueryPool(vk.dev, o->stamps, NULL);
         vk_destroy_images(o->image, 1);
         vkFreeMemory(vk.dev, o->memory, NULL);
     }
+    vkDestroyQueryPool(vk.dev, o->stamps, NULL);
     vkFreeCommandBuffers(vk.dev, pool, o->count, o->cmd);
     for (uint32_t i = 0; i < o->count; i++) vkDestroyFence(vk.dev, o->done[i], NULL);
     for (uint32_t i = 0; o->surface && i < o->count; i++) vkDestroySemaphore(vk.dev, o->rendered[i], NULL);
@@ -283,17 +289,15 @@ void vk_end_once(VkCommandBuffer c) {
 VkCommandBuffer vk_begin(struct output *o, uint32_t i) {
     VkCommandBufferBeginInfo bi = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     VK(vkBeginCommandBuffer(o->cmd[i], &bi));
-    if (o->stamps) {
-        vkCmdResetQueryPool(o->cmd[i], o->stamps, 0, 2);
-        vkCmdWriteTimestamp2(o->cmd[i], VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, o->stamps, 0);
-    }
+    vkCmdResetQueryPool(o->cmd[i], o->stamps, 2 * i, 2);
+    vkCmdWriteTimestamp2(o->cmd[i], VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, o->stamps, 2 * i);
     return o->cmd[i];
 }
 
 void vk_end(struct output *o, uint32_t i) {
     vk_barrier(o->cmd[i], o->image[i].image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                o->surface ? VK_IMAGE_LAYOUT_PRESENT_SRC_KHR : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-    if (o->stamps) vkCmdWriteTimestamp2(o->cmd[i], VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, o->stamps, 1);
+    vkCmdWriteTimestamp2(o->cmd[i], VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, o->stamps, 2 * i + 1);
     VK(vkEndCommandBuffer(o->cmd[i]));
 }
 
@@ -362,6 +366,8 @@ void vk_submit(struct output *o, uint32_t i) {
     VkSubmitInfo2 si = {VK_STRUCTURE_TYPE_SUBMIT_INFO_2, .waitSemaphoreInfoCount = semaphores, .pWaitSemaphoreInfos = &wait,
                         .commandBufferInfoCount = 1, .pCommandBufferInfos = &ci, .signalSemaphoreInfoCount = semaphores, .pSignalSemaphoreInfos = &signal};
     VK(vkQueueSubmit2(vk.queue, 1, &si, o->done[i]));
+    o->drawn |= 1u << i;
+    o->last = i;
     if (!o->surface) return;
     VkPresentInfoKHR pi = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .waitSemaphoreCount = 1, .pWaitSemaphores = &o->rendered[i],
                            .swapchainCount = 1, .pSwapchains = &o->swapchain, .pImageIndices = &i};
@@ -370,10 +376,19 @@ void vk_submit(struct output *o, uint32_t i) {
 }
 
 double vk_wait(struct output *o, uint32_t i) {
-    uint64_t t[2];
     VK(vkWaitForFences(vk.dev, 1, &o->done[i], 1, UINT64_MAX));
-    VK(vkGetQueryPoolResults(vk.dev, o->stamps, 0, 2, sizeof t, t, sizeof *t, VK_QUERY_RESULT_64_BIT));
-    return (t[1] - t[0]) * ns_per_stamp * 1e-6;
+    return vk_gpu_ms(o);
+}
+
+double vk_gpu_ms(struct output *o) {
+    for (uint32_t k = 0; k < o->count; k++) {
+        uint32_t i = (o->last + k) % o->count;
+        uint64_t t[2];
+        if (o->drawn >> i & 1 && vkGetFenceStatus(vk.dev, o->done[i]) == VK_SUCCESS &&
+            vkGetQueryPoolResults(vk.dev, o->stamps, 2 * i, 2, sizeof t, t, sizeof *t, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS)
+            return (t[1] - t[0]) * ns_per_stamp * 1e-6;
+    }
+    return -1;
 }
 
 void vk_read(struct output *o, VkCommandBuffer c, VkBuffer to) {
