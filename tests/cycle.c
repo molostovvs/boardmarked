@@ -1,5 +1,3 @@
-// Opens, starts, draws, stops, starts again and closes a scene many times. Fails when the memory of the process grows.
-//   cycle SCENE TIMES
 #include "scene.h"
 #include "vk.h"
 #include <stdio.h>
@@ -7,11 +5,11 @@
 #include <string.h>
 
 enum { W = 1280, H = 540, GROWTH_KB = 500 };
+enum { FRESH, AFTER_COVERED, AFTER_RESIZE, PARTS };
 
 void die(const char *message) { fprintf(stderr, "%s\n", message); exit(1); }
 
-// Without the pages of the driver's files, which come and go.
-static long private_kb(void) {
+static long anonymous_kb(void) {
     char line[256];
     long kb = -1;
     FILE *f = fopen("/proc/self/smaps_rollup", "r");
@@ -31,13 +29,13 @@ int main(int argc, char **argv) {
     long before = 0;
     int64_t frame = 0;
     for (int i = 0; i < times; i++) {
-        if (i == times / 4) before = private_kb();
+        if (i == times / 4) before = anonymous_kb();
         struct scene *s = (strcmp(info.engine, "terrain") ? &shader_scene : &terrain_scene)->open(&info, error, sizeof error);
         if (!s) die(error);
-        for (int part = 0; part < 3; part++) {
+        for (int part = 0; part < PARTS; part++) {
             struct output o = {0};
-            int half = part == 2 ? 2 : 1;        // the monitor changed its size
-            vk_open_output(&o, W / half, H / half);
+            int shrink = part == AFTER_RESIZE ? 2 : 1;
+            vk_open_output(&o, W / shrink, H / shrink);
             s->type->start(s, &o);
             for (int k = 0; k < 3; k++, frame++) {
                 int image = vk_acquire(&o);
@@ -49,7 +47,7 @@ int main(int argc, char **argv) {
         }
         s->type->close(s);
     }
-    long growth = private_kb() - before;
+    long growth = anonymous_kb() - before;
     printf("%s: %ld KB more after %d cycles\n", argv[1], growth, times - times / 4);
     return growth > GROWTH_KB;
 }

@@ -29,5 +29,5 @@ vert = "lines.vert"
 frag = "lines.frag"
 topology = "triangle-strip"
 vertices = 4
-instances = 210          # 7 solids with 30 edges
+instances = 210
 blend = "add"
