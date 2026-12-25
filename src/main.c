@@ -270,7 +270,11 @@ static void on_global(void *data, struct wl_registry *r, uint32_t id, const char
 
 static void on_global_remove(void *data, struct wl_registry *r, uint32_t id) {
     for (struct monitor *m = monitors; m; m = m->next_monitor)
-        if (m->id == id) { monitor_remove(m); return; }
+        if (m->id == id) {
+            monitor_remove(m);
+            watch_files();
+            return;
+        }
 }
 static const struct wl_registry_listener registry_listener = {on_global, on_global_remove};
 

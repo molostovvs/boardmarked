@@ -14,7 +14,7 @@ void watch_open(struct watcher *w);
 // before you read the files, or a change in between is lost. `*changed` becomes true on a change.
 void watch_begin(struct watcher *w);
 void watch_file(struct watcher *w, const char *path, bool *changed);
-void watch_directory(struct watcher *w, const char *path, bool *changed);      // the files in it
+void watch_directory(struct watcher *w, const char *path, bool *changed);      // the files in it and below it
 void watch_end(struct watcher *w);
 
 void watch_read(struct watcher *w);

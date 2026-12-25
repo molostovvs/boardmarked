@@ -10,6 +10,7 @@
 #include <unistd.h>
 
 enum { GONE = IN_DELETE_SELF | IN_MOVE_SELF,
+       DIRECTORY_LEVELS = 5,
        MASK = IN_CREATE | IN_CLOSE_WRITE | IN_MOVED_FROM | IN_MOVED_TO | IN_DELETE | GONE | IN_ONLYDIR };
 
 void watch_open(struct watcher *w) {
@@ -59,16 +60,26 @@ void watch_file(struct watcher *w, const char *path, bool *changed) {
     }
 }
 
-void watch_directory(struct watcher *w, const char *path, bool *changed) {
+static bool is_directory(const char *path) {
+    struct stat st;
+    return !stat(path, &st) && S_ISDIR(st.st_mode);
+}
+
+static void watch_levels(struct watcher *w, const char *path, int levels, bool *changed) {
+    watch_file(w, path, changed);
     add(w, path, NULL, changed);
     DIR *d = opendir(path);
     char file[PATH_MAX + NAME_MAX + 2];
     for (struct dirent *e; d && (e = readdir(d));) {
+        if (*e->d_name == '.') continue;
         snprintf(file, sizeof file, "%s/%s", path, e->d_name);
-        if (e->d_type == DT_LNK) watch_file(w, file, changed);
+        if (levels > 1 && e->d_type != DT_REG && is_directory(file)) watch_levels(w, file, levels - 1, changed);
+        else if (e->d_type == DT_LNK) watch_file(w, file, changed);
     }
     if (d) closedir(d);
 }
+
+void watch_directory(struct watcher *w, const char *path, bool *changed) { watch_levels(w, path, DIRECTORY_LEVELS, changed); }
 
 void watch_end(struct watcher *w) {
     int kept = 0;
@@ -92,7 +103,7 @@ static void event(struct watcher *w, const struct inotify_event *e) {
         // Editors put hidden and backup files next to the one they save.
         if (e->mask & (GONE | IN_IGNORED)) *t->changed = true;
         else if (t->name) *t->changed |= !strcmp(name, t->name);
-        else *t->changed |= e->mask & (IN_CLOSE_WRITE | IN_MOVED_TO) && *name != '.' && !(*name && name[strlen(name) - 1] == '~');
+        else *t->changed |= (e->mask & (IN_CLOSE_WRITE | IN_MOVED_TO) || (e->mask & IN_CREATE && e->mask & IN_ISDIR)) && *name != '.' && !(*name && name[strlen(name) - 1] == '~');
     }
 }
 
