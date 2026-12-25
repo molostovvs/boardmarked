@@ -159,6 +159,7 @@ static void draw(double t, GLuint out) {
             double o = vel[i][k] * t / (3072 * 0.06);
             off[i * 2 + k] = (float)(o - floor(o));
         }
+    glPushDebugGroup(GL_DEBUG_SOURCE_APPLICATION, 0, -1, "terrain");
     glBindFramebuffer(GL_FRAMEBUFFER, fbo[0]);
     glViewport(0, 0, W, H);
     glEnable(GL_DEPTH_TEST);
@@ -176,6 +177,8 @@ static void draw(double t, GLuint out) {
     glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &att);
     glDisable(GL_DEPTH_TEST);
 
+    glPopDebugGroup();
+    glPushDebugGroup(GL_DEBUG_SOURCE_APPLICATION, 0, -1, "bloom");
     glUseProgram(post);
     glBindVertexArray(vaoTri);
     pass(1, tex[0], 0, 0, 0, 1);
@@ -184,6 +187,8 @@ static void draw(double t, GLuint out) {
     pass(4, tex[3], 0, 0, 0, 1);
     pass(5, tex[4], 1, 1, 0, 1.75f);
     pass(4, tex[5], 1, 0, 1, 1.75f);
+    glPopDebugGroup();
+    glPushDebugGroup(GL_DEBUG_SOURCE_APPLICATION, 0, -1, "composite");
     bind_tex(2, tex[1]);
     bind_tex(3, tex[3]);
     bind_tex(4, tex[4]);
@@ -195,6 +200,7 @@ static void draw(double t, GLuint out) {
         glDrawArrays(GL_TRIANGLES, 0, 3);
     } else
         pass(-1, tex[0], 2, 0, 0, 1);
+    glPopDebugGroup();
 }
 
 static EGLDisplay dpy;
