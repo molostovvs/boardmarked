@@ -14,7 +14,7 @@ void main() {
 
     // Light from the upper left: slopes that face it are brighter.
     float facing = dot(height.yz, normalize(vec2(1.0, -1.0))) / (length(height.yz) + 1e-5);
-    float light = line * (0.34 + 0.36 * index) * (0.72 + 0.55 * facing);
+    float light = line * (0.42 + 0.38 * index) * (0.72 + 0.55 * facing);
     light += 0.030 + 0.020 * height.x + 0.055 * facing * smoothstep(0.0, 0.012, length(height.yz) * iResolution.y / 1440.0);
     light *= 1.0 - 0.45 * dot(place * vec2(0.8, 0.7), place * vec2(0.8, 0.7));
     vec3 p = fract(gl_FragCoord.xyx * 0.1031);
