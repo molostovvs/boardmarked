@@ -1,18 +1,14 @@
 #!/usr/bin/env python3
-"""Writes the licenses of all crates in the Rust programs into one file.
-
-usage: licenses.py OUTPUT CARGO CARGO.TOML
-"""
 import json, os, re, subprocess, sys
 
-output, cargo, manifest = sys.argv[1:]
+output, cargo, cargo_toml = sys.argv[1:]
 
 
 def run(*args):
-    return subprocess.check_output([cargo, *args, "--locked", "--manifest-path", manifest], text=True)
+    return subprocess.check_output([cargo, *args, "--locked", "--manifest-path", cargo_toml], text=True)
 
 
-with open(os.path.join(os.path.dirname(manifest), "LICENSE")) as f:
+with open(os.path.join(os.path.dirname(cargo_toml), "third_party/tomlc17/LICENSE")) as f:
     mit = f.read().split("\n\n", 2)[2].strip()
 host = re.search(r"^host: (.+)$", subprocess.check_output(["rustc", "-vV"], text=True), re.M)[1]
 tree = run("tree", "--workspace", "--edges=normal", "--prefix=none", "--format={p}")

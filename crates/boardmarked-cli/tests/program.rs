@@ -1,5 +1,3 @@
-//! Runs the program itself, with a home directory of its own and stand-ins for the daemon.
-
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
@@ -32,8 +30,7 @@ impl Home {
         fs::read_to_string(self.0.join("config/boardmarked/config.toml")).unwrap_or_default()
     }
 
-    /// A `boardmarkedd` that finds every scene good and draws one red pixel.
-    fn with_renderer(self) -> Self {
+    fn with_daemon_that_draws_one_red_pixel(self) -> Self {
         let script = r#"#!/bin/sh
 case $1 in
 check) echo '{"ok": true, "gpu_ms": 9.5, "vram_mb": 2.0, "compile_ms": 80, "scale": 0.5, "errors": [], "warnings": []}' ;;
@@ -85,6 +82,15 @@ fn a_change_is_saved_without_a_daemon() {
 }
 
 #[test]
+fn a_relative_xdg_directory_is_ignored() {
+    let home = Home::new("cli_relative_xdg");
+    let mut command = home.command(&["set", "fps", "20"]);
+    let output = command.env("XDG_CONFIG_HOME", "relative").env("HOME", &home.0).output().unwrap();
+    assert!(output.status.success());
+    assert_eq!(fs::read_to_string(home.0.join(".config/boardmarked/config.toml")).unwrap(), "fps = 20\n");
+}
+
+#[test]
 fn a_change_reports_what_the_daemon_says() {
     let home = Home::new("cli_daemon");
     let listener = UnixListener::bind(home.0.join("run/boardmarked.sock")).unwrap();
@@ -104,7 +110,6 @@ fn a_change_reports_what_the_daemon_says() {
     assert_eq!(home.config(), "scene = \"terrain\"\n");
 }
 
-/// Sends the requests one after another and returns the results, or the errors, in the same order.
 fn mcp(home: &Home, requests: &[(&str, Value)]) -> Vec<Value> {
     let mut server = home.command(&["mcp"]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
     let mut input = server.stdin.take().unwrap();
@@ -129,15 +134,15 @@ fn mcp(home: &Home, requests: &[(&str, Value)]) -> Vec<Value> {
 
 #[test]
 fn a_preview_can_show_two_scenes_at_several_times() {
-    let home = Home::new("cli_grid").with_renderer();
+    let home = Home::new("cli_grid").with_daemon_that_draws_one_red_pixel();
     home.run(&["new", "glow"]);
     let (output, text) =
         home.run(&["preview", "glow", "--compare", "terrain", "--at", "1", "--at", "2.5", "--at", "3", "-o", "x.png"]);
     assert!(output.status.success(), "{text}");
     let png = fs::read(home.0.join("x.png")).unwrap();
-    // The stand-in draws one pixel: two columns and three rows of them with lines of 4 pixels between.
     let side = |at: usize| u32::from_be_bytes(png[at..at + 4].try_into().unwrap());
-    assert_eq!((side(16), side(20)), (6, 11));
+    let (pixel, line) = (1, 4);
+    assert_eq!((side(16), side(20)), (2 * pixel + line, 3 * pixel + 2 * line));
     let (output, text) = home.run(&["preview", "glow", "--compare", "no-such-scene"]);
     assert!(output.status.code() == Some(1) && text.contains("no scene"), "{text}");
 }
@@ -168,7 +173,7 @@ fn call(tool: &str, arguments: Value) -> (&'static str, Value) {
 
 #[test]
 fn an_agent_can_make_a_scene_look_at_it_and_show_it() {
-    let home = Home::new("mcp_scene").with_renderer();
+    let home = Home::new("mcp_scene").with_daemon_that_draws_one_red_pixel();
     let files = json!({ "scene.toml": "name = \"Glow\"\nfrag = \"image.frag\"\n[params.size]\ntype = \"float\"\ndefault = 0.5\nmin = 0.0\nmax = 1.0\n",
         "image.frag": "void mainImage(out vec4 c, in vec2 p) { c = vec4(param_size); }\n" });
     let answers = mcp(
@@ -199,7 +204,7 @@ fn an_agent_can_make_a_scene_look_at_it_and_show_it() {
 
 #[test]
 fn an_agent_changes_all_settings_or_none_and_only_scene_files() {
-    let home = Home::new("mcp_refused").with_renderer();
+    let home = Home::new("mcp_refused").with_daemon_that_draws_one_red_pixel();
     let answers = mcp(
         &home,
         &[

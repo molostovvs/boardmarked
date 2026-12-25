@@ -1,5 +1,3 @@
-//! Requests to the daemon, as in `docs/ipc.md`.
-
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
@@ -14,7 +12,6 @@ pub struct Status {
     pub version: String,
     pub pid: u32,
     pub config: String,
-    /// The error of the config file.
     pub error: Option<String>,
     pub outputs: Vec<Output>,
 }
@@ -25,17 +22,14 @@ pub struct Output {
     pub width: u32,
     pub height: u32,
     pub refresh: f64,
-    /// `None` when the daemon leaves the output alone.
     pub scene: Option<String>,
     pub state: String,
     pub fps: Option<f64>,
     pub scale: Option<f64>,
     pub gpu_ms: Option<f64>,
-    /// The error of the scene.
     pub error: Option<String>,
 }
 
-/// A request that hangs is worse than one that fails. The daemon answers from its event loop, within a frame.
 const TIMEOUT: Duration = Duration::from_secs(5);
 
 fn connect(dirs: &Dirs) -> Result<UnixStream> {
@@ -45,7 +39,6 @@ fn connect(dirs: &Dirs) -> Result<UnixStream> {
     })
 }
 
-/// Sends one line, for example `status` or `next DP-1`, and returns the status after it.
 pub fn request(dirs: &Dirs, line: &str) -> Result<Status> {
     let mut stream = connect(dirs)?;
     let mut answer = String::new();
@@ -64,7 +57,6 @@ pub fn request(dirs: &Dirs, line: &str) -> Result<Status> {
     read_answer(&answer)
 }
 
-/// The status now and after every change. Waits without a timeout, and ends with the daemon.
 pub fn watch(dirs: &Dirs) -> Result<impl Iterator<Item = Result<Status>>> {
     let mut stream = connect(dirs)?;
     stream.write_all(b"watch\n").map_err(|_| Error::NotRunning)?;

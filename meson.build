@@ -23,8 +23,7 @@ subdir('src')
 subdir('scenes')
 subdir('tests')
 
-# `meson devenv -C build` runs the uninstalled programs with the scenes of this checkout.
-dev = environment()
-dev.set('BOARDMARKED_DATA', meson.project_build_root())
-dev.prepend('PATH', meson.project_build_root() / 'src', meson.project_build_root() / 'crates')
-meson.add_devenv(dev)
+uninstalled_programs = environment()
+uninstalled_programs.set('BOARDMARKED_DATA', meson.project_build_root())
+uninstalled_programs.prepend('PATH', meson.project_build_root() / 'src', meson.project_build_root() / 'crates')
+meson.add_devenv(uninstalled_programs)

@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Builds the Rust programs for Meson and tells Ninja which sources they come from, so that Ninja starts cargo only
-after a change.
-
-usage: cargo.py DEPFILE OUTDIR OUTPUTS CARGO-BUILD-COMMAND...   (OUTPUTS: names with commas)
-"""
 import json, os, shutil, subprocess, sys
 
-depfile, out_dir, outputs, *command = sys.argv[1:]
-outputs = outputs.split(",")
-cargo = subprocess.run(command + ["--message-format=json-render-diagnostics"], stdout=subprocess.PIPE)
+
+def replace_even_while_it_runs(program, new):
+    shutil.copy(new, program + ".new")
+    os.replace(program + ".new", program)
+
+
+depfile, out_dir, output_names, *cargo_build = sys.argv[1:]
+outputs = output_names.split(",")
+cargo = subprocess.run(cargo_build + ["--message-format=json-render-diagnostics"], stdout=subprocess.PIPE)
 if cargo.returncode:
     sys.exit(cargo.returncode)
 programs = {}
@@ -17,10 +18,7 @@ for line in cargo.stdout.splitlines():
         programs[os.path.basename(program)] = program
 sources = set()
 for name in outputs:
-    out = f"{out_dir}/{name}"
-    # A program that runs at the moment cannot be written, but replaced.
-    shutil.copy(programs[name], out + ".new")
-    os.replace(out + ".new", out)
+    replace_even_while_it_runs(f"{out_dir}/{name}", programs[name])
     with open(programs[name] + ".d") as f:
         for line in f:
             sources.add(line.split(": ", 1)[1].strip())

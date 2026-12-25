@@ -1,7 +1,3 @@
-//! The files and the socket of boardmarked, for every program that is not the daemon.
-//!
-//! The formats are described in `docs/config.md`, `docs/scenes.md` and `docs/ipc.md`.
-
 pub mod config;
 mod dirs;
 mod error;
