@@ -1,17 +1,24 @@
 #!/usr/bin/env python3
 import pathlib, re, subprocess, sys
 
-from pygments import lexers
-from pygments.token import Comment, String
+SKIPPED = 77
+try:
+    from pygments import lexers
+    from pygments.token import Comment, String
+except ModuleNotFoundError:
+    print("skipped: the Python package pygments is missing")
+    sys.exit(SKIPPED)
 
 STRING = r'"(?:\\.|[^"\\])*"'
 CHARACTER = r"'(?:\\[^\n']+|[^\\'\n])'"
 COMMENT = r"(?P<comment>//[^\n]*|/\*.*?\*/)"
 SLASHED = re.compile(f"{STRING}|{CHARACTER}|{COMMENT}", re.S)
 RUST = re.compile(f'r(?P<hashes>#*)".*?"(?P=hashes)|{STRING}|{CHARACTER}|{COMMENT}', re.S)
-PATTERNS = {".c": SLASHED, ".h": SLASHED, ".vert": SLASHED, ".frag": SLASHED, ".glsl": SLASHED, ".rs": RUST}
+DESKTOP_ENTRY = re.compile(r"^(?P<comment>#[^\n]*)", re.M)
+PATTERNS = {".c": SLASHED, ".h": SLASHED, ".vert": SLASHED, ".frag": SLASHED, ".glsl": SLASHED, ".rs": RUST,
+            ".desktop": DESKTOP_ENTRY}
 LEXERS = {".py": "python", ".sh": "bash", ".js": "javascript", ".lua": "lua", ".toml": "toml", ".yml": "yaml", ".yaml": "yaml",
-          ".service": "ini", ".desktop": "ini", ".xml": "xml", ".svg": "xml"}
+          ".service": "ini", ".xml": "xml", ".svg": "xml"}
 NAMES = {"meson.build": "meson", "meson.options": "meson", "PKGBUILD": "bash", ".gitignore": "bash"}
 FOREIGN = ("third_party/", "protocol/")
 REQUIRED = ("#!", "# Maintainer:")

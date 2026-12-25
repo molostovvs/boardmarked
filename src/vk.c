@@ -3,25 +3,28 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/sysmacros.h>
 #include <vulkan/vulkan_wayland.h>
 
-enum { TIMED_EVERY = 64 };      // frames
+enum { FRAMES_BETWEEN_TIMED_ONES = 64 };
 
 struct vk vk;
-void (*vk_lost)(void);
+void (*vk_before_the_driver_ends_the_program)(void);
 
 static VkInstance instance;
 static VkPhysicalDevice gpu;
 static uint32_t family;
 static VkQueue queue;
 static VkCommandPool pool;
-static float ns_per_stamp;
+static float ns_per_tick;
 static PFN_vkCmdBeginDebugUtilsLabelEXT begin_label;
 static PFN_vkCmdEndDebugUtilsLabelEXT end_label;
 
+static bool is_missing_memory(VkResult r) { return r == VK_ERROR_OUT_OF_DEVICE_MEMORY || r == VK_ERROR_OUT_OF_HOST_MEMORY; }
+
 void vk_check(VkResult r, const char *call) {
     if (r == VK_SUCCESS) return;
-    if (r == VK_ERROR_DEVICE_LOST && vk_lost) vk_lost();
+    if (!is_missing_memory(r) && vk_before_the_driver_ends_the_program) vk_before_the_driver_ends_the_program();
     char message[512];
     snprintf(message, sizeof message, "Vulkan error %d in %s", r, call);
     die(message);
@@ -38,38 +41,60 @@ static int has_extension(VkPhysicalDevice d, const char *name) {
     return found;
 }
 
-// A queue family that draws and, with a display, presents to it; -1 when this device cannot run the wallpaper.
-static int usable_family(VkPhysicalDevice d, struct wl_display *display) {
+enum { NOT_USABLE = -1, ANY_DEVICE, INTEGRATED_DEVICE, DEVICE_OF_THE_COMPOSITOR };
+
+static int family_that_draws_to(VkPhysicalDevice d, struct wl_display *display) {
     VkPhysicalDeviceProperties p;
     vkGetPhysicalDeviceProperties(d, &p);
-    if (p.apiVersion < VK_API_VERSION_1_3 || (display && !has_extension(d, VK_KHR_SWAPCHAIN_EXTENSION_NAME))) return -1;
+    if (p.apiVersion < VK_API_VERSION_1_3 || (display && !has_extension(d, VK_KHR_SWAPCHAIN_EXTENSION_NAME))) return NOT_USABLE;
     VkQueueFamilyProperties q[16];
     uint32_t n = 16;
     vkGetPhysicalDeviceQueueFamilyProperties(d, &n, q);
     for (uint32_t i = 0; i < n; i++) {
         if ((!display || vkGetPhysicalDeviceWaylandPresentationSupportKHR(d, i, display)) && q[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) return i;
     }
-    return -1;
+    return NOT_USABLE;
 }
 
+static int suitability(VkPhysicalDevice d, struct wl_display *display) {
+    if (family_that_draws_to(d, display) == NOT_USABLE) return NOT_USABLE;
+    if (!display) return ANY_DEVICE;
+    VkPhysicalDeviceDrmPropertiesEXT nodes = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRM_PROPERTIES_EXT};
+    VkPhysicalDeviceProperties2 p = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2,
+                                     has_extension(d, VK_EXT_PHYSICAL_DEVICE_DRM_EXTENSION_NAME) ? &nodes : NULL};
+    vkGetPhysicalDeviceProperties2(d, &p);
+    if (nodes.hasPrimary && makedev(nodes.primaryMajor, nodes.primaryMinor) == vk.preferred_device) return DEVICE_OF_THE_COMPOSITOR;
+    if (nodes.hasRender && makedev(nodes.renderMajor, nodes.renderMinor) == vk.preferred_device) return DEVICE_OF_THE_COMPOSITOR;
+    return p.properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? INTEGRATED_DEVICE : ANY_DEVICE;
+}
+
+static void disable_layers_for_games(void) { setenv("VK_LOADER_LAYERS_DISABLE", "~implicit~", 0); }
+
 void vk_open(struct wl_display *display) {
-    // Overlays and frame generators install layers for games into every Vulkan process.
-    setenv("VK_LOADER_LAYERS_DISABLE", "~implicit~", 0);
+    disable_layers_for_games();
     VkApplicationInfo app = {VK_STRUCTURE_TYPE_APPLICATION_INFO, .pApplicationName = "boardmarked", .apiVersion = VK_API_VERSION_1_3};
     const char *ie[] = {VK_EXT_DEBUG_UTILS_EXTENSION_NAME, VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME};
     VkInstanceCreateInfo ici = {VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo = &app,
                                 .enabledExtensionCount = display ? 3 : 1, .ppEnabledExtensionNames = ie};
-    if (vkCreateInstance(&ici, NULL, &instance) != VK_SUCCESS) die("no Vulkan driver that can draw to Wayland");
+    if (vkCreateInstance(&ici, NULL, &instance) != VK_SUCCESS)
+        die("no Vulkan driver that can draw to Wayland. Install the one for your graphics card: vulkan-radeon, vulkan-intel or "
+            "nvidia-utils on Arch, mesa-vulkan-drivers on Fedora, Debian and Ubuntu");
     VkPhysicalDevice d[16];
     uint32_t n = 16;
-    if (vkEnumeratePhysicalDevices(instance, &n, d) < 0) n = 0;    // an error when a driver finds none of its devices
-    int f = -1;
-    for (uint32_t i = 0; i < n && f < 0; i++) f = usable_family(gpu = d[i], display);
-    if (f < 0) die("no device with Vulkan 1.3 that can draw to this display");
-    family = f;
+    bool driver_found_no_device = vkEnumeratePhysicalDevices(instance, &n, d) < 0;
+    if (driver_found_no_device) n = 0;
+    int best = NOT_USABLE;
+    for (uint32_t i = 0; i < n; i++) {
+        int s = suitability(d[i], display);
+        if (s <= best) continue;
+        best = s;
+        gpu = d[i];
+    }
+    if (best == NOT_USABLE) die("no device with Vulkan 1.3 that can draw to this display");
+    family = family_that_draws_to(gpu, display);
     VkPhysicalDeviceProperties p;
     vkGetPhysicalDeviceProperties(gpu, &p);
-    ns_per_stamp = p.limits.timestampPeriod;
+    ns_per_tick = p.limits.timestampPeriod;
 
     float priority = 1;
     VkDeviceQueueCreateInfo qi = {VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueFamilyIndex = family, .queueCount = 1, .pQueuePriorities = &priority};
@@ -127,7 +152,7 @@ static void create_view(struct image *im) {
     VK(vkCreateImageView(vk.dev, &ci, NULL, &im->view));
 }
 
-VkDeviceMemory vk_allocate(struct image *images, int n, VkBuffer buffer) {
+enough_memory vk_try_allocate(struct image *images, int n, VkBuffer buffer, VkDeviceMemory *memory) {
     VkDeviceSize offset[n + 1], end = 0;
     VkMemoryRequirements r;
     uint32_t types = ~0u;
@@ -151,15 +176,26 @@ VkDeviceMemory vk_allocate(struct image *images, int n, VkBuffer buffer) {
     }
     VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = end,
                                .memoryTypeIndex = memory_type(types, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)};
-    VkDeviceMemory m;
-    VK(vkAllocateMemory(vk.dev, &ai, NULL, &m));
-    vk.allocated += ai.allocationSize;
+    VkResult result = vkAllocateMemory(vk.dev, &ai, NULL, memory);
+    if (is_missing_memory(result)) {
+        *memory = NULL;
+        for (int i = 0; i < n; i++) vkDestroyImage(vk.dev, images[i].image, NULL);
+        return false;
+    }
+    vk_check(result, "vkAllocateMemory");
+    vk.bytes_allocated_since_start += ai.allocationSize;
     for (int i = 0; i < n; i++) {
-        VK(vkBindImageMemory(vk.dev, images[i].image, m, offset[i]));
+        VK(vkBindImageMemory(vk.dev, images[i].image, *memory, offset[i]));
         create_view(&images[i]);
     }
-    if (buffer) VK(vkBindBufferMemory(vk.dev, buffer, m, offset[n]));
-    return m;
+    if (buffer) VK(vkBindBufferMemory(vk.dev, buffer, *memory, offset[n]));
+    return true;
+}
+
+VkDeviceMemory vk_allocate(struct image *images, int n, VkBuffer buffer) {
+    VkDeviceMemory memory;
+    if (!vk_try_allocate(images, n, buffer, &memory)) die("not enough GPU memory");
+    return memory;
 }
 
 void vk_destroy_images(struct image *images, int n) {
@@ -181,68 +217,83 @@ VkDeviceMemory vk_map(VkBuffer buffer, void **data) {
     return m;
 }
 
-static void open_swapchain(struct output *o, uint32_t w, uint32_t h) {
+static enough_memory open_swapchain(struct output *o, uint32_t w, uint32_t h) {
     VkSurfaceCapabilitiesKHR caps;
     VK(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(gpu, o->surface, &caps));
     VkSwapchainCreateInfoKHR ci = {VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR, .surface = o->surface, .minImageCount = caps.minImageCount,
         .imageFormat = VK_FORMAT_B8G8R8A8_UNORM, .imageColorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR, .imageExtent = {w, h},
         .imageArrayLayers = 1, .imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, .preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR,
         .compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, .presentMode = VK_PRESENT_MODE_FIFO_KHR, .clipped = 1};
-    VK(vkCreateSwapchainKHR(vk.dev, &ci, NULL, &o->swapchain));
+    VkResult result = vkCreateSwapchainKHR(vk.dev, &ci, NULL, &o->swapchain);
+    if (is_missing_memory(result)) return false;
+    vk_check(result, "vkCreateSwapchainKHR");
     VkImage images[MAX_IMAGES];
     o->count = MAX_IMAGES;
-    VK(vkGetSwapchainImagesKHR(vk.dev, o->swapchain, &o->count, images));
+    result = vkGetSwapchainImagesKHR(vk.dev, o->swapchain, &o->count, images);
+    if (is_missing_memory(result)) {
+        vkDestroySwapchainKHR(vk.dev, o->swapchain, NULL);
+        return false;
+    }
+    vk_check(result, "vkGetSwapchainImagesKHR");
     for (uint32_t i = 0; i < o->count; i++) {
         o->image[i] = (struct image){VK_FORMAT_B8G8R8A8_UNORM, w, h, 1, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, images[i], NULL};
         create_view(&o->image[i]);
     }
+    return true;
 }
 
-void vk_open_output(struct output *o, uint32_t w, uint32_t h) {
-    o->stale = 0;
-    if (o->surface) open_swapchain(o, w, h);
-    else {
+static VkCommandBuffer record_timestamp(const struct output *o, bool is_start) {
+    VkCommandBufferAllocateInfo ai = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, .commandPool = pool, .commandBufferCount = 1};
+    VkCommandBufferBeginInfo bi = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_SIMULTANEOUS_USE_BIT};
+    VkCommandBuffer c;
+    VK(vkAllocateCommandBuffers(vk.dev, &ai, &c));
+    VK(vkBeginCommandBuffer(c, &bi));
+    if (is_start) vkCmdResetQueryPool(c, o->start_and_end, 0, 2);
+    vkCmdWriteTimestamp2(c, is_start ? VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT : VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, o->start_and_end, is_start ? 0 : 1);
+    VK(vkEndCommandBuffer(c));
+    return c;
+}
+
+enough_memory vk_open_output(struct output *o, uint32_t w, uint32_t h) {
+    o->out_of_date = o->suboptimal = false;
+    if (is_on_a_monitor(o)) {
+        if (!open_swapchain(o, w, h)) return false;
+    } else {
         o->count = 1;
         o->image[0] = (struct image){VK_FORMAT_B8G8R8A8_UNORM, w, h, 1, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, NULL, NULL};
         o->memory = vk_allocate(o->image, 1, NULL);
     }
     VkQueryPoolCreateInfo qp = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = 2};
-    VK(vkCreateQueryPool(vk.dev, &qp, NULL, &o->stamps));
+    VK(vkCreateQueryPool(vk.dev, &qp, NULL, &o->start_and_end));
     o->frames = 0;
     VkCommandBufferAllocateInfo ai = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, .commandPool = pool, .commandBufferCount = o->count};
-    for (int i = 0; i < 2; i++) VK(vkAllocateCommandBuffers(vk.dev, &ai, o->cmd[i]));
+    for (int i = 0; i < RECORDINGS_OF_AN_IMAGE; i++) VK(vkAllocateCommandBuffers(vk.dev, &ai, o->recording[i]));
     o->variant = 0;
-    ai.commandBufferCount = 2;
-    VK(vkAllocateCommandBuffers(vk.dev, &ai, o->clock));
-    for (int i = 0; i < 2; i++) {
-        VkCommandBufferBeginInfo bi = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_SIMULTANEOUS_USE_BIT};
-        VK(vkBeginCommandBuffer(o->clock[i], &bi));
-        if (!i) vkCmdResetQueryPool(o->clock[i], o->stamps, 0, 2);
-        vkCmdWriteTimestamp2(o->clock[i], i ? VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT : VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, o->stamps, i);
-        VK(vkEndCommandBuffer(o->clock[i]));
-    }
+    o->write_start = record_timestamp(o, true);
+    o->write_end = record_timestamp(o, false);
     VkFenceCreateInfo fi = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, .flags = VK_FENCE_CREATE_SIGNALED_BIT};
     VkSemaphoreCreateInfo si = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
-    for (uint32_t i = 0; i < o->count; i++) VK(vkCreateFence(vk.dev, &fi, NULL, &o->done[i]));
-    for (uint32_t i = 0; o->surface && i < o->count; i++) VK(vkCreateSemaphore(vk.dev, &si, NULL, &o->rendered[i]));
-    for (uint32_t i = 0; o->surface && i <= o->count; i++) VK(vkCreateSemaphore(vk.dev, &si, NULL, &o->acquired[i]));
+    for (uint32_t i = 0; i < o->count; i++) VK(vkCreateFence(vk.dev, &fi, NULL, &o->gpu_is_done[i]));
+    for (uint32_t i = 0; is_on_a_monitor(o) && i < o->count; i++) VK(vkCreateSemaphore(vk.dev, &si, NULL, &o->rendered[i]));
+    for (uint32_t i = 0; is_on_a_monitor(o) && i <= o->count; i++) VK(vkCreateSemaphore(vk.dev, &si, NULL, &o->acquired[i]));
+    return true;
 }
 
 void vk_close_output(struct output *o) {
     VK(vkDeviceWaitIdle(vk.dev));
-    if (o->surface) {
+    if (is_on_a_monitor(o)) {
         for (uint32_t i = 0; i < o->count; i++) vkDestroyImageView(vk.dev, o->image[i].view, NULL);
         vkDestroySwapchainKHR(vk.dev, o->swapchain, NULL);
     } else {
         vk_destroy_images(o->image, 1);
         vkFreeMemory(vk.dev, o->memory, NULL);
     }
-    vkDestroyQueryPool(vk.dev, o->stamps, NULL);
-    for (int i = 0; i < 2; i++) vkFreeCommandBuffers(vk.dev, pool, o->count, o->cmd[i]);
-    vkFreeCommandBuffers(vk.dev, pool, 2, o->clock);
-    for (uint32_t i = 0; i < o->count; i++) vkDestroyFence(vk.dev, o->done[i], NULL);
-    for (uint32_t i = 0; o->surface && i < o->count; i++) vkDestroySemaphore(vk.dev, o->rendered[i], NULL);
-    for (uint32_t i = 0; o->surface && i <= o->count; i++) vkDestroySemaphore(vk.dev, o->acquired[i], NULL);
+    vkDestroyQueryPool(vk.dev, o->start_and_end, NULL);
+    for (int i = 0; i < RECORDINGS_OF_AN_IMAGE; i++) vkFreeCommandBuffers(vk.dev, pool, o->count, o->recording[i]);
+    vkFreeCommandBuffers(vk.dev, pool, 2, (VkCommandBuffer[]){o->write_start, o->write_end});
+    for (uint32_t i = 0; i < o->count; i++) vkDestroyFence(vk.dev, o->gpu_is_done[i], NULL);
+    for (uint32_t i = 0; is_on_a_monitor(o) && i < o->count; i++) vkDestroySemaphore(vk.dev, o->rendered[i], NULL);
+    for (uint32_t i = 0; is_on_a_monitor(o) && i <= o->count; i++) vkDestroySemaphore(vk.dev, o->acquired[i], NULL);
     o->count = 0;
 }
 
@@ -305,15 +356,15 @@ void vk_end_once(VkCommandBuffer c) {
 
 VkCommandBuffer vk_begin(struct output *o, uint32_t i) {
     VkCommandBufferBeginInfo bi = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-    VkCommandBuffer c = o->cmd[o->variant][i];
+    VkCommandBuffer c = o->recording[o->variant][i];
     VK(vkBeginCommandBuffer(c, &bi));
     return c;
 }
 
 void vk_end(struct output *o, uint32_t i) {
-    VkCommandBuffer c = o->cmd[o->variant][i];
+    VkCommandBuffer c = o->recording[o->variant][i];
     vk_barrier(c, o->image[i].image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-               o->surface ? VK_IMAGE_LAYOUT_PRESENT_SRC_KHR : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+               is_on_a_monitor(o) ? VK_IMAGE_LAYOUT_PRESENT_SRC_KHR : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     VK(vkEndCommandBuffer(c));
 }
 
@@ -325,19 +376,20 @@ void vk_label(VkCommandBuffer c, const char *name) {
 
 void vk_barrier(VkCommandBuffer c, VkImage image, VkImageLayout from, VkImageLayout to) {
     const VkPipelineStageFlags2 color = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                                shaders = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+                                shaders = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                                previous_frame_reads_or_image_arrives = shaders | color;
     VkPipelineStageFlags2 stage[2] = {0};
     VkAccessFlags2 access[2] = {0};
     for (int i = 0; i < 2; i++)
         switch (i ? to : from) {
-        // The old content is gone, but the previous frame may still read it, and a swapchain image arrives at this stage.
-        case VK_IMAGE_LAYOUT_UNDEFINED: stage[i] = color | shaders; break;
+        case VK_IMAGE_LAYOUT_UNDEFINED: stage[i] = previous_frame_reads_or_image_arrives; break;
         case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
             stage[i] = color; access[i] = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT; break;
         case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL: stage[i] = shaders; access[i] = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT; break;
         case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL: stage[i] = VK_PIPELINE_STAGE_2_COPY_BIT; access[i] = VK_ACCESS_2_TRANSFER_WRITE_BIT; break;
         case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL: stage[i] = VK_PIPELINE_STAGE_2_COPY_BIT; access[i] = VK_ACCESS_2_TRANSFER_READ_BIT; break;
-        default: break;             // the present semaphore covers VK_IMAGE_LAYOUT_PRESENT_SRC_KHR
+        case VK_IMAGE_LAYOUT_PRESENT_SRC_KHR: break;
+        default: die("no barrier for this image layout");
         }
     VkImageMemoryBarrier2 b = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2, NULL, stage[0], access[0], stage[1], access[1], from, to,
                                VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, image,
@@ -357,55 +409,58 @@ void vk_begin_rendering(VkCommandBuffer c, const struct image *target, VkAttachm
     vkCmdSetScissor(c, 0, 1, &area);
 }
 
+enum { LONG_ENOUGH_TO_SEE_RETURNED_IMAGES_NS = 100000 };
+
+static int acquire_from_swapchain(struct output *o) {
+    uint32_t i;
+    VkSemaphore *spare = &o->acquired[o->count], arrives = *spare;
+    VkResult r = vkAcquireNextImageKHR(vk.dev, o->swapchain, LONG_ENOUGH_TO_SEE_RETURNED_IMAGES_NS, arrives, NULL, &i);
+    if (r == VK_NOT_READY || r == VK_TIMEOUT) return NO_IMAGE;
+    if (r == VK_ERROR_OUT_OF_DATE_KHR) { o->out_of_date = true; return NO_IMAGE; }
+    if (r == VK_SUBOPTIMAL_KHR) o->suboptimal = true; else vk_check(r, "vkAcquireNextImageKHR");
+    *spare = o->acquired[i];
+    o->acquired[i] = arrives;
+    return i;
+}
+
 int vk_acquire(struct output *o) {
-    uint32_t i = 0;
-    if (o->surface) {
-        VkSemaphore free = o->acquired[o->count];
-        // Without explicit sync, the NVIDIA driver does not look for images that the compositor gave back when the timeout
-        // is below 1 us, and the wallpaper stands still after two frames.
-        VkResult r = vkAcquireNextImageKHR(vk.dev, o->swapchain, 100000, free, NULL, &i);
-        if (r == VK_NOT_READY || r == VK_TIMEOUT) return -1;
-        if (r == VK_ERROR_OUT_OF_DATE_KHR) { o->stale = 1; return -1; }
-        if (r == VK_SUBOPTIMAL_KHR) o->stale = 1; else vk_check(r, "vkAcquireNextImageKHR");
-        // The fence below proves that the submission that waited on the output's old semaphore is over.
-        o->acquired[o->count] = o->acquired[i];
-        o->acquired[i] = free;
-    }
-    VK(vkWaitForFences(vk.dev, 1, &o->done[i], 1, UINT64_MAX));
+    int i = is_on_a_monitor(o) ? acquire_from_swapchain(o) : 0;
+    if (i != NO_IMAGE) VK(vkWaitForFences(vk.dev, 1, &o->gpu_is_done[i], 1, UINT64_MAX));
     return i;
 }
 
 void vk_submit(struct output *o, uint32_t i) {
-    VK(vkResetFences(vk.dev, 1, &o->done[i]));
+    VK(vkResetFences(vk.dev, 1, &o->gpu_is_done[i]));
     VkSemaphoreSubmitInfo wait = {VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO, .semaphore = o->acquired[i], .stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT};
     VkSemaphoreSubmitInfo signal = {VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO, .semaphore = o->rendered[i], .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT};
-    // Timestamps make a frame about 2 % longer, so on a monitor only a few frames have them.
-    int timed = !o->surface || o->frames % TIMED_EVERY == 0;
+    bool timed = !is_on_a_monitor(o) || o->frames % FRAMES_BETWEEN_TIMED_ONES == 0;
     o->frames++;
-    VkCommandBufferSubmitInfo ci[] = {{VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, .commandBuffer = o->clock[0]},
-                                      {VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, .commandBuffer = o->cmd[o->variant][i]},
-                                      {VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, .commandBuffer = o->clock[1]}};
-    uint32_t semaphores = o->surface ? 1 : 0;
+    VkCommandBufferSubmitInfo ci[] = {{VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, .commandBuffer = o->write_start},
+                                      {VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, .commandBuffer = o->recording[o->variant][i]},
+                                      {VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, .commandBuffer = o->write_end}};
+    uint32_t semaphores = is_on_a_monitor(o) ? 1 : 0;
     VkSubmitInfo2 si = {VK_STRUCTURE_TYPE_SUBMIT_INFO_2, .waitSemaphoreInfoCount = semaphores, .pWaitSemaphoreInfos = &wait,
                         .commandBufferInfoCount = timed ? 3 : 1, .pCommandBufferInfos = timed ? ci : ci + 1,
                         .signalSemaphoreInfoCount = semaphores, .pSignalSemaphoreInfos = &signal};
-    VK(vkQueueSubmit2(queue, 1, &si, o->done[i]));
-    if (!o->surface) return;
+    VK(vkQueueSubmit2(queue, 1, &si, o->gpu_is_done[i]));
+    if (!is_on_a_monitor(o)) return;
     VkPresentInfoKHR pi = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .waitSemaphoreCount = 1, .pWaitSemaphores = &o->rendered[i],
                            .swapchainCount = 1, .pSwapchains = &o->swapchain, .pImageIndices = &i};
     VkResult r = vkQueuePresentKHR(queue, &pi);
-    if (r == VK_SUBOPTIMAL_KHR || r == VK_ERROR_OUT_OF_DATE_KHR) o->stale = 1; else vk_check(r, "vkQueuePresentKHR");
+    if (r == VK_SUBOPTIMAL_KHR) o->suboptimal = true;
+    else if (r == VK_ERROR_OUT_OF_DATE_KHR) o->out_of_date = true;
+    else vk_check(r, "vkQueuePresentKHR");
 }
 
-double vk_wait(struct output *o, uint32_t i) {
-    VK(vkWaitForFences(vk.dev, 1, &o->done[i], 1, UINT64_MAX));
+double vk_wait_for_gpu_ms(struct output *o, uint32_t i) {
+    VK(vkWaitForFences(vk.dev, 1, &o->gpu_is_done[i], 1, UINT64_MAX));
     return vk_gpu_ms(o);
 }
 
 double vk_gpu_ms(struct output *o) {
     uint64_t t[2];
-    if (!o->frames || vkGetQueryPoolResults(vk.dev, o->stamps, 0, 2, sizeof t, t, sizeof *t, VK_QUERY_RESULT_64_BIT) != VK_SUCCESS) return -1;
-    return (t[1] - t[0]) * ns_per_stamp * 1e-6;
+    if (!o->frames || vkGetQueryPoolResults(vk.dev, o->start_and_end, 0, 2, sizeof t, t, sizeof *t, VK_QUERY_RESULT_64_BIT) != VK_SUCCESS) return GPU_TIME_UNKNOWN;
+    return (t[1] - t[0]) * ns_per_tick * 1e-6;
 }
 
 void vk_read(struct output *o, VkCommandBuffer c, VkBuffer to) {

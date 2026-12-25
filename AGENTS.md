@@ -9,8 +9,9 @@ change has to keep GPU time, video memory, RAM, CPU and wakeups at or below what
   SPIR-V with `glslc` and a cache, `spirv.c` makes the result safe to run.
 - `scenes/` — the scenes that come with boardmarked.
 - `crates/` — Rust: `boardmarked` (library), `boardmarked-cli` (the `boardmarked` command and its MCP server),
-  `boardmarked-gui`. `cargo run --example generate -- DIR` writes the shell completions and the man pages.
-- `skills/` — for agents of the users, not of this project.
+  `boardmarked-gui`. `generate.rs` writes the shell completions and the man pages; `boardmarked.5` comes from
+  `docs/config.md`, so write there only the Markdown it knows.
+- `skills/` — for agents of the users, not of this project. `boardmarked guide` and the MCP tool `guide` print it.
 - `docs/internals.md` — why the code does what looks pointless: driver and compositor traps.
 - `docs/config.md`, `docs/scenes.md`, `docs/ipc.md` — the formats. They are the contract between the parts: change
   the document and every reader of the format in the same commit.
@@ -22,12 +23,21 @@ The config file is the only state. Programs write settings there; the daemon onl
 ```sh
 meson setup build
 ninja -C build
-meson test -C build        # the tests that draw are skipped without a GPU
+meson test -C build
 BOARDMARKED_DATA=$PWD/build build/src/boardmarkedd
 cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
+tools/lint-comments.py
 ```
 
-Some of these tests need a GPU. `tests/look.py` and `tests/cover.py` need a desktop too: run them by hand.
+`ninja` also builds the Rust programs, with a target directory of its own; `-Dgui=false` leaves out the window.
+
+`meson test` needs no GPU, no desktop and no network: `tests/test-daemon.c` runs the real daemon on the fake compositor and
+the fake Hyprland of `tests/desktop.c`, and the software driver lavapipe draws. It is found when it is installed
+(`vulkan-swrast` on Arch, `mesa-vulkan-drivers` elsewhere), or with `-Dsoftware_vulkan=lvp_icd.json`; without it these
+tests are skipped. A new test function there also goes into `cases` in `tests/meson.build`.
+`meson test -C build --suite gpu` runs the tests for the real GPU and the live desktop, `--benchmark --suite gpu` the
+measurements. `meson setup build-asan -Db_sanitize=address,undefined` runs the same tests with sanitizers.
+`SNAPSHOTS=DIR cargo test -p boardmarked-gui -- --ignored draws` draws the window in many states, without a desktop.
 
 ## Rules
 

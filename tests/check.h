@@ -1,4 +1,3 @@
-// Plain checks for the test programs. NDEBUG would remove assert.
 #pragma once
 #include <stdio.h>
 #include <stdlib.h>

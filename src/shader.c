@@ -200,7 +200,7 @@ static struct scene *shader_open(const struct scene_info *info, char *error, siz
     create_layouts(s);
     bool ok = find_needed_images(s, error, size) && create_pipelines(s, &code, error, size);
     free_shaders(&code);
-    for (int i = 0; i < BUFFERS; i++) s->scene.remembers |= s->buffer[i].needs_previous_frame;
+    for (int i = 0; i < BUFFERS; i++) s->scene.needs_previous_frames |= s->buffer[i].needs_previous_frame;
     if (ok) return &s->scene;
     shader_close(&s->scene);
     return NULL;
@@ -280,14 +280,14 @@ static int list_images(struct shader_scene *s, bool kept, struct image **list) {
     return n;
 }
 
-static VkDeviceMemory allocate(struct shader_scene *s, bool kept) {
+static bool allocate(struct shader_scene *s, bool kept, VkDeviceMemory *memory) {
     struct image *list[MAX_LIST], images[MAX_LIST];
     int n = list_images(s, kept, list);
-    if (!n) return NULL;
+    if (!n) return true;
     for (int i = 0; i < n; i++) images[i] = *list[i];
-    VkDeviceMemory memory = vk_allocate(images, n, NULL);
+    if (!vk_try_allocate(images, n, NULL, memory)) return false;
     for (int i = 0; i < n; i++) *list[i] = images[i];
-    return memory;
+    return true;
 }
 
 static void release(struct shader_scene *s, bool kept, VkDeviceMemory *memory) {
@@ -317,7 +317,7 @@ static struct image image_to_draw(const struct buffer *b, int k) {
     return im;
 }
 
-static void create_images(struct shader_scene *s, uint32_t w, uint32_t h) {
+static bool create_images(struct shader_scene *s, uint32_t w, uint32_t h) {
     const VkImageUsageFlags copies = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     bool new_kept = !s->kept_memory || s->kept_for_w != w || s->kept_for_h != h;
     if (new_kept) release(s, true, &s->kept_memory);
@@ -335,15 +335,18 @@ static void create_images(struct shader_scene *s, uint32_t w, uint32_t h) {
         p->image = (struct image){VK_FORMAT_R8G8B8A8_UNORM, p->w, p->h, p->mips ? levels(p->w, p->h) : 1, VK_IMAGE_USAGE_SAMPLED_BIT | copies, NULL, NULL};
     }
     s->black = (struct image){VK_FORMAT_R8G8B8A8_UNORM, 1, 1, 1, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, NULL, NULL};
-    if (new_kept) s->kept_memory = allocate(s, true);
-    s->memory = allocate(s, false);
+    if (new_kept && !allocate(s, true, &s->kept_memory)) return false;
+    if (!allocate(s, false, &s->memory)) {
+        if (new_kept) release(s, true, &s->kept_memory);
+        return false;
+    }
     for (int i = 0; i < BUFFERS; i++) {
         struct buffer *b = &s->buffer[i];
         for (int k = 0; b->used && b->mips && !b->view_of_largest_level[k] && k <= b->reads_itself; k++) b->view_of_largest_level[k] = view_of_largest_level(&b->image[k]);
     }
 
     for (int i = 0; i < s->picture_count; i++) upload_picture(&s->picture[i]);
-    if (!s->needs_black && !(new_kept && s->kept_memory)) return;
+    if (!s->needs_black && !(new_kept && s->kept_memory)) return true;
     VkCommandBuffer c = vk_begin_once();
     if (s->needs_black) {
         clear_image(c, &s->black);
@@ -364,6 +367,7 @@ static void create_images(struct shader_scene *s, uint32_t w, uint32_t h) {
         s->kept_for_w = w;
         s->kept_for_h = h;
     }
+    return true;
 }
 
 static const struct image *image_to_read(const struct shader_scene *s, int pass, int channel, int variant) {
@@ -425,7 +429,8 @@ static void record(struct shader_scene *s, struct output *o, uint32_t image, int
 static void shader_start(struct scene *scene, struct output *o) {
     struct shader_scene *s = (struct shader_scene *)scene;
     s->out = o;
-    create_images(s, o->image[0].w, o->image[0].h);
+    s->scene.out_of_memory = !create_images(s, o->image[0].w, o->image[0].h);
+    if (s->scene.out_of_memory) return;
     write_sets(s);
     for (uint32_t i = 0; i < o->count; i++)
         for (int v = 0; v <= s->alternates; v++) record(s, o, i, v);

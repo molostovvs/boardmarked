@@ -1,11 +1,9 @@
-//! The MCP server: the same actions as the command, described for an agent that does not know boardmarked.
-
 use std::collections::BTreeMap;
 use std::fs;
 
 use boardmarked::ipc;
 use boardmarked::scenes::{self, Scene};
-use boardmarked::{Config, Dirs, Error, Value, shadertoy};
+use boardmarked::{Config, Dirs, Error, Value};
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{CallToolResult, ContentBlock};
 use rmcp::{ServerHandler, ServiceExt, tool, tool_handler, tool_router};
@@ -32,25 +30,27 @@ pub fn serve(dirs: Dirs) -> Result<(), Error> {
 
 #[derive(Deserialize, JsonSchema)]
 struct SceneName {
-    /// Id from list_scenes
+    #[schemars(description = "Id from list_scenes")]
     scene: String,
 }
 
 #[derive(Deserialize, JsonSchema)]
 struct ShowScene {
-    /// Id from list_scenes
+    #[schemars(description = "Id from list_scenes")]
     scene: String,
-    /// Also return the text of scene.toml and the shaders
+    #[schemars(description = "Also return the text of scene.toml and the shaders")]
     #[serde(default)]
     files: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]
 struct ChangeSettings {
-    /// Settings by key, for example {"scene": "orbits", "scenes.orbits.params.color": "#7aa2f7"}
+    #[schemars(
+        description = "Settings by key, for example {\"scene\": \"orbits\", \"scenes.orbits.params.color\": \"#7aa2f7\"}"
+    )]
     #[serde(default)]
     set: BTreeMap<String, Json>,
-    /// Keys to remove, so that their defaults apply again
+    #[schemars(description = "Keys to remove, so that their defaults apply again")]
     #[serde(default)]
     unset: Vec<String>,
 }
@@ -67,37 +67,38 @@ enum Action {
 #[derive(Deserialize, JsonSchema)]
 struct Control {
     action: Action,
-    /// Monitor name from status, for next and previous. Without it, all monitors change
+    #[schemars(description = "Monitor name from status, for next and previous. Without it, all monitors change")]
     output: Option<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
 struct Preview {
-    /// Id from list_scenes
+    #[schemars(description = "Id from list_scenes")]
     scene: String,
-    /// Animation time in seconds, default 5. Compare two times to see the motion
-    seconds: Option<f64>,
-    /// Picture width in pixels, default 960. The picture has the shape of the monitor
+    #[schemars(
+        description = "Another scene to draw on the right, for example the shader that this scene is a port of"
+    )]
+    compare: Option<String>,
+    #[schemars(
+        description = "Animation times, at most 6, default [5]. Each one is a row of the picture. Several times show the motion"
+    )]
+    #[serde(default)]
+    seconds: Vec<f64>,
+    #[schemars(
+        description = "Width of one scene in pixels, default 960, with `compare` 768. The picture has the shape of the monitor"
+    )]
     width: Option<u32>,
-    /// Parameter values to try, without saving them, for example {"color": "#ff0000"}
+    #[schemars(description = "Parameter values to try, without saving them, for example {\"color\": \"#ff0000\"}")]
     #[serde(default)]
     params: BTreeMap<String, Json>,
 }
 
 #[derive(Deserialize, JsonSchema)]
 struct WriteScene {
-    /// Id of a scene of the user, new or existing: lowercase letters, digits and "-"
+    #[schemars(description = "Id of a scene of the user, new or existing: lowercase letters, digits and \"-\"")]
     scene: String,
-    /// Complete content by file name. Files that are not named here stay as they are
+    #[schemars(description = "Complete content by file name. Files that are not named here stay as they are")]
     files: BTreeMap<String, String>,
-}
-
-#[derive(Deserialize, JsonSchema)]
-struct ImportShader {
-    /// Path of a file with shader JSON from Shadertoy or GLSL code with mainImage, the text itself, or a Shadertoy link
-    source: String,
-    /// Name of the scene, for GLSL code that has none
-    name: Option<String>,
 }
 
 type Answer = Result<CallToolResult, CallToolResult>;
@@ -132,8 +133,20 @@ impl Server {
         scenes::find(&self.dirs, name).map_err(failed)
     }
 
-    /// Show what runs on each monitor with its GPU time and errors, and the user's settings.
-    #[tool(annotations(read_only_hint = true))]
+    #[tool(
+        description = "Read this before you write a scene or port a shader: how scenes work, how to make one that looks good and \
+        costs\n\
+        little, how to rebuild a shader from Shadertoy, and the whole format of a scene.",
+        annotations(read_only_hint = true)
+    )]
+    async fn guide(&self) -> Answer {
+        Ok(CallToolResult::success(vec![ContentBlock::text(actions::guide())]))
+    }
+
+    #[tool(
+        description = "Show what runs on each monitor with its GPU time and errors, and the user's settings.",
+        annotations(read_only_hint = true)
+    )]
     async fn status(&self) -> Answer {
         let settings = match Config::load(&self.dirs) {
             Ok(config) => config.to_json(),
@@ -150,8 +163,7 @@ impl Server {
         }
     }
 
-    /// List all scenes with description, tags and parameters.
-    #[tool(annotations(read_only_hint = true))]
+    #[tool(description = "List all scenes with description, tags and parameters.", annotations(read_only_hint = true))]
     async fn list_scenes(&self) -> Answer {
         let list = scenes::list(&self.dirs);
         let brief = |scene: &Scene| {
@@ -165,8 +177,10 @@ impl Server {
         answer(json!({ "scenes": scenes, "broken": list.broken }))
     }
 
-    /// Show one scene: author, license, parameters with ranges, the settings in force, and on request its files.
-    #[tool(annotations(read_only_hint = true))]
+    #[tool(
+        description = "Show one scene: author, license, parameters with ranges, the settings in force, and on request its files.",
+        annotations(read_only_hint = true)
+    )]
     async fn show_scene(&self, Parameters(request): Parameters<ShowScene>) -> Answer {
         let scene = self.scene(&request.scene)?;
         let settings = Config::load(&self.dirs).map_err(failed)?.scene_settings(None, &scene);
@@ -174,9 +188,8 @@ impl Server {
         if request.files {
             for entry in fs::read_dir(&scene.dir).into_iter().flatten().flatten() {
                 let name = entry.file_name().to_string_lossy().into_owned();
-                let text = [".toml", ".frag", ".vert", ".glsl"].iter().any(|end| name.ends_with(end));
-                // Images and compiled files are not text; their names are enough.
-                let content = if text { fs::read_to_string(entry.path()).ok() } else { None };
+                let is_text = [".toml", ".frag", ".vert", ".glsl"].iter().any(|end| name.ends_with(end));
+                let content = if is_text { fs::read_to_string(entry.path()).ok() } else { None };
                 files.insert(name, content);
             }
         }
@@ -187,15 +200,20 @@ impl Server {
         answer(shown)
     }
 
-    /// Change settings of the user. They apply at once. All changes of a call are saved together, or none if one is
-    /// not allowed.
-    ///
-    /// Keys: `scene` (an id, a list of ids to show in turn, or "all"), `every` (time per scene as "90s", "30m", "2h",
-    /// or "0" to change only by hand), `shuffle` (true/false), `fps` (0 to 240, 0 is a still picture), `pause` ("covered",
-    /// "fullscreen" or "never": when to stop drawing). `outputs.NAME.KEY` sets one of these for one monitor;
-    /// `outputs.NAME.enabled` = false leaves a monitor alone. `scenes.ID.fps`, `scenes.ID.speed` (0 to 10),
-    /// `scenes.ID.scale` (0.1 to 1, lower is cheaper and softer) and `scenes.ID.params.PARAM` belong to one scene.
-    #[tool(annotations(idempotent_hint = true, destructive_hint = false))]
+    #[tool(
+        description = "Change settings of the user. They apply at once. All changes of a call are saved together, or none if one \
+        is\n\
+        not allowed.\n\
+        Keys: `scene` (an id, a list of ids to show in turn, or \"all\"), `every` (time per scene as \"90s\", \
+        \"30m\", \"2h\",\n\
+        or \"0\" to change only by hand), `shuffle` (true/false), `fps` (0 to 240, 0 is a still picture), `pause` \
+        (\"covered\",\n\
+        \"fullscreen\" or \"never\": when to stop drawing). `outputs.NAME.KEY` sets one of these for one monitor;\n\
+        `outputs.NAME.enabled` = false leaves a monitor alone. `scenes.ID.fps`, `scenes.ID.speed` (0 to 10),\n\
+        `scenes.ID.scale` (0.1 to 1, lower is cheaper and softer) and `scenes.ID.params.PARAM` belong to one \
+        scene.",
+        annotations(idempotent_hint = true, destructive_hint = false)
+    )]
     async fn change_settings(&self, Parameters(request): Parameters<ChangeSettings>) -> Answer {
         let status = actions::change(&self.dirs, |config| {
             for key in &request.unset {
@@ -215,8 +233,9 @@ impl Server {
         }
     }
 
-    /// Change to the next or previous scene of the list in the setting `scene`, or pause and resume drawing.
-    #[tool]
+    #[tool(
+        description = "Change to the next or previous scene of the list in the setting `scene`, or pause and resume drawing."
+    )]
     async fn control(&self, Parameters(request): Parameters<Control>) -> Answer {
         let action = match request.action {
             Action::Next => "next",
@@ -234,30 +253,39 @@ impl Server {
         answer(ipc::request(&self.dirs, &line).map_err(failed)?)
     }
 
-    /// Draw one frame of a scene and return the picture. The wallpaper itself does not change.
-    #[tool(annotations(read_only_hint = true))]
+    #[tool(
+        description = "Draw a scene at one or several times, alone or beside another scene, and return one picture. The wallpaper \
+        itself\n\
+        does not change.",
+        annotations(read_only_hint = true)
+    )]
     async fn preview(&self, Parameters(request): Parameters<Preview>) -> Answer {
         let scene = self.scene(&request.scene)?;
-        let (screen_width, screen_height) = actions::screen(&self.dirs).unwrap_or((16, 9));
-        let width = request.width.unwrap_or(960).clamp(64, 1920);
+        let (screen_width, screen_height) = actions::first_screen(&self.dirs).unwrap_or((16, 9));
+        let other = request.compare.map(|name| self.scene(&name)).transpose()?;
+        let scenes: Vec<_> = std::iter::once(&scene).chain(&other).collect();
+        let (usual, most) = if other.is_some() { (768, 960) } else { (960, 1920) };
+        let width = request.width.unwrap_or(usual).clamp(64, most);
         let size = (width, (width * screen_height / screen_width).max(1));
         let params = request.params.iter().map(|(name, value)| Ok((name.clone(), setting(value)?)));
         let params = params.collect::<Result<Vec<_>, _>>().map_err(failed)?;
-        let seconds = request.seconds.unwrap_or(5.0);
-        let picture = actions::preview(&self.dirs, &scene, size, seconds, &params).map_err(failed)?;
+        let seconds = if request.seconds.is_empty() { &[5.0] } else { &request.seconds[..] };
+        if seconds.len() > 6 {
+            return Err(failed(Error::new("use at most 6 times in one call")));
+        }
+        let picture = actions::preview(&self.dirs, &scenes, size, seconds, &params).map_err(failed)?;
         Ok(CallToolResult::success(vec![ContentBlock::image(base64(&picture), "image/png")]))
     }
 
-    /// Create a scene or change files of a scene of the user, then compile and measure it. If it is on screen, the
-    /// screen follows at once.
-    ///
-    /// The smallest scene is `scene.toml` with the lines `name = "Pulse"` and `frag = "image.frag"`, and `image.frag`
-    /// with `void mainImage(out vec4 fragColor, in vec2 fragCoord)` as on Shadertoy (iTime, iResolution, iFrame).
-    /// A parameter that the user can set is a table in scene.toml, for example
-    /// `[params.color]` `type = "color"` `default = "#7aa2f7"`, or `type = "float"` (also "int") with `min` and `max`,
-    /// or `type = "bool"`. The shader reads it as `param_color`. Scenes that came with boardmarked cannot be changed: read their files with
-    /// show_scene and write them under a new id.
-    #[tool(annotations(destructive_hint = true))]
+    #[tool(
+        description = "Create a scene or change files of a scene of the user, then compile and measure it. If it is on screen, \
+        the\n\
+        screen follows at once.\n\
+        `guide` has the format. Send all files that belong together in one call. Scenes that came with boardmarked \
+        cannot\n\
+        be changed: read their files with show_scene and write them under a new id.",
+        annotations(destructive_hint = true)
+    )]
     async fn write_scene(&self, Parameters(request): Parameters<WriteScene>) -> Answer {
         let files: Vec<_> = request.files.iter().map(|(name, content)| (name.as_str(), content.as_str())).collect();
         let scene = scenes::write_files(&self.dirs, &request.scene, &files).map_err(failed)?;
@@ -267,34 +295,26 @@ impl Server {
         answer(json!({ "dir": scene.dir, "check": check }))
     }
 
-    /// Compile a scene and measure it at the size of the monitor: GPU milliseconds per frame, video memory, errors
-    /// with file and line. `scale` is the drawing scale at which the scene is cheap: if it is lower than the scale in
-    /// show_scene, set `scenes.ID.scale` to it.
-    #[tool(annotations(read_only_hint = true))]
+    #[tool(
+        description = "Compile a scene and measure it at the size of the monitor: GPU milliseconds per frame, video memory, \
+        errors\n\
+        with file and line. `scale` is the drawing scale at which the scene is cheap: if it is lower than the \
+        scale in\n\
+        show_scene, set `scenes.ID.scale` to it.",
+        annotations(read_only_hint = true)
+    )]
     async fn check_scene(&self, Parameters(request): Parameters<SceneName>) -> Answer {
         let scene = self.scene(&request.scene)?;
         answer(actions::check(&self.dirs, &scene, None).map_err(failed)?)
-    }
-
-    /// Make a scene from a Shadertoy shader, then compile and measure it. `notes` in the answer say what was replaced
-    /// and may look different.
-    ///
-    /// A link uses the Shadertoy.com API and works only with an API key of the user. Without one, pass the JSON or the
-    /// code, or a file with it. Show the scene afterwards with change_settings.
-    #[tool]
-    async fn import_shader(&self, Parameters(request): Parameters<ImportShader>) -> Answer {
-        let shaders = shadertoy::load(&self.dirs, &request.source, request.name.as_deref()).map_err(failed)?;
-        answer(actions::import(&self.dirs, &shaders).map_err(failed)?)
     }
 }
 
 #[tool_handler(
     name = "boardmarked",
     instructions = "boardmarked draws the animated wallpaper of this Linux desktop. A scene is a set of GLSL shaders with \
-        parameters. Start with status and list_scenes. Change what is on screen with change_settings and look at the \
-        result with preview. For a new look, write_scene or import_shader, then correct what check reports and look at \
-        previews at two times. A wallpaper sits behind windows and draws all day: keep it calm, dark enough for text on \
-        top, and below 1 ms of GPU time per frame."
+        parameters. Start with status and list_scenes, and change what is on screen with change_settings. Before you \
+        write a scene or port a shader, call guide and follow it: write_scene and check_scene for errors and cost, \
+        preview to look at the result, again until both are good, then change_settings to show it."
 )]
 impl ServerHandler for Server {}
 

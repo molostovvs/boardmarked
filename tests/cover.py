@@ -1,24 +1,25 @@
 #!/usr/bin/env python3
-"""Cover the wallpaper and change its scene many times, without touching the workspaces.  usage: tests/cover.py [CYCLES] [RAPID_CYCLES]
+import argparse, fcntl, json, os, random, re, socket, statistics, subprocess, sys, tempfile, threading, time
 
-Runs build/src/boardmarkedd on the real compositor against a stand-in for the sockets of Hyprland. Prints the time from
-the "visible" event to the first new frame, and the memory after many cycles. Exits 1 when a resume takes longer than
-40 ms, when the compositor stops showing new frames, when memory or descriptors grow, or when the daemon dies.
-"""
-import fcntl, json, os, random, re, socket, statistics, subprocess, sys, tempfile, threading, time
-
-CYCLES = int(sys.argv[1]) if len(sys.argv) > 1 else 40
-RAPID = int(sys.argv[2]) if len(sys.argv) > 2 else 200
+parser = argparse.ArgumentParser(description="Covers the wallpaper on the real compositor and changes its scene, many times, without touching the workspaces.",
+                                 epilog="BIN names the daemon, GPU_LOCK a file to lock while the test runs.")
+parser.add_argument("cycles", type=int, nargs="?", default=40)
+parser.add_argument("rapid_cycles", type=int, nargs="?", default=200)
+arguments = parser.parse_args()
+CYCLES, RAPID = arguments.cycles, arguments.rapid_cycles
+LONGEST_RESUME_MS = 40
+LARGEST_GROWTH_MB = 2
+FILLS_THE_CACHES_OF_THE_DRIVER, *SHOWS_A_LEAK = range(3)
 wayland = os.path.join(os.environ["XDG_RUNTIME_DIR"], os.environ.get("WAYLAND_DISPLAY", "wayland-0"))
 random.seed(1)
 windows = 1
 outputs = set()
-DAY = 86400 * 10**6
-frames, shown = [], []                # times of attached images and of frame callbacks, us since midnight UTC as in the log
+DAY_US = 86400 * 10**6
+attached_us, shown_us = [], []
 
 
-def clock():
-    return time.time_ns() // 1000 % DAY
+def us_since_midnight_as_in_the_log():
+    return time.time_ns() // 1000 % DAY_US
 
 
 def serve(s):
@@ -37,13 +38,13 @@ def read_log(pipe):
         if m and m[6]:
             outputs.add(m[6])
         elif m:
-            (frames if "attach" in m[5] else shown).append(((int(m[1]) * 60 + int(m[2])) * 60 + int(m[3])) * 10**6 + int(m[4]))
+            (attached_us if "attach" in m[5] else shown_us).append(((int(m[1]) * 60 + int(m[2])) * 60 + int(m[3])) * 10**6 + int(m[4]))
 
 
 def show(n):
     global windows
     windows = n
-    at = clock()
+    at = us_since_midnight_as_in_the_log()
     events.sendall(b"workspace>>1\n")
     return at
 
@@ -71,8 +72,8 @@ def memory():
     return vram, anon, len(os.listdir(f"/proc/{p.pid}/fd"))
 
 
-with tempfile.TemporaryDirectory(dir="/var/tmp") as d, open("/var/tmp/anim-wallpaper/gpu.lock", "w") as lock:
-    fcntl.flock(lock, fcntl.LOCK_EX)  # do not disturb a measurement of another worktree
+with tempfile.TemporaryDirectory(dir="/var/tmp") as d, open(os.environ.get("GPU_LOCK", f"{d}/lock"), "w") as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
     hypr = f"{d}/hypr/x"
     os.makedirs(hypr)
     real = socket.socket(socket.AF_UNIX)
@@ -86,7 +87,7 @@ with tempfile.TemporaryDirectory(dir="/var/tmp") as d, open("/var/tmp/anim-wallp
     threading.Thread(target=serve, args=(ask,), daemon=True).start()
     os.mkdir(f"{d}/boardmarked")
     open(f"{d}/boardmarked/config.toml", "w").write('scene = ["terrain", "terrain"]\nevery = "0"\n')
-    p = subprocess.Popen(["build/src/boardmarkedd"], stderr=subprocess.PIPE, text=True, errors="replace",
+    p = subprocess.Popen([os.environ.get("BIN", "build/src/boardmarkedd")], stderr=subprocess.PIPE, text=True, errors="replace",
                          env=os.environ | {"XDG_RUNTIME_DIR": d, "XDG_CONFIG_HOME": d, "WAYLAND_DISPLAY": wayland, "WAYLAND_DEBUG": "1"})
     threading.Thread(target=read_log, args=(p.stderr,), daemon=True).start()
     try:
@@ -94,36 +95,38 @@ with tempfile.TemporaryDirectory(dir="/var/tmp") as d, open("/var/tmp/anim-wallp
         time.sleep(1.5)
         ms = []
         for i in range(CYCLES):
-            n = len(frames)
+            n = len(attached_us)
             at = show(0)
-            ms.append((wait_for(frames, n, "no frame after the visible event") - at) % DAY / 1000)
-            wait_for(shown, len(shown) + 1, "the compositor does not show the frames")
+            ms.append((wait_for(attached_us, n, "no frame after the visible event") - at) % DAY_US / 1000)
+            wait_for(shown_us, len(shown_us) + 1, "the compositor does not show the frames")
             time.sleep(random.uniform(0.02, 0.2))
             drawing = memory() if i == CYCLES - 1 else None
             show(1)
             time.sleep(random.uniform(0.02, 0.5))
-            n = len(frames)
+            n = len(attached_us)
             time.sleep(0.05)
-            if len(frames) > n:
+            if len(attached_us) > n:
                 sys.exit("a frame while covered")
         print(f"resume ms over {CYCLES} cycles: p50 {statistics.median(ms):.1f}  max {max(ms):.1f}")
         covered = [memory()]
-        for _ in range(3):            # the driver fills its caches in the first part, a leak grows in every part
+        for _ in (FILLS_THE_CACHES_OF_THE_DRIVER, *SHOWS_A_LEAK):
             for i in range(RAPID):
                 show(i % 2)
                 time.sleep(random.uniform(0, 0.04))
             show(0)
-            wait_for(shown, len(shown) + 2, "the compositor does not show the frames")
+            wait_for(shown_us, len(shown_us) + 2, "the compositor does not show the frames")
             for i in range(RAPID):
                 next_scene()
                 time.sleep(random.uniform(0, 0.05))
-            wait_for(shown, len(shown) + 2, "the compositor does not show the frames after a change of the scene")
+            wait_for(shown_us, len(shown_us) + 2, "the compositor does not show the frames after a change of the scene")
             show(1)
             time.sleep(1)
             covered.append(memory())
         print(f"VRAM MiB, anonymous MB, fds: drawing {drawing}  covered {covered[0]}  "
               f"after each {RAPID} rapid changes of both {covered[1:]}")
-        a, b = covered[-2:]
-        sys.exit(max(ms) > 40 or b[0] > covered[0][0] or b[1] > a[1] + 2 or b[2] > a[2])
+        first, *_, before_last, last = covered
+        slow = max(ms) > LONGEST_RESUME_MS
+        grows = last[0] > first[0] or last[1] > before_last[1] + LARGEST_GROWTH_MB or last[2] > before_last[2]
+        sys.exit("a resume takes too long" if slow else "memory or descriptors grow" if grows else 0)
     finally:
         p.kill()

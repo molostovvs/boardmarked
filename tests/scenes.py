@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-import functools, json, os, re, shutil, struct, subprocess, sys, tempfile, unittest, zlib
+import concurrent.futures, functools, json, os, re, shutil, struct, subprocess, sys, tempfile, time, unittest, zlib
 
 DAEMON = os.path.abspath(sys.argv.pop(1))
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GLSLC = shutil.which("glslc")
+SOFTWARE = "lvp" in os.environ.get("VK_DRIVER_FILES", "")
 IMAGE = 'frag = "image.frag"\n'
 GRAY = "void mainImage(out vec4 o, in vec2 f) { o = vec4(f.x / iResolution.x); }\n"
 
@@ -27,7 +28,7 @@ class Scenes(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.dir)
         self.env = {"PATH": os.environ["PATH"], "HOME": self.dir, "XDG_DATA_HOME": f"{self.dir}/data", "XDG_CACHE_HOME": f"{self.dir}/cache",
                     "BOARDMARKED_DATA": f"{self.dir}/shipped"}
-        for name in ("VK_INSTANCE_LAYERS", "VK_LAYER_PATH", "VK_DRIVER_FILES", "VK_ICD_FILENAMES", "XDG_RUNTIME_DIR"):
+        for name in ("VK_INSTANCE_LAYERS", "VK_LAYER_PATH", "VK_DRIVER_FILES", "VK_ICD_FILENAMES", "XDG_RUNTIME_DIR", "LP_NUM_THREADS", "ASAN_OPTIONS", "UBSAN_OPTIONS"):
             if name in os.environ:
                 self.env[name] = os.environ[name]
 
@@ -279,6 +280,7 @@ class Scenes(unittest.TestCase):
         self.assertEqual(self.pixels()(5, 5), (255, 0, 0))
 
     def test_no_cube_maps(self):
+        self.need_gpu()
         why = "Channels are sampler2D: cube maps and 3D textures are not supported"
         for line in ("texture(iChannel0, vec3(1))", "textureLod(iChannel1, vec3(1), 0.0)", "texelFetch(iChannel2, ivec3(1), 0)", "sky(iChannel0)"):
             with self.subTest(line):
@@ -396,33 +398,62 @@ void main() {
         at = self.pixels()
         self.assertEqual([(x, y) for y in range(8) for x in range(16) if any(at(x, y))], [(2, 2)])
 
-    def test_check(self):
+    def check_warns(self, body, warnings):
         self.need_gpu()
-        size = ("--size", "640x360")
-        for body, warnings in [
-            ("o = vec4(0.5 + 0.5 * sin(f.x + iTime));", []),
-            ("o = vec4(0);", ["the picture is black"]),
-            ("o = vec4(0.5);", ["the whole picture has one color"]),
-            ("o = vec4(f.x / iResolution.x);", ["the picture does not move"]),
-        ]:
-            with self.subTest(body):
-                self.scene(IMAGE, image_frag="void mainImage(out vec4 o, in vec2 f) { %s }" % body)
-                result = self.check(*size)
-                self.assertEqual((result["ok"], result["warnings"], result["errors"], result["scale"]), (True, warnings, [], 1))
-                self.assertGreater(result["gpu_ms"], 0)
+        self.scene(IMAGE, image_frag="void mainImage(out vec4 o, in vec2 f) { %s }" % body)
+        result = self.check("--size", "32x18" if SOFTWARE else "640x360")
+        self.assertEqual((result["ok"], result["warnings"], result["errors"]), (True, warnings, []))
+        self.assertGreater(result["gpu_ms"], 0)
+        if not SOFTWARE:
+            self.assertEqual(result["scale"], 1)
 
-    def test_loop_that_does_not_end(self):
+    def test_check_of_a_good_scene(self):
+        self.check_warns("o = vec4(0.5 + 0.5 * sin(f.x + iTime));", [])
+
+    def test_check_of_a_black_picture(self):
+        self.check_warns("o = vec4(0);", ["the picture is black"])
+
+    def test_check_of_one_color(self):
+        self.check_warns("o = vec4(0.5);", ["the whole picture has one color"])
+
+    def test_check_of_a_picture_that_does_not_move(self):
+        self.check_warns("o = vec4(f.x / iResolution.x);", ["the picture does not move"])
+
+    def check_fails(self, body, size, message):
         self.need_gpu()
-        for body, message in [
-            ("float x = f.x; if (f.x < 0.5 * iResolution.x) while (x > 0.0) x += sin(x) + 2.0; o = vec4(x);", "^a loop does not end in (49|50|51)\\.[0-9] % of the pixels$"),
-            ("float x; for (int i = 0; i < 60000; i++) for (int k = 0; k < 60; k++) x += texture(iChannel0, f * x).x + sin(x + f.x); o = vec4(x);", "^(too slow|a loop)"),
-        ]:
-            with self.subTest(body):
-                self.scene(IMAGE, image_frag="void mainImage(out vec4 o, in vec2 f) { %s }" % body)
-                result = self.check()
-                self.assertFalse(result["ok"])
-                self.assertRegex(result["errors"][0]["message"], message)
+        self.scene(IMAGE, image_frag="void mainImage(out vec4 o, in vec2 f) { %s }" % body)
+        result = self.check("--size", size)
+        self.assertFalse(result["ok"])
+        self.assertRegex(result["errors"][0]["message"], message)
+
+    def test_check_finds_a_loop_that_does_not_end(self):
+        body = "float x = f.x; if (f.x < 0.5 * iResolution.x) while (x > 0.0) x += sin(x) + 2.0; o = vec4(x);"
+        about_half = "4[6-9]|5[0-4]" if SOFTWARE else "49|50|51"
+        self.check_fails(body, "32x16" if SOFTWARE else "3440x1440", f"^a loop does not end in ({about_half})\\.[0-9] % of the pixels$")
+
+    def test_check_finds_a_slow_scene(self):
+        self.check_fails("float x; for (int i = 0; i < 60000; i++) for (int k = 0; k < 60; k++) x += texture(iChannel0, f * x).x + sin(x + f.x); o = vec4(x);",
+                         "32x16" if SOFTWARE else "3440x1440", "^(too slow|a loop)")
+
+
+def run_in_parallel(tests, workers):
+    def run(test):
+        result, began = unittest.TestResult(), time.monotonic()
+        test.run(result)
+        return test, result, time.monotonic() - began
+
+    failed = False
+    with concurrent.futures.ThreadPoolExecutor(workers) as pool:
+        for test, result, seconds in pool.map(run, tests):
+            print(f"{seconds:6.2f} s  {'ok' if result.wasSuccessful() else 'FAILED'}  {test.id()}{'  skipped: ' + result.skipped[0][1] if result.skipped else ''}")
+            for where, trace in result.failures + result.errors:
+                print(f"{where}\n{trace}")
+            failed |= not result.wasSuccessful()
+    return failed
 
 
 if __name__ == "__main__":
-    unittest.main(verbosity=1)
+    names = [f"{__name__}.Scenes.{name}" for name in sys.argv[1:]]
+    suite = unittest.defaultTestLoader.loadTestsFromNames(names) if names else unittest.defaultTestLoader.loadTestsFromTestCase(Scenes)
+    flat = [t for part in suite for t in (part if isinstance(part, unittest.TestSuite) else [part])]
+    sys.exit(run_in_parallel(flat, min(16, 2 * os.cpu_count()) if SOFTWARE else 1))

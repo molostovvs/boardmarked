@@ -39,6 +39,7 @@ static bool open_scene(void) {
 static void start(int w, int h) {
     vk_open_output(&out, w, h);
     scene->type->start(scene, &out);
+    if (scene->out_of_memory) die("not enough GPU memory for the images of this scene");
 }
 
 static void stop(void) {
@@ -51,7 +52,7 @@ static double draw_gpu_ms(int64_t frame, double seconds) {
     int image = vk_acquire(&out);
     scene->type->frame(scene, image, &(struct moment){seconds, 1 / fps, fps, frame});
     vk_submit(&out, image);
-    return vk_wait(&out, image);
+    return vk_wait_for_gpu_ms(&out, image);
 }
 
 static void set_param(const char *text) {
@@ -114,7 +115,7 @@ static int render(int w, int h, const char *prefix, char **times, int count) {
     int64_t frame = 0;
     for (double last = 0, t; count--; last = t, times++) {
         t = atof(*times);
-        int64_t frames_between = scene->remembers ? lround(fmin(t > last ? t - last : t, HISTORY_SECONDS) * fps) - (frame && t > last) : 0;
+        int64_t frames_between = scene->needs_previous_frames ? lround(fmin(t > last ? t - last : t, HISTORY_SECONDS) * fps) - (frame && t > last) : 0;
         for (; frames_between > 0; frames_between--) draw_gpu_ms(frame++, t - frames_between / fps);
         draw_gpu_ms(frame++, t);
         read_pixels(&r);
@@ -236,9 +237,9 @@ static int measure_scene(FILE *to, int full_w, int full_h) {
     int w, h, sw, sh;
     size_at(scales ? info.scale : 1, full_w, full_h, &w, &h);
     vk_open_output(&out, w, h);
-    uint64_t before = vk.allocated;
+    uint64_t before = vk.bytes_allocated_since_start;
     scene->type->start(scene, &out);
-    double vram_mb = (vk.allocated - before) / 1048576.0;
+    double vram_mb = (vk.bytes_allocated_since_start - before) / 1048576.0;
     stop();
 
     const int growing_widths[] = {64, 240, 720, 1720, w};
@@ -351,5 +352,6 @@ int offscreen(int argc, char **argv) {
     struct shaders shaders;
     if (!scene_passes(&info, &passes, error, sizeof error) || !compile_shaders(&info, &passes, true, &shaders, error, sizeof error)) die(error);
     if (!pack_shaders(&shaders, words[1])) die("cannot write the file");
+    free_shaders(&shaders);
     return 0;
 }

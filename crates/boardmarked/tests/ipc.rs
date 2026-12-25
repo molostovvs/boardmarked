@@ -7,8 +7,7 @@ use std::thread;
 use boardmarked::{Error, ipc};
 use common::Home;
 
-/// Answers one request as the daemon does: one line in, one line out, then the end of the connection.
-fn answer(home: &Home, answer: &'static str) -> thread::JoinHandle<String> {
+fn answer_once(home: &Home, answer: &'static str) -> thread::JoinHandle<String> {
     let listener = UnixListener::bind(&home.dirs.socket).unwrap();
     thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
@@ -22,7 +21,7 @@ fn answer(home: &Home, answer: &'static str) -> thread::JoinHandle<String> {
 #[test]
 fn a_request_returns_the_status() {
     let home = Home::new("ipc_status");
-    let daemon = answer(
+    let daemon = answer_once(
         &home,
         r#"{"version": "0.1.0", "pid": 4242, "config": "/c", "error": null, "outputs": [{"name": "DP-1",
             "width": 3440, "height": 1440, "refresh": 144.0, "scene": "orbits", "state": "running", "fps": 30.0,
@@ -37,7 +36,7 @@ fn a_request_returns_the_status() {
 #[test]
 fn a_refused_request_is_an_error() {
     let home = Home::new("ipc_refused");
-    let daemon = answer(&home, r#"{"error": "unknown request: foo"}"#);
+    let daemon = answer_once(&home, r#"{"error": "unknown request: foo"}"#);
     let error = ipc::request(&home.dirs, "foo").unwrap_err();
     assert_eq!(error, Error::new("unknown request: foo"));
     daemon.join().unwrap();

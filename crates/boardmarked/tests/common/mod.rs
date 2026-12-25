@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 
 use boardmarked::Dirs;
 
-/// A home directory of its own for one test, with the scenes `terrain` and `orbits`.
 pub struct Home {
     pub root: PathBuf,
     pub dirs: Dirs,
@@ -18,7 +17,6 @@ impl Home {
             user_scenes: root.join("user"),
             system_scenes: root.join("system"),
             socket: root.join("socket"),
-            shadertoy_key: root.join("shadertoy-key"),
         };
         let home = Home { root, dirs };
         home.write("system/terrain/scene.toml", "name = \"Terrain\"\nengine = \"terrain\"\n");

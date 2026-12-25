@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.molostovvs.boardmarked</id>
+  <name>boardmarked</name>
+  <summary>Animated wallpaper for Wayland</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-or-later</project_license>
+  <developer id="io.github.molostovvs">
+    <name>boardmarked contributors</name>
+  </developer>
+  <description>
+    <p>
+      boardmarked draws an animated wallpaper with Vulkan. It stops while a window covers the wallpaper, so it costs
+      nothing when nobody sees it.
+    </p>
+    <ul>
+      <li>Scenes with colors and other settings that change at once</li>
+      <li>Your own scenes from GLSL shaders, with the rules of Shadertoy</li>
+      <li>Different scenes on each monitor, and playlists</li>
+      <li>A command and an MCP server for AI agents</li>
+    </ul>
+    <p>It needs a compositor with wlr-layer-shell, for example Hyprland, Sway or niri, and a Vulkan 1.3 driver.</p>
+  </description>
+  <launchable type="desktop-id">boardmarked.desktop</launchable>
+  <icon type="stock">boardmarked</icon>
+  <url type="homepage">https://github.com/molostovvs/boardmarked</url>
+  <url type="bugtracker">https://github.com/molostovvs/boardmarked/issues</url>
+  <url type="vcs-browser">https://github.com/molostovvs/boardmarked</url>
+  <provides>
+    <binary>boardmarked</binary>
+    <binary>boardmarkedd</binary>
+    <binary>boardmarked-gui</binary>
+  </provides>
+  <categories>
+    <category>Settings</category>
+    <category>DesktopSettings</category>
+  </categories>
+  <keywords>
+    <keyword>wallpaper</keyword>
+    <keyword>background</keyword>
+    <keyword>shader</keyword>
+    <keyword>shadertoy</keyword>
+  </keywords>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-26"/>
+  </releases>
+</component>

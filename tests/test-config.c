@@ -1,4 +1,3 @@
-// The config file of docs/config.md: values, precedence, and the error of every kind of mistake.
 #include "check.h"
 #include "config.h"
 #include <math.h>
@@ -140,10 +139,18 @@ static void values(void) {
     CHECK(s.every == 0);
     CHECK_STR(list(s), "/home/me/My Scene ");
     config_free(&c);
-    c = parse("every = \"5m\"\nfps = 0\nscene = \"all\"");
+    c = parse("every = \"5m\"\nfps = 0");
     s = config_monitor(&c, "X");
     CHECK(s.every == 300 && config_fps(&c, "X", &(struct scene_info){.id = "a", .fps = 30}) == 0);
-    CHECK_STR(list(s), "broken orbits ");       // from params(); there is no installed scene here
+    list(s);
+    config_free(&c);
+}
+
+static void all_names_every_scene_directory(void) {
+    write_scene("orbits", "engine = \"terrain\"\n");
+    write_scene("broken", "engine = ");
+    struct config c = parse("scene = \"all\"");
+    CHECK_STR(list(config_monitor(&c, "X")), "broken orbits ");
     config_free(&c);
 }
 
@@ -156,6 +163,7 @@ int main(void) {
     precedence();
     params();
     values();
+    all_names_every_scene_directory();
     mistakes();
     snprintf(command, sizeof command, "rm -r '%s'", dir);
     CHECK(!system(command));
