@@ -21,5 +21,5 @@ label = "Number of heights with a line"
 vert = "map.vert"
 frag = "map.frag"
 topology = "triangle-strip"
-vertices = 578           # a row of 288 cells
+vertices = 578
 instances = 120

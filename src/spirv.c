@@ -14,31 +14,28 @@ enum { OpName = 5, OpExtInst = 12, OpTypeVoid = 19, OpTypeBool = 20, OpTypePoint
        OpReturn = 253, OpReturnValue = 254, OpUnreachable = 255 };
 enum { STORAGE_FUNCTION = 7, NO_CONTRACTION = 42, FRACT = 10 };
 
-// What is known about an id.
 struct id {
-    uint32_t pointee, null;            // of a pointer type: the type behind it; of a type: the new id of its zero
-    const uint32_t *constant, *label;  // the instruction that defines it
-    uint32_t stores;                   // of a variable; many when something else than a load or a store uses it
-    uint32_t passes;                   // of the label of a short loop: how often it runs
-    uint32_t base;                     // of a pointer into a variable: the variable
-    const uint32_t *parameters;        // of a function
-    bool exact;                        // its value goes into a fract()
+    uint32_t pointee, zero;
+    const uint32_t *constant_definition, *label_definition;
+    uint32_t stores_and_unknown_uses;
+    uint32_t short_loop_passes;
+    uint32_t variable_behind_pointer;
+    const uint32_t *first_parameter;
+    bool goes_into_fract;
 };
 
 static uint32_t op(const uint32_t *w) { return *w & 0xffff; }
 static const uint32_t *next(const uint32_t *w) { return w + (*w >> 16); }
 static float as_float(uint32_t v) { float f; memcpy(&f, &v, 4); return f; }
 
-// How often `for (i = A; i < B; i += C)` runs, or 0 when it is another kind of loop or longer than SHORT_LOOP. `before` is
-// the last store before the loop. The driver can unroll such a loop, but not when each pass through it is counted.
-static uint32_t count_passes(const struct id *ids, const uint32_t *before, const uint32_t *merge) {
-    const uint32_t *label = next(next(merge)), *load = next(label), *test = next(load), *step = ids[merge[2]].label;
-    if (op(next(merge)) != OpBranch || op(load) != OpLoad || op(next(test)) != OpBranchConditional || !step || op(before) != OpStore) return 0;
+static uint32_t passes_of_short_counting_loop(const struct id *ids, const uint32_t *store_before_loop, const uint32_t *merge) {
+    const uint32_t *label = next(next(merge)), *load = next(label), *test = next(load), *step = ids[merge[2]].label_definition;
+    if (op(next(merge)) != OpBranch || op(load) != OpLoad || op(next(test)) != OpBranchConditional || !step || op(store_before_loop) != OpStore) return 0;
     const uint32_t *again = next(step), *add = next(again), *store = next(add);
-    uint32_t i = before[1];
-    if (load[3] != i || ids[i].stores != 2 || op(again) != OpLoad || again[3] != i || op(store) != OpStore || store[1] != i ||
+    uint32_t i = store_before_loop[1];
+    if (load[3] != i || ids[i].stores_and_unknown_uses != 2 || op(again) != OpLoad || again[3] != i || op(store) != OpStore || store[1] != i ||
         op(add) < OpIAdd || op(add) > OpFSub || store[2] != add[2] || add[3] != again[2] || *test >> 16 != 5 || test[3] != load[2]) return 0;
-    const uint32_t *first = ids[before[2]].constant, *end = ids[test[4]].constant, *by = ids[add[4]].constant;
+    const uint32_t *first = ids[store_before_loop[2]].constant_definition, *end = ids[test[4]].constant_definition, *by = ids[add[4]].constant_definition;
     if (!first || !end || !by) return 0;
     bool real = op(add) == OpFAdd || op(add) == OpFSub, minus = op(add) == OpISub || op(add) == OpFSub;
     int64_t whole = (int32_t)first[3];
@@ -67,48 +64,48 @@ static bool is_arithmetic(const uint32_t *w) {
     return op(w) == OpFNegate || op(w) == OpFAdd || op(w) == OpFSub || op(w) == OpFMul || op(w) == OpFDiv || (op(w) >= OpFRem && op(w) <= OpDot);
 }
 
-// Instructions with a type, a result and operands, through which a value can go.
-static bool passes_on(const uint32_t *w) {
+static bool result_depends_on_operands(const uint32_t *w) {
     uint32_t o = op(w);
     return o == OpExtInst || o == OpFunctionCall || o == OpLoad || o == OpAccessChain || (o >= OpVectorExtractDynamic && o <= OpCopyObject) ||
            (o >= OpConvertFToU && o <= OpDot) || o == OpSelect || o == OpPhi;
 }
 
 static bool mark(struct id *ids, uint32_t bound, uint32_t id) {
-    if (id >= bound || ids[id].exact) return false;
-    return ids[id].exact = true;
+    if (id >= bound || ids[id].goes_into_fract) return false;
+    return ids[id].goes_into_fract = true;
 }
 
-// Marks every value that can go into a fract(), across variables and functions.
-static void find_exact(struct id *ids, uint32_t bound, const uint32_t *code, const uint32_t *end) {
+static void mark_values_going_into_fract(struct id *ids, uint32_t bound, const uint32_t *code, const uint32_t *end) {
     const uint32_t **list = malloc((end - code) * sizeof *list);
     size_t n = 0;
     for (const uint32_t *w = code + 5; w < end; w = next(w)) {
         list[n++] = w;
-        if (op(w) == OpFunction) ids[w[2]].parameters = next(w);
-        if (op(w) == OpAccessChain) ids[w[2]].base = ids[w[3]].base ? ids[w[3]].base : w[3];
+        if (op(w) == OpFunction) ids[w[2]].first_parameter = next(w);
+        if (op(w) == OpAccessChain) ids[w[2]].variable_behind_pointer = ids[w[3]].variable_behind_pointer ? ids[w[3]].variable_behind_pointer : w[3];
     }
     bool changed = true;
     while (changed) {
         changed = false;
-        for (size_t i = n; i--;) {          // backwards, because operands are mostly defined before their use
+        for (size_t i = n; i--;) {
             const uint32_t *w = list[i];
             if (op(w) == OpExtInst && w[4] == FRACT) changed |= mark(ids, bound, w[5]);
-            if (op(w) == OpFMod && ids[w[4]].constant && as_float(ids[w[4]].constant[3]) == 1) changed |= mark(ids, bound, w[3]);
-            if (op(w) == OpStore && ids[ids[w[1]].base ? ids[w[1]].base : w[1]].exact) changed |= mark(ids, bound, w[2]);
-            // Some of the words are numbers and not ids. Marking the id with that number costs nothing but speed.
-            if (passes_on(w) && ids[w[2]].exact) for (uint32_t k = 3; k < *w >> 16; k++) changed |= mark(ids, bound, w[k]);
+            if (op(w) == OpFMod && ids[w[4]].constant_definition && as_float(ids[w[4]].constant_definition[3]) == 1) changed |= mark(ids, bound, w[3]);
+            if (op(w) == OpStore && ids[ids[w[1]].variable_behind_pointer ? ids[w[1]].variable_behind_pointer : w[1]].goes_into_fract) changed |= mark(ids, bound, w[2]);
+            for (uint32_t k = 3; result_depends_on_operands(w) && ids[w[2]].goes_into_fract && k < *w >> 16; k++) {
+                uint32_t id_or_number = w[k];
+                changed |= mark(ids, bound, id_or_number);
+            }
             if (op(w) != OpFunctionCall) continue;
-            const uint32_t *p = ids[w[3]].parameters;
+            const uint32_t *p = ids[w[3]].first_parameter;
             for (uint32_t k = 4; k < *w >> 16; k++, p = next(p)) {
-                if (ids[p[2]].exact) changed |= mark(ids, bound, w[k]);
-                if (ids[w[k]].exact) changed |= mark(ids, bound, p[2]);
+                if (ids[p[2]].goes_into_fract) changed |= mark(ids, bound, w[k]);
+                if (ids[w[k]].goes_into_fract) changed |= mark(ids, bound, p[2]);
             }
         }
         uint32_t function = 0;
         for (size_t i = 0; i < n; i++) {
             if (op(list[i]) == OpFunction) function = list[i][2];
-            if (op(list[i]) == OpReturnValue && ids[function].exact) changed |= mark(ids, bound, list[i][1]);
+            if (op(list[i]) == OpReturnValue && ids[function].goes_into_fract) changed |= mark(ids, bound, list[i][1]);
         }
     }
     free(list);
@@ -116,10 +113,9 @@ static void find_exact(struct id *ids, uint32_t bound, const uint32_t *code, con
 
 struct writer { uint32_t *to, bound; };
 
-// Gives the zero of a type an id. Returns how many words its definition needs.
-static size_t need_null(struct id *type, struct writer *w) {
-    if (type->null) return 0;
-    type->null = w->bound++;
+static size_t words_to_define_zero_of(struct id *type, struct writer *w) {
+    if (type->zero) return 0;
+    type->zero = w->bound++;
     return 3;
 }
 
@@ -130,8 +126,7 @@ static void put(struct writer *w, const uint32_t *words, uint32_t n) {
     w->to += n;
 }
 
-// bm_loops += amount. Returns the id of the sum.
-static uint32_t count(struct writer *w, uint32_t type, uint32_t counter, uint32_t amount) {
+static uint32_t add_to_loop_counter(struct writer *w, uint32_t type, uint32_t counter, uint32_t amount) {
     uint32_t old = w->bound++, sum = w->bound++;
     PUT(w, OpLoad, type, old, counter);
     PUT(w, OpIAdd, type, sum, old, amount);
@@ -139,7 +134,7 @@ static uint32_t count(struct writer *w, uint32_t type, uint32_t counter, uint32_
     return sum;
 }
 
-uint32_t *patch_spirv(const uint32_t *code, size_t words, size_t *size) {
+uint32_t *patch_spirv(const uint32_t *code, size_t words, size_t *patched_bytes) {
     const uint32_t *end = code + words;
     struct id *ids = calloc(code[3], sizeof *ids);
     struct writer out = {NULL, code[3]};
@@ -151,36 +146,35 @@ uint32_t *patch_spirv(const uint32_t *code, size_t words, size_t *size) {
         case OpTypeVoid: void_type = w[1]; break;
         case OpTypeBool: bool_type = w[1]; break;
         case OpTypePointer: ids[w[1]].pointee = w[3]; break;
-        case OpConstant: if (*w >> 16 == 4) ids[w[2]].constant = w; break;
-        case OpLabel: ids[w[1]].label = w; break;
-        case OpStore: ids[w[1]].stores++; break;
-        case OpAccessChain: ids[w[3]].stores += 3; break;
-        case OpFunctionCall: for (uint32_t i = 4; i < *w >> 16; i++) ids[w[i]].stores += 3; break;
+        case OpConstant: if (*w >> 16 == 4) ids[w[2]].constant_definition = w; break;
+        case OpLabel: ids[w[1]].label_definition = w; break;
+        case OpStore: ids[w[1]].stores_and_unknown_uses++; break;
+        case OpAccessChain: ids[w[3]].stores_and_unknown_uses += 3; break;
+        case OpFunctionCall: for (uint32_t i = 4; i < *w >> 16; i++) ids[w[i]].stores_and_unknown_uses += 3; break;
         case OpVariable:
             if (w[2] == counter) uint_type = ids[w[1]].pointee;
             if (w[3] != STORAGE_FUNCTION || *w >> 16 != 4) break;
-            added += 1 + need_null(&ids[ids[w[1]].pointee], &out);
+            added += 1 + words_to_define_zero_of(&ids[ids[w[1]].pointee], &out);
             break;
         case OpFunction: returns = w[1]; break;
-        case OpUnreachable: if (returns != void_type) added += 1 + need_null(&ids[returns], &out); break;
+        case OpUnreachable: if (returns != void_type) added += 1 + words_to_define_zero_of(&ids[returns], &out); break;
         case OpLoopMerge: added += 40; break;
         default: if (is_arithmetic(w)) added += 3;
         }
 
-    find_exact(ids, code[3], code, end);
+    mark_values_going_into_fract(ids, code[3], code, end);
 
-    // The two instructions before OpLoopMerge are the label of the loop and the branch to it.
     uint32_t amounts[SHORT_LOOP + 1] = {0};
-    const uint32_t *last[3] = {code + 5, code + 5, code + 5};
+    const uint32_t *store = code + 5, *loop_branch = code + 5, *loop_label = code + 5;
     for (const uint32_t *w = code + 5; w < end; w = next(w)) {
-        uint32_t n = op(w) == OpLoopMerge ? count_passes(ids, last[0], w) : 0;
+        uint32_t n = op(w) == OpLoopMerge ? passes_of_short_counting_loop(ids, store, w) : 0;
         if (n) {
-            ids[last[2][1]].passes = n;
+            ids[loop_label[1]].short_loop_passes = n;
             if (!amounts[n]) { amounts[n] = out.bound++; added += 4; }
         }
-        last[0] = last[1];
-        last[1] = last[2];
-        last[2] = w;
+        store = loop_branch;
+        loop_branch = loop_label;
+        loop_label = w;
     }
 
     uint32_t *result = out.to = malloc((words + added) * 4), one = out.bound++, limit = out.bound++;
@@ -191,11 +185,11 @@ uint32_t *patch_spirv(const uint32_t *code, size_t words, size_t *size) {
     for (const uint32_t *w = code + 5, *label = NULL; w < end; w = next(w)) {
         if (!decorated && (op(w) == OpDecorate || op(w) == OpTypeVoid)) {
             decorated = true;
-            for (const uint32_t *v = w; v < end; v = next(v)) if (is_arithmetic(v) && ids[v[2]].exact) PUT(&out, OpDecorate, v[2], NO_CONTRACTION);
+            for (const uint32_t *v = w; v < end; v = next(v)) if (is_arithmetic(v) && ids[v[2]].goes_into_fract) PUT(&out, OpDecorate, v[2], NO_CONTRACTION);
         }
         if (op(w) == OpFunction && !constants) {
             constants = true;
-            for (uint32_t t = 0; t < code[3]; t++) if (ids[t].null) PUT(&out, OpConstantNull, t, ids[t].null);
+            for (uint32_t t = 0; t < code[3]; t++) if (ids[t].zero) PUT(&out, OpConstantNull, t, ids[t].zero);
             if (new_bool) PUT(&out, OpTypeBool, bool_type);
             PUT(&out, OpConstant, uint_type, one, 1);
             PUT(&out, OpConstant, uint_type, limit, LOOP_LIMIT);
@@ -203,21 +197,20 @@ uint32_t *patch_spirv(const uint32_t *code, size_t words, size_t *size) {
         }
         if (op(w) == OpLabel) label = w;
         if (op(w) == OpFunction) returns = w[1];
-        // What follows `while (true)` without a break: it can be reached now.
         if (op(w) == OpUnreachable) {
             if (returns == void_type) put(&out, (uint32_t[]){OpReturn}, 1);
-            else PUT(&out, OpReturnValue, ids[returns].null);
+            else PUT(&out, OpReturnValue, ids[returns].zero);
             continue;
         }
         if (op(w) == OpVariable && w[3] == STORAGE_FUNCTION && *w >> 16 == 4) {
-            PUT(&out, OpVariable, w[1], w[2], w[3], ids[ids[w[1]].pointee].null);
+            PUT(&out, OpVariable, w[1], w[2], w[3], ids[ids[w[1]].pointee].zero);
             continue;
         }
-        // The way into a short loop; the other branch to its label comes from the end of the loop.
-        if (op(w) == OpBranch && op(next(w)) == OpLabel && next(w)[1] == w[1] && ids[w[1]].passes)
-            count(&out, uint_type, counter, amounts[ids[w[1]].passes]);
-        if (op(w) == OpLoopMerge && op(next(w)) == OpBranch && !ids[label[1]].passes) {
-            uint32_t sum = count(&out, uint_type, counter, one), over = out.bound++, leave = w[1];
+        bool enters_short_loop = op(w) == OpBranch && op(next(w)) == OpLabel && next(w)[1] == w[1] && ids[w[1]].short_loop_passes;
+        if (enters_short_loop)
+            add_to_loop_counter(&out, uint_type, counter, amounts[ids[w[1]].short_loop_passes]);
+        if (op(w) == OpLoopMerge && op(next(w)) == OpBranch && !ids[label[1]].short_loop_passes) {
+            uint32_t sum = add_to_loop_counter(&out, uint_type, counter, one), over = out.bound++, leave = w[1];
             PUT(&out, OpUGreaterThan, bool_type, over, sum, limit);
             put(&out, w, *w >> 16);
             w = next(w);
@@ -228,6 +221,6 @@ uint32_t *patch_spirv(const uint32_t *code, size_t words, size_t *size) {
     }
     result[3] = out.bound;
     free(ids);
-    *size = (out.to - result) * 4;
+    *patched_bytes = (out.to - result) * 4;
     return result;
 }

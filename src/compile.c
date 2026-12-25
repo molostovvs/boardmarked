@@ -17,8 +17,8 @@ extern char **environ;
 
 enum { MAX_INCLUDES = 8, MAX_SOURCE = 4 << 20, CACHE_BYTES = 32 << 20 };
 
-// Part of the key. Raise the number when patch_spirv() changes.
-static const char options[] = "-O0 --target-env=vulkan1.3 patch 4";
+#define PATCH_VERSION "4"
+static const char compiler_options_and_patch_version[] = "-O0 --target-env=vulkan1.3 patch " PATCH_VERSION;
 
 struct job { struct shader *shader; const char *file; char *text; size_t length; bool vertex; pid_t pid; int in, out, err; };
 
@@ -36,8 +36,7 @@ static char *read_file(const char *path, size_t *size) {
 
 static bool in_word(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'; }
 
-// Finds a word outside of comments.
-static bool has_word(const char *s, const char *word) {
+static bool has_word_outside_comments(const char *s, const char *word) {
     size_t n = strlen(word);
     while (*s) {
         if (s[0] == '/' && s[1] == '/') s += strcspn(s, "\n");
@@ -62,8 +61,7 @@ static bool defines(const char *s, const char *name) {
     return false;
 }
 
-// Copies a file of the scene to `out` with its includes in place. #line keeps the author's file names and lines.
-static bool expand(FILE *out, const struct scene_info *info, const char *file, int depth, char *error, size_t size) {
+static bool write_with_includes(FILE *out, const struct scene_info *info, const char *file, int depth, char *error, size_t size) {
     char path[PATH_MAX + 256];
     size_t length;
     snprintf(path, sizeof path, "%s/%s", info->dir, file);
@@ -90,7 +88,7 @@ static bool expand(FILE *out, const struct scene_info *info, const char *file, i
                 snprintf(error, size, "%s/%s:%d: there is no file \"%s\"", info->id, file, line, name);
                 ok = false;
             } else {
-                ok = expand(out, info, name, depth + 1, error, size);
+                ok = write_with_includes(out, info, name, depth + 1, error, size);
                 fprintf(out, "\n#line %d \"%s/%s\"\n", line + 1, info->id, file);
             }
         } else fwrite(s, 1, end - s, out);
@@ -118,36 +116,31 @@ static void write_prelude(FILE *out, const struct scene_info *info) {
           "uint bm_loops = 0u;\n", out);
 }
 
-// Names that a WebGL shader may use for its own things, but that are keywords here.
-static const char *const reserved[] = {"active", "buffer", "common", "filter", "half", "input", "output", "precise", "resource", "sample",
+static const char *const keywords_only_in_vulkan[] = {"active", "buffer", "common", "filter", "half", "input", "output", "precise", "resource", "sample",
     "sampler", "samplerBuffer", "samplerShadow", "shared", "subpassInput", "subroutine", "texture1D", "texture3D", "textureBuffer", "textureCube"};
 
 static void define(FILE *out, const char *user, const char *name, const char *value) {
     if (!defines(user, name)) fprintf(out, "#define %s %s\n", name, value);
 }
 
-// What differs between WebGL and Vulkan, for shaders with mainImage.
-static void write_webgl(FILE *out, const char *user, const struct pass *p) {
+static void write_webgl_rules(FILE *out, const char *user, const struct pass *p) {
     bool screen = p->target == SCREEN;
     fputs("const float iSampleRate = 44100.0;\n"
-          // The driver rounds the sum in a real dot() differently in different places; see patch_spirv().
           "float bm_dot(float a, float b) { return a * b; }\n"
           "float bm_dot(vec2 a, vec2 b) { a *= b; return a.x + a.y; }\n"
           "float bm_dot(vec3 a, vec3 b) { a *= b; return a.x + a.y + a.z; }\n"
           "float bm_dot(vec4 a, vec4 b) { a *= b; return a.x + a.y + a.z + a.w; }\n"
           "vec4 bm_coord;\n", out);
-    // It stands here because the user's macros can change every word that follows them.
     fprintf(out, "vec4 bm_finish(vec4 c) { return bm_mark > 0.0 && bm_loops > %du ? vec4(%d, %d, %d, 255) / 255.0 : %s; }\n",
             LOOP_LIMIT, MARK_R, MARK_G, MARK_B, screen || p->format == RGBA8 ? "mix(c, vec4(0.0), isnan(c))" : "c");
     define(out, user, "HW_PERFORMANCE", "1");
     define(out, user, "texture2D", "texture");
     define(out, user, "dot", "bm_dot");
-    for (size_t i = 0; i < sizeof reserved / sizeof *reserved; i++) {
+    for (size_t i = 0; i < sizeof keywords_only_in_vulkan / sizeof *keywords_only_in_vulkan; i++) {
         char other[32];
-        snprintf(other, sizeof other, "bm_%s", reserved[i]);
-        define(out, user, reserved[i], other);
+        snprintf(other, sizeof other, "bm_%s", keywords_only_in_vulkan[i]);
+        define(out, user, keywords_only_in_vulkan[i], other);
     }
-    // Buffers are stored with the bottom row first, as in WebGL. Only the screen starts at the top.
     if (!screen) return;
     define(out, user, "gl_FragCoord", "bm_coord");
     define(out, user, "dFdy(x)", "(-dFdy(x))");
@@ -159,14 +152,14 @@ static bool assemble(struct job *j, const struct scene_info *info, const struct 
     char *user = NULL;
     size_t length;
     FILE *out = open_memstream(&user, &length);
-    bool ok = (!*all->common || expand(out, info, all->common, 0, error, size)) && expand(out, info, j->file, 0, error, size);
+    bool ok = (!*all->common || write_with_includes(out, info, all->common, 0, error, size)) && write_with_includes(out, info, j->file, 0, error, size);
     fclose(out);
     if (!ok) { free(user); return false; }
 
-    bool image = !j->vertex && has_word(user, "mainImage"), points = j->vertex && p->topology == POINTS;
+    bool image = !j->vertex && has_word_outside_comments(user, "mainImage"), points = j->vertex && p->topology == POINTS;
     out = open_memstream(&j->text, &j->length);
     write_prelude(out, info);
-    if (image) write_webgl(out, user, p);
+    if (image) write_webgl_rules(out, user, p);
     if (points) fputs("#define main bm_main\n", out);
     fputs(user, out);
     fputs("\n#line 1 \"boardmarked\"\n", out);
@@ -179,20 +172,18 @@ static bool assemble(struct job *j, const struct scene_info *info, const struct 
                 screen ? "    bm_coord.y = iResolution.y - bm_coord.y;\n" : "");
     }
     fclose(out);
-    for (int i = 0; i < CHANNELS; i++) j->shader->reads[i] = has_word(user, (char[]){'i', 'C', 'h', 'a', 'n', 'n', 'e', 'l', '0' + i, 0});
+    for (int i = 0; i < CHANNELS; i++) j->shader->reads_channel[i] = has_word_outside_comments(user, (char[]){'i', 'C', 'h', 'a', 'n', 'n', 'e', 'l', '0' + i, 0});
     free(user);
     return true;
 }
 
-// FNV-1a with 128 bits.
-static void hash(unsigned __int128 *h, const void *data, size_t n) {
+static void fnv1a_128(unsigned __int128 *h, const void *data, size_t n) {
     const unsigned __int128 prime = ((unsigned __int128)1 << 88) + 0x13b;
     for (const unsigned char *p = data; n--; p++) *h = (*h ^ *p) * prime;
 }
 
-static unsigned __int128 hash_start(void) { return ((unsigned __int128)0x6c62272e07bb0142 << 64) | 0x62b821756295c58d; }
+static unsigned __int128 fnv1a_128_start(void) { return ((unsigned __int128)0x6c62272e07bb0142 << 64) | 0x62b821756295c58d; }
 
-// Its path, size and date stand for the version of the compiler, because asking it would start a process.
 static bool find_glslc(char *path, size_t size, struct stat *st) {
     const char *p = getenv("PATH");
     for (size_t n; p && *p; p += n + !!p[n]) {
@@ -214,7 +205,7 @@ static bool cache_dir(char *path, size_t size) {
 static bool take_code(struct shader *s, char *data, size_t size) {
     if (data && size > 20 && size % 4 == 0 && *(uint32_t *)data == 0x07230203) {
         s->code = (uint32_t *)data;
-        s->size = size;
+        s->code_bytes = size;
         return true;
     }
     free(data);
@@ -228,8 +219,7 @@ static int by_age(const void *a, const void *b) {
     return x->tv_sec != y->tv_sec ? (x->tv_sec > y->tv_sec) - (x->tv_sec < y->tv_sec) : (x->tv_nsec > y->tv_nsec) - (x->tv_nsec < y->tv_nsec);
 }
 
-// Deletes the files that were not used for the longest time.
-static void prune(const char *dir) {
+static void delete_least_recently_used(const char *dir) {
     struct cached *files = NULL;
     size_t n = 0;
     off_t total = 0;
@@ -253,12 +243,16 @@ static void prune(const char *dir) {
     free(files);
 }
 
+static void mark_as_used(const char *path) {
+    utimensat(AT_FDCWD, path, NULL, 0);
+}
+
 static void store(const char *dir, const char *path, const struct shader *s) {
     char temporary[PATH_MAX];
     snprintf(temporary, sizeof temporary, "%s/new-XXXXXX", dir);
     int fd = mkostemp(temporary, O_CLOEXEC);
     if (fd < 0) return;
-    bool ok = write(fd, s->code, s->size) == (ssize_t)s->size;
+    bool ok = write(fd, s->code, s->code_bytes) == (ssize_t)s->code_bytes;
     if (close(fd) || !ok || rename(temporary, path)) unlink(temporary);
 }
 
@@ -288,10 +282,9 @@ static void start_glslc(struct job *j, const char *glslc) {
     posix_spawn_file_actions_destroy(&files);
 }
 
-// Keeps the lines about errors and drops what every one of them repeats.
-static void add_errors(const char *source, char *text, char *error, size_t size) {
+static void keep_only_error_lines(const char *source, char *text, char *error, size_t size) {
     char *rest = text, *line, *mark;
-    bool other_sampler = has_word(source, "samplerCube") || has_word(source, "sampler3D");
+    bool other_sampler = has_word_outside_comments(source, "samplerCube") || has_word_outside_comments(source, "sampler3D");
     while ((line = strsep(&rest, "\n")))
         if ((mark = strstr(line, " error: "))) {
             size_t n = strlen(error);
@@ -308,11 +301,11 @@ static bool finish_glslc(struct job *j, const char *scene, char *error, size_t s
     char *code = status ? NULL : read_all(j->out, &n);
     struct shader raw = {0};
     bool ok = take_code(&raw, code, n);
-    if (ok) j->shader->code = patch_spirv(raw.code, raw.size / 4, &j->shader->size);
+    if (ok) j->shader->code = patch_spirv(raw.code, raw.code_bytes / 4, &j->shader->code_bytes);
     else {
         char *text = read_all(j->err, &n);
         size_t before = strlen(error);
-        add_errors(j->text, text, error, size);
+        keep_only_error_lines(j->text, text, error, size);
         if (strlen(error) == before) snprintf(error + before, size - before, "%s%s/%s: glslc failed", before ? "\n" : "", scene, j->file);
         free(text);
     }
@@ -328,7 +321,7 @@ static bool find_packed(const char *pack, size_t size, struct shader *s) {
         uint32_t n;
         memcpy(&n, pack + at + 16, 4);
         if (n > size - at - 20) return false;
-        if (!memcmp(pack + at, s->key, 16)) {
+        if (!memcmp(pack + at, s->cache_key, 16)) {
             char *copy = malloc(n);
             memcpy(copy, pack + at + 20, n);
             return take_code(s, copy, n);
@@ -338,7 +331,7 @@ static bool find_packed(const char *pack, size_t size, struct shader *s) {
     return false;
 }
 
-bool compile_shaders(const struct scene_info *info, const struct passes *passes, bool fresh, struct shaders *out, char *error, size_t size) {
+bool compile_shaders(const struct scene_info *info, const struct passes *passes, bool ignore_cache, struct shaders *out, char *error, size_t size) {
     struct job jobs[MAX_PASSES * 2] = {0};
     int count = 0;
     bool ok = true;
@@ -346,9 +339,9 @@ bool compile_shaders(const struct scene_info *info, const struct passes *passes,
     *error = 0;
     for (int i = 0; i < passes->count; i++) {
         const struct pass *p = &passes->pass[i];
-        if (*p->vert) jobs[count++] = (struct job){.shader = &out->vert[i], .file = p->vert, .vertex = true};
-        jobs[count++] = (struct job){.shader = &out->frag[i], .file = p->frag};
-        for (struct job *j = &jobs[count - 1 - !!*p->vert]; ok && j < jobs + count; j++) ok = assemble(j, info, passes, p, error, size);
+        if (*p->vert_file) jobs[count++] = (struct job){.shader = &out->vert[i], .file = p->vert_file, .vertex = true};
+        jobs[count++] = (struct job){.shader = &out->frag[i], .file = p->frag_file};
+        for (struct job *j = &jobs[count - 1 - !!*p->vert_file]; ok && j < jobs + count; j++) ok = assemble(j, info, passes, p, error, size);
         if (!ok) break;
     }
 
@@ -356,27 +349,27 @@ bool compile_shaders(const struct scene_info *info, const struct passes *passes,
     struct stat st = {0};
     size_t pack_size = 0;
     snprintf(path, sizeof path, "%s/shaders.bin", info->dir);
-    char *pack = fresh ? NULL : read_file(path, &pack_size);
-    bool have_glslc = find_glslc(glslc, sizeof glslc, &st), have_cache = !fresh && cache_dir(cache, sizeof cache), stored = false;
+    char *pack = ignore_cache ? NULL : read_file(path, &pack_size);
+    bool have_glslc = find_glslc(glslc, sizeof glslc, &st), have_cache = !ignore_cache && cache_dir(cache, sizeof cache), stored = false;
     char names[MAX_PASSES * 2][PATH_MAX + 64];
     for (int i = 0; ok && i < count; i++) {
         struct job *j = &jobs[i];
-        unsigned __int128 h = hash_start();
-        hash(&h, options, sizeof options);
-        hash(&h, j->vertex ? "vert" : "frag", 5);
-        hash(&h, j->text, j->length);
-        memcpy(j->shader->key, &h, 16);
+        unsigned __int128 h = fnv1a_128_start();
+        fnv1a_128(&h, compiler_options_and_patch_version, sizeof compiler_options_and_patch_version);
+        fnv1a_128(&h, j->vertex ? "vert" : "frag", 5);
+        fnv1a_128(&h, j->text, j->length);
+        memcpy(j->shader->cache_key, &h, 16);
         if (pack && find_packed(pack, pack_size, j->shader)) continue;
         if (have_glslc) {
-            hash(&h, glslc, strlen(glslc));
-            hash(&h, &st.st_size, sizeof st.st_size);
-            hash(&h, &st.st_mtim, sizeof st.st_mtim);
+            fnv1a_128(&h, glslc, strlen(glslc));
+            fnv1a_128(&h, &st.st_size, sizeof st.st_size);
+            fnv1a_128(&h, &st.st_mtim, sizeof st.st_mtim);
         }
         snprintf(names[i], sizeof names[i], "%s/%016llx%016llx.spv", cache, (unsigned long long)(h >> 64), (unsigned long long)h);
         size_t n = 0;
         char *cached = have_cache ? read_file(names[i], &n) : NULL;
         if (take_code(j->shader, cached, n)) {
-            utimensat(AT_FDCWD, names[i], NULL, 0);      // for prune()
+            mark_as_used(names[i]);
             continue;
         }
         if (!have_glslc) {
@@ -394,7 +387,7 @@ bool compile_shaders(const struct scene_info *info, const struct passes *passes,
         }
         free(j->text);
     }
-    if (stored && have_cache) prune(cache);
+    if (stored && have_cache) delete_least_recently_used(cache);
     free(pack);
     if (!ok) free_shaders(out);
     return ok;
@@ -413,9 +406,9 @@ bool pack_shaders(const struct shaders *s, const char *path) {
     if (!f) return false;
     for (int i = 0; i < MAX_PASSES * 2; i++) {
         const struct shader *q = i % 2 ? &s->frag[i / 2] : &s->vert[i / 2];
-        uint32_t n = q->size;
+        uint32_t n = q->code_bytes;
         if (!n) continue;
-        fwrite(q->key, 16, 1, f);
+        fwrite(q->cache_key, 16, 1, f);
         fwrite(&n, 4, 1, f);
         fwrite(q->code, n, 1, f);
     }

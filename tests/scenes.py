@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-"""Scenes made of shaders: scene.toml, compiling, the cache, and pixels with known values.
-
-usage: scenes.py BOARDMARKEDD [TEST...]   (meson test runs it)
-Tests that draw are skipped on a machine without a Vulkan 1.3 device.
-"""
 import functools, json, os, re, shutil, struct, subprocess, sys, tempfile, unittest, zlib
 
 DAEMON = os.path.abspath(sys.argv.pop(1))
@@ -13,11 +8,10 @@ IMAGE = 'frag = "image.frag"\n'
 GRAY = "void mainImage(out vec4 o, in vec2 f) { o = vec4(f.x / iResolution.x); }\n"
 
 
-def png(rows):
-    """An RGB PNG file from rows of (r, g, b), the top row first."""
+def png(rows_from_top):
     chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-    raw = b"".join(b"\0" + bytes(v for pixel in row for v in pixel) for row in rows)
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", len(rows[0]), len(rows), 8, 2, 0, 0, 0))
+    raw = b"".join(b"\0" + bytes(v for pixel in row for v in pixel) for row in rows_from_top)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", len(rows_from_top[0]), len(rows_from_top), 8, 2, 0, 0, 0))
             + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
 
 
@@ -38,7 +32,6 @@ class Scenes(unittest.TestCase):
                 self.env[name] = os.environ[name]
 
     def scene(self, toml, **files):
-        """Writes the scene "test". File names use _ for the dot: image_frag."""
         path = f"{self.dir}/data/boardmarked/scenes/test"
         os.makedirs(path, exist_ok=True)
         for name, text in {"scene_toml": toml, **files}.items():
@@ -61,7 +54,6 @@ class Scenes(unittest.TestCase):
             self.skipTest("no Vulkan 1.3 device")
 
     def pixels(self, *args, times=("0",), size=(16, 8)):
-        """Renders the scene "test" and returns for each time a function (x, y from the top) -> (r, g, b)."""
         self.need_gpu()
         out = self.run_daemon("render", "test", f"{self.dir}/out", "--size", "%dx%d" % size, *args, *times)
         self.assertEqual((out.returncode, out.stderr), (0, ""), out.stdout)
@@ -69,16 +61,13 @@ class Scenes(unittest.TestCase):
         for t in times:
             with open(f"{self.dir}/out-{t}.ppm", "rb") as f:
                 w, h = map(int, f.readline().split()[1:3])
-                frames.append(lambda x, y, d=f.read(), w=w: tuple(d[(y * w + x) * 3:][:3]))
+                frames.append(lambda x, y_from_top, d=f.read(), w=w: tuple(d[(y_from_top * w + x) * 3:][:3]))
         return frames if len(times) > 1 else frames[0]
 
     def draw(self, body, toml=IMAGE, **more):
-        """Pixels of a scene with one shader, whose mainImage(o, f) has this body."""
         files = {k: more.pop(k) for k in list(more) if "_" in k}
         self.scene(toml, image_frag="void mainImage(out vec4 o, in vec2 f) { %s }" % body, **files)
         return self.pixels(**more)
-
-    # scene.toml
 
     def test_example_of_the_document_is_valid(self):
         with open(f"{ROOT}/docs/scenes.md") as f:
@@ -148,8 +137,6 @@ class Scenes(unittest.TestCase):
         self.scene(IMAGE, image_frag=GRAY)
         self.assertEqual(self.run_daemon("compile", "test", f"{self.dir}/x").returncode, 0)
 
-    # Compiling
-
     def test_error_lines_are_those_of_the_author(self):
         toml = IMAGE + 'common = "common.glsl"\n'
         good = {"common_glsl": '#version 460\n#include "noise.glsl"\nfloat two() { return 2.0; }\n', "noise_glsl": "float one() { return 1.0; }\n"}
@@ -168,15 +155,13 @@ class Scenes(unittest.TestCase):
                 self.assertEqual(errors[:len(expected)], expected)
 
     def fake_glslc(self, text='exec "%s" "$@"' % GLSLC):
-        """Puts a glslc into PATH that counts its starts."""
         os.makedirs(f"{self.dir}/bin", exist_ok=True)
         with open(f"{self.dir}/bin/glslc", "w") as f:
             f.write(f'#!/bin/sh\necho start >> "{self.dir}/starts"\n{text}\n')
         os.chmod(f"{self.dir}/bin/glslc", 0o755)
         self.env["PATH"] = f"{self.dir}/bin:/usr/bin:/bin"
 
-    def starts(self):
-        """How often glslc started since the last call."""
+    def glslc_starts_since_last_call(self):
         try:
             with open(f"{self.dir}/starts") as f:
                 n = len(f.readlines())
@@ -201,7 +186,7 @@ class Scenes(unittest.TestCase):
             with self.subTest(why):
                 change()
                 self.pixels()
-                self.assertEqual(self.starts(), expected)
+                self.assertEqual(self.glslc_starts_since_last_call(), expected)
 
     def test_cache_ignores_a_damaged_file(self):
         self.need_gpu()
@@ -212,9 +197,9 @@ class Scenes(unittest.TestCase):
             for f in os.listdir(f"{self.dir}/cache/boardmarked"):
                 with open(f"{self.dir}/cache/boardmarked/{f}", "wb") as out:
                     out.write(damage)
-            self.starts()
+            self.glslc_starts_since_last_call()
             self.assertEqual(self.pixels()(8, 0)[0], 135)
-            self.assertEqual(self.starts(), 1)
+            self.assertEqual(self.glslc_starts_since_last_call(), 1)
 
     def test_cache_has_a_bound(self):
         self.need_gpu()
@@ -242,8 +227,6 @@ class Scenes(unittest.TestCase):
         self.assertEqual(self.check()["errors"], [{"file": "test/image.frag", "line": None, "message":
             "the program glslc is missing. Install the package shaderc (Arch, openSUSE) or glslc (Debian, Ubuntu, Fedora)"}])
 
-    # Shadertoy rules
-
     def test_coordinates_start_at_the_bottom_left(self):
         for body in ("o = vec4(floor(f) / 255.0, 0, 1);", "o = vec4(floor(gl_FragCoord.xy) / 255.0, 0, 1);"):
             at = self.draw(body)
@@ -262,18 +245,21 @@ class Scenes(unittest.TestCase):
     def test_loops_run_as_written(self):
         at = self.draw("""
             float a, b, c; int i, n;
-            for (int i = 0; i < 5; i++) a += float(i);                            // 10
-            for (float s = 0.0; s <= 1.0; s += 0.25) a += 1.0;                    // 5
-            for (int i = 10; i >= 0; i--) { if (i == 3) continue; a += 1.0; }     // 10
+            for (int i = 0; i < 5; i++) a += float(i);
+            for (float s = 0.0; s <= 1.0; s += 0.25) a += 1.0;
+            for (int i = 10; i >= 0; i--) { if (i == 3) continue; a += 1.0; }
             for (i = 0; i < 7; i++) if (i == 4) break;
-            a += float(i);                                                        // 4
-            for (int i = 0; i < 5; i++) { b += 1.0; if (n++ < 3) i--; }           // 8
-            for (int k = 0; k < 300; k++) for (int m = 0; m < 3; m++) c += 0.1;   // 90
+            a += float(i);
+            for (int i = 0; i < 5; i++) { b += 1.0; if (n++ < 3) i--; }
+            for (int k = 0; k < 300; k++) for (int m = 0; m < 3; m++) c += 0.1;
             o = vec4(a, b, c + 0.01, 255) / 255.0;""")
-        self.assertEqual(at(5, 5), (29, 8, 90))
+        self.assertEqual(at(5, 5), (10 + 5 + 10 + 4, 5 + 3, 90))
+
+    ENDLESS_LOOPS = ("while (true)", "for (int i = 0; i < 9; i -= 1)", "for (int i = 0; i < 5; i++, i--)",
+                     "for (int i = 0; i < 5; i++) for (int k = 0; k < 2000000000; k++)")
 
     def test_every_loop_ends(self):
-        for loop in ("while (true)", "for (int i = 0; i < 9; i -= 1)", "for (int i = 0; i < 5; i++, i--)", "for (int i = 0; i < 5; i++) for (int k = 0; k < 2000000000; k++)"):
+        for loop in self.ENDLESS_LOOPS:
             with self.subTest(loop):
                 at = self.draw("float n; %s n += 1.0; o = vec4(n > 60000.0 && n < 66000.0, 0, 0, 1);" % loop)
                 self.assertEqual(at(5, 5), (255, 0, 0))
@@ -305,8 +291,7 @@ class Scenes(unittest.TestCase):
         self.assertEqual(at(0, 0), (3, 2, 5))
         self.assertEqual(self.draw("o = iMouse + vec4(0, 1, 0, 1);")(0, 0), (0, 255, 0))
 
-    def test_noise_has_no_seams(self):
-        # Every pixel computes the hash of its own cell and of the cells to the right and above. Neighbours must agree.
+    def test_neighbours_agree_about_the_noise_of_a_shared_cell(self):
         for name, hash in (("sine", "return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);"),
                            ("Hoskins", "vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z);"),
                            ("two dots", "p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3))); return fract(sin(p.x + p.y) * 43758.5453);")):
@@ -319,8 +304,6 @@ class Scenes(unittest.TestCase):
                                       " p.y < 63 && a.z != texelFetch(iChannel0, p + ivec2(0, 1), 0).x, 0, 1); }")
                 at = self.pixels(times=("1000",), size=(128, 64))
                 self.assertEqual(sum(any(at(x, y)) for y in range(64) for x in range(128)), 0)
-
-    # Buffers
 
     COUNTER = ('fps = 10\n[[pass]]\ntarget = "a"\nformat = "%s"\nfrag = "a.frag"\nchannels = ["a"]\n'
                '[[pass]]\nfrag = "image.frag"\nchannels = [{ source = "a", filter = "nearest" }]\n')
@@ -360,10 +343,8 @@ class Scenes(unittest.TestCase):
         errors = self.errors('[[pass]]\nfrag = "image.frag"\nchannels = ["p.png"]\n', p_png=png([[red]])[:50], image_frag=self.SHOW)
         self.assertRegex(errors[0], "^test/p.png:None: cannot read this image: ")
 
-    # Geometry and parameters
-
-    BAR = """layout(location = 0) out vec3 tone;
-void main() {   // covers the upper half, at the left
+    BAR_AT_THE_TOP_LEFT = """layout(location = 0) out vec3 tone;
+void main() {
     gl_Position = vec4(gl_VertexIndex & 1, gl_VertexIndex >> 1, 0, 1) - vec4(1, 0, 0, 0);
     tone = param_color * float(gl_InstanceIndex + 1);
 }"""
@@ -378,19 +359,19 @@ void main() {   // covers the upper half, at the left
         for target in ("", 'target = "a"\n'):
             for blend, tone in (("none", 20), ("add", 30), ("alpha", 12)):
                 with self.subTest(target=target, blend=blend):
-                    self.scene(self.bars(blend, target) + self.PARAMS, bar_vert=self.BAR, bar_frag=self.TONE, image_frag=self.SHOW)
+                    self.scene(self.bars(blend, target) + self.PARAMS, bar_vert=self.BAR_AT_THE_TOP_LEFT, bar_frag=self.TONE, image_frag=self.SHOW)
                     at = self.pixels()
                     self.assertLessEqual(abs(at(2, 1)[0] - tone), 1)
                     self.assertEqual([at(2, 1)[1], at(2, 6), at(12, 1)], [0, (0, 0, 0), (0, 0, 0)])
 
     def test_passes_add_up_on_the_screen(self):
-        self.scene('[[pass]]\nfrag = "image.frag"\n' + self.bars("add") + self.PARAMS, bar_vert=self.BAR, bar_frag=self.TONE,
+        self.scene('[[pass]]\nfrag = "image.frag"\n' + self.bars("add") + self.PARAMS, bar_vert=self.BAR_AT_THE_TOP_LEFT, bar_frag=self.TONE,
                    image_frag="void mainImage(out vec4 o, in vec2 f) { o = vec4(0, 1, 0, 1); }")
         at = self.pixels()
         self.assertEqual((at(2, 1), at(12, 6)), ((30, 255, 0), (0, 255, 0)))
 
     def test_parameters(self):
-        self.scene(self.bars("add") + self.PARAMS, bar_vert=self.BAR, bar_frag=self.TONE)
+        self.scene(self.bars("add") + self.PARAMS, bar_vert=self.BAR_AT_THE_TOP_LEFT, bar_frag=self.TONE)
         self.assertEqual(self.pixels("--param", "color=#000102", "--param", "count=3")(2, 1), (0, 6, 12))
         self.assertEqual(self.pixels("--param", "count=0")(2, 1), (0, 0, 0))
         self.assertEqual(self.pixels("--param", "count=99")(2, 1), (150, 0, 0))
@@ -402,8 +383,6 @@ void main() {   // covers the upper half, at the left
                    p_frag="layout(location = 0) out vec4 o;\nvoid main() { o = vec4(1); }")
         at = self.pixels()
         self.assertEqual([(x, y) for y in range(8) for x in range(16) if any(at(x, y))], [(2, 2)])
-
-    # check
 
     def test_check(self):
         self.need_gpu()

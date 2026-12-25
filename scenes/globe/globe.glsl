@@ -1,28 +1,36 @@
-// What both passes need: where the planet stands and how it turns. Its radius is 1.
-const float TAU = 6.2831853, LOOP = 600.0;
-const float DISTANCE = 4.0, ZOOM = 3.3;
+const float TAU = 6.2831853, LOOP_SECONDS = 600.0;
+const float PLANET_TURNS_PER_LOOP = 2.0, AXIS_TILT = 0.41;
+const float CAMERA_DISTANCE = 4.0, ZOOM = 3.3;
 
-vec3 view(vec3 p) {
-    float a = 2.0 * iTime / LOOP * TAU, tilt = 0.41;
-    p.xz = mat2(cos(a), -sin(a), sin(a), cos(a)) * p.xz;
-    p.yz = mat2(cos(tilt), sin(tilt), -sin(tilt), cos(tilt)) * p.yz;
-    p.xy = mat2(0.96, 0.28, -0.28, 0.96) * p.xy;
+mat2 rotation(float angle) {
+    return mat2(cos(angle), -sin(angle), sin(angle), cos(angle));
+}
+
+vec3 seen_by_camera(vec3 p) {
+    p.xz = rotation(PLANET_TURNS_PER_LOOP * iTime / LOOP_SECONDS * TAU) * p.xz;
+    p.yz = rotation(-AXIS_TILT) * p.yz;
+    p.xy = rotation(-0.2838) * p.xy;
     return p;
 }
 
-vec2 to_pixel(vec3 p) {
-    return vec2(0.6, 0.5) * iResolution.xy + p.xy / (DISTANCE - p.z) * ZOOM * 0.5 * iResolution.y;
+vec3 to_camera(vec3 seen) {
+    return normalize(vec3(0.0, 0.0, CAMERA_DISTANCE) - seen);
 }
 
-// From 0 behind the planet to 1 on the side of the viewer.
-float in_front(vec3 p) {
-    vec3 to_viewer = normalize(vec3(0.0, 0.0, DISTANCE) - p);
-    return smoothstep(-0.05, 0.25, dot(p, to_viewer));
+float on_the_visible_side(vec3 seen) {
+    return smoothstep(-0.05, 0.25, dot(seen, to_camera(seen)));
 }
 
-// PCG: three independent numbers from 0 to 1.
-vec3 random(uint n) {
-    uvec3 v = uvec3(n, n * 3u + 11u, n * 7u + 5u) * 1664525u + 1013904223u;
+vec2 to_pixel(vec3 seen) {
+    return vec2(0.6, 0.5) * iResolution.xy + seen.xy / (CAMERA_DISTANCE - seen.z) * ZOOM * 0.5 * iResolution.y;
+}
+
+vec3 on_sphere(float height, float longitude) {
+    return vec3(sqrt(1.0 - height * height) * vec2(cos(longitude), sin(longitude)), height).xzy;
+}
+
+vec3 random(uint seed) {
+    uvec3 v = uvec3(seed, seed * 3u + 11u, seed * 7u + 5u) * 1664525u + 1013904223u;
     for (int i = 0; i < 2; i++) {
         v += v.yzx * v.zxy;
         v ^= v >> 16u;
@@ -30,9 +38,9 @@ vec3 random(uint n) {
     return vec3(v) / 4294967296.0;
 }
 
-// Above 0 on land. A few sine waves in different directions are enough for continents.
-float land(vec3 p) {
+float height_above_sea(vec3 p) {
     p += 0.45 * sin(p.yzx * 3.1 + vec3(0.4, 2.0, 4.1));
-    float h = sin(dot(p, vec3(2.1, 1.3, -1.7)) + 0.6) + sin(dot(p, vec3(-1.9, 2.4, 1.2)) + 2.2) + 0.6 * sin(dot(p, vec3(3.7, -2.9, 4.3)));
-    return h + 0.35 * sin(dot(p, vec3(-9.0, 7.0, 6.0))) + 0.2 * sin(dot(p, vec3(13.0, 11.0, -17.0))) + 0.05;
+    float continents = sin(dot(p, vec3(2.1, 1.3, -1.7)) + 0.6) + sin(dot(p, vec3(-1.9, 2.4, 1.2)) + 2.2) + 0.6 * sin(dot(p, vec3(3.7, -2.9, 4.3)));
+    float bays = 0.35 * sin(dot(p, vec3(-9.0, 7.0, 6.0))) + 0.2 * sin(dot(p, vec3(13.0, 11.0, -17.0)));
+    return continents + bays + 0.05;
 }
