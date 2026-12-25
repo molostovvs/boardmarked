@@ -116,7 +116,7 @@ with tempfile.TemporaryDirectory(dir="/var/tmp") as d, open("/var/tmp/anim-wallp
             wait_for(shown, len(shown) + 2, "the compositor does not show the frames")
             for i in range(RAPID):
                 next_scene()
-                time.sleep(random.choice((0, 0, 0.01, 0.05)))
+                time.sleep(random.uniform(0, 0.05))
             wait_for(shown, len(shown) + 2, "the compositor does not show the frames after a change of the scene")
             show(1)
             time.sleep(1)
