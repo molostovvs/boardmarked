@@ -76,6 +76,7 @@ void monitor_remove(struct monitor *m);
 // Takes over the config. `reopen`: also when the scene is still the same one.
 void monitor_apply(struct monitor *m, bool reopen);
 void monitor_step(struct monitor *m, int by);  // to another scene of the list
+bool monitor_show(struct monitor *m, const char *name);    // false: the list does not have the scene
 void monitor_finish(void);
 bool monitor_busy(void);                       // a scene is opening
 void monitor_watch(struct monitor *m, struct watcher *w);
