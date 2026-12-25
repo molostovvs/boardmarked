@@ -53,7 +53,7 @@ static void end_fault(const char *name) {
 }
 
 static void start_with_faults(void) {
-    start_daemon_with((const char *const[]){"LD_PRELOAD=" FAULTS, "ASAN_OPTIONS=verify_asan_link_order=0:detect_leaks=0", NULL});
+    start_daemon_with((const char *const[]){"LD_PRELOAD=" FAULTS, NULL});
 }
 
 static void prepare(const char *config) {
