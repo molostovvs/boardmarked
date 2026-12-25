@@ -385,6 +385,7 @@ impl App {
         }
         self.pictures.retain(|id, _| self.scenes.iter().any(|scene| scene.id == *id));
         self.scaled.retain(|id, _| self.pictures.contains_key(id));
+        self.scale_pictures();
         self.drop_old_color();
     }
 
@@ -452,8 +453,13 @@ impl App {
     }
 
     pub fn scene(&self) -> Option<&Scene> {
-        let name = self.chosen(self.output_name())?;
+        let name = self.scene_name()?;
         self.scenes.iter().find(|scene| is(scene, &name))
+    }
+
+    /// As the config writes it, also when there is no such scene.
+    pub fn scene_name(&self) -> Option<String> {
+        self.chosen(self.output_name())
     }
 
     /// The monitors that show a scene.
@@ -972,7 +978,7 @@ impl App {
             };
         }
         let dial = self.focus.as_ref().and_then(|focus| Some((focus.clone(), self.dial(focus)?)));
-        let columns = crate::view::columns(self.width()) as isize;
+        let columns = crate::view::columns(self) as isize;
         match (&key, dial) {
             (Key::Named(Named::Tab), _) => self.move_focus(modifiers.shift()),
             (Key::Named(Named::Escape), _) => self.escape(),

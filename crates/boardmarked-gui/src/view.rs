@@ -20,7 +20,13 @@ pub const NARROW: f32 = 820.0;
 /// From this width on, the settings of the scene and the general ones stand side by side.
 const WIDE: f32 = 1500.0;
 const PANEL: f32 = 380.0;
+/// The width of a card, from and to.
 const CARD: f32 = 200.0;
+const WIDE_CARD: f32 = 300.0;
+/// The height of a card without its picture, with the gap to the next one.
+const CAPTION: f32 = 42.0;
+/// The height of what is above and below the cards.
+const AROUND_GRID: f32 = 140.0;
 const GAP: f32 = 10.0;
 const EDGES: f32 = 16.0;
 /// The focus frame around a card.
@@ -236,8 +242,10 @@ fn strip<'a>(message: String, color: Color, act: Option<Piece<'a>>) -> Piece<'a>
 }
 
 fn shortcuts(app: &App) -> Piece<'_> {
-    let mut keys =
-        vec![("Ctrl+V", "import"), ("/", "filter"), ("Space", if app.paused() { "resume" } else { "pause" })];
+    let mut keys = vec![("Ctrl+V", "import"), ("/", "filter")];
+    if app.daemon.is_some() {
+        keys.push(("Space", if app.paused() { "resume" } else { "pause" }));
+    }
     if app.can_step() {
         keys.push(("N P", "next, previous"));
     }
@@ -259,9 +267,16 @@ fn shortcuts(app: &App) -> Piece<'_> {
 
 // ---- scenes
 
-/// Columns of the grid, for a window of this width.
-pub fn columns(window: f32) -> usize {
-    ((grid_width(window) + GAP) / (CARD + GAP)).floor().max(1.0) as usize
+/// Columns of the grid: as many as fit, but fewer while all scenes are in the window with larger pictures.
+pub fn columns(app: &App) -> usize {
+    let width = grid_width(app.width()) + GAP;
+    let most = (width / (CARD + GAP)).floor().max(1.0) as usize;
+    let least = (width / (WIDE_CARD + GAP)).ceil() as usize;
+    let fits = |columns: &usize| {
+        let picture = (width / *columns as f32 - GAP) * 9.0 / 16.0;
+        app.scenes.len().div_ceil(*columns) as f32 * (picture + CAPTION) <= app.size.height / app.scale - AROUND_GRID
+    };
+    (least..most).find(fits).unwrap_or(most)
 }
 
 fn grid_width(window: f32) -> f32 {
@@ -276,7 +291,7 @@ fn grid_width(window: f32) -> f32 {
 }
 
 fn card_width(app: &App) -> f32 {
-    ((px(grid_width(app.width())) + px(GAP)) / columns(app.width()) as f32 - px(GAP)).floor()
+    ((px(grid_width(app.width())) + px(GAP)) / columns(app) as f32 - px(GAP)).floor()
 }
 
 /// Pixels of a picture in the grid.
@@ -317,7 +332,7 @@ fn scenes(app: &App) -> Piece<'_> {
     .spacing(px(12.0))
     .align_y(Vertical::Center);
 
-    let columns = columns(app.width());
+    let columns = columns(app);
     let members = app.members();
     let mut grid = column![].spacing(px(GAP));
     let list: Vec<&Scene> = app.found().collect();
@@ -475,9 +490,12 @@ fn title<'a>(content: &str, width: f32) -> Piece<'a> {
 
 fn scene_settings(app: &App) -> Piece<'_> {
     let Some(scene) = app.scene() else {
-        return section()
-            .push(words("The scene in the config file does not exist. Pick another one.", BODY, GRAY))
-            .into();
+        let problem = match app.scene_name() {
+            Some(name) => format!("There is no scene \"{name}\", which the config names. Pick another one."),
+            None => "Pick a scene.".into(),
+        };
+        let problem = words(problem, BODY, GRAY).wrapping(text::Wrapping::WordOrGlyph);
+        return section().push(container(problem).padding(pad(0.0, 4.0))).into();
     };
     let mut head = column![title(&scene.name, px(PANEL - 2.0 * EDGES))].spacing(px(5.0));
     if let Some(description) = &scene.description {
