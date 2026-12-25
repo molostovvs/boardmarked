@@ -45,7 +45,7 @@ void ipc_close(struct ipc *s) { unlink(s->address.sun_path); }
 
 static void drop(struct client *c) {
     close(c->fd);
-    free(c->told);
+    free(c->last_status);
     *c = (struct client){.fd = -1};
 }
 
@@ -69,7 +69,8 @@ struct client *ipc_read(struct ipc *s, const struct pollfd *fds, double now) {
             int fd = accept4(s->socket, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
             if (fd >= 0) *c = (struct client){.fd = fd, .since = now};
         }
-        if (c->watching && fds[1 + i].revents) drop(c);      // it has nothing to say but goodbye
+        bool watcher_left = c->watching && fds[1 + i].revents;
+        if (watcher_left) drop(c);
         if (c->fd < 0 || c->asked) continue;
         ssize_t n = recv(c->fd, c->request + c->length, sizeof c->request - 1 - c->length, 0);
         if (n < 0 && errno == EAGAIN) {
@@ -93,7 +94,8 @@ void ipc_answer(struct client *c, const char *text) {
     drop(c);
 }
 
-void ipc_tell(struct client *c, const char *text) {
-    ssize_t size = strlen(text);
-    if (send(c->fd, text, size, MSG_NOSIGNAL) != size) drop(c);      // it has stopped reading
+void ipc_tell(struct client *watcher, const char *line) {
+    ssize_t size = strlen(line);
+    bool stopped_reading = send(watcher->fd, line, size, MSG_NOSIGNAL) != size;
+    if (stopped_reading) drop(watcher);
 }

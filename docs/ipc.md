@@ -8,7 +8,7 @@ answer is one line of JSON, then the daemon closes the connection. Settings are 
 |---|---|
 | `status` | nothing |
 | `next [OUTPUT]`, `previous [OUTPUT]` | changes the scene, when the config names more than one |
-| `show SCENE [OUTPUT]` | changes to this scene, when the config names it |
+| `show SCENE [OUTPUT]` | reads the config again and changes to this scene, when the config names it |
 | `pause`, `resume` | stops and starts drawing until the next `resume` or restart |
 | `reload` | reads the config and the scenes again |
 | `quit` | ends the daemon |

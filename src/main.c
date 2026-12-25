@@ -100,7 +100,7 @@ static void reload(bool reopen) {
 
 // ---- Hyprland
 
-static bool settings_open;                  // a program watches: whoever has the window open wants to see what it does
+static bool settings_open;
 
 static void ask_hyprland(void) {
     char *answer = hypr.events >= 0 ? hypr_ask(&hypr) : NULL;
@@ -192,7 +192,7 @@ static void step(struct client *c, const char *output, int by) {
 static void show(struct client *c, char *scene) {
     char *output = scene + strcspn(scene, " ");
     if (*output) *output++ = 0;
-    reload(false);                         // the client may have just written the list
+    reload(false);
     bool found = false;
     for (struct monitor *m = monitors; m; m = m->next_monitor)
         if (!*output || !strcmp(output, m->name)) found |= monitor_show(m, scene);
@@ -232,24 +232,27 @@ static double answer_clients(struct ipc *ipc, double now) {
     return wake;
 }
 
-// Sends the status to the clients that watch, when it has changed. The cost is different in every frame, so only a clear
-// change of it counts, and not more than once in three seconds: a window that shows it draws itself again.
+static bool cost_changed_clearly(double before, double now) { return fabs(now - before) > 0.1 + before / 4; }
+
+enum { SECONDS_BETWEEN_COSTS = 3 };
+
 static void tell_watchers(struct ipc *ipc, double now) {
     for (int i = 0; i < IPC_CLIENTS; i++) {
         struct client *c = &ipc->client[i];
         if (!c->watching) continue;
         double cost = 0;
         for (struct monitor *m = monitors; m; m = m->next_monitor) cost += fmax(monitor_gpu_ms(m), 0);
-        bool first = cost > 0 && !(c->cost > 0), other = now - c->told_at >= 3 && fabs(cost - c->cost) > 0.1 + c->cost / 4;
-        char *known = status(false);
-        if (c->told && !strcmp(c->told, known) && !first && !other) {
-            free(known);
+        bool first_cost = cost > 0 && !(c->last_cost > 0);
+        bool new_cost = now - c->last_status_at >= SECONDS_BETWEEN_COSTS && cost_changed_clearly(c->last_cost, cost);
+        char *without_costs = status(false);
+        if (c->last_status && !strcmp(c->last_status, without_costs) && !first_cost && !new_cost) {
+            free(without_costs);
             continue;
         }
-        free(c->told);
-        c->told = known;
-        c->told_at = now;
-        c->cost = cost;
+        free(c->last_status);
+        c->last_status = without_costs;
+        c->last_status_at = now;
+        c->last_cost = cost;
         char *text = status(true);
         ipc_tell(c, text);
         free(text);
@@ -366,10 +369,10 @@ static int run(void) {
             watch_files();
         }
         for (struct client *c; (c = ipc_read(&ipc, fds + IPC, now));) handle(c, now);
-        bool watched = false;               // the connection ends with the window, also when that crashes
-        for (int i = 0; i < IPC_CLIENTS; i++) watched |= ipc.client[i].watching;
-        if (watched != settings_open) {
-            settings_open = watched;
+        bool somebody_watches = false;
+        for (int i = 0; i < IPC_CLIENTS; i++) somebody_watches |= ipc.client[i].watching;
+        if (somebody_watches != settings_open) {
+            settings_open = somebody_watches;
             if (*hypr.dir) ask_hyprland();
         }
     }
