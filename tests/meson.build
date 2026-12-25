@@ -2,6 +2,7 @@
 sources = {
   'config': ['../src/config.c', '../src/library.c'],
   'hyprland': ['../src/hyprland.c'],
+  'ipc': ['../src/ipc.c'],
   'watch': ['../src/watch.c'],
 }
 foreach name, parts : sources
