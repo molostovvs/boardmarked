@@ -81,7 +81,10 @@ so this is where to look when something seems pointless. Each entry starts with 
 - `check` in `PKGBUILD`: names the tests that work without a graphics card. `scenes` skips what needs one.
 - `mesa-vulkan-drivers` in `ci.yml`: its software driver is the only one there, and `tests/meson.build` finds it. The suite
   `gpu` does not run there.
-- `ASAN_OPTIONS` in `ci.yml`: `check` and `render` leave their memory to the end of the process.
+- `ASAN_OPTIONS` in `ci.yml`: `check` and `render` leave their memory to the end of the process. The tests of the daemon do
+  not pass the options on, so leaks of the daemon are found, and those of them that call `render` are left out there. So are
+  the tests of memory: AddressSanitizer changes what they measure.
+- `--no-suite lint` in `ci.yml`: the lint asks Git for the files, and the containers have no Git. It has a job of its own.
 
 ## Tests
 

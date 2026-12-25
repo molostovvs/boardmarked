@@ -56,7 +56,7 @@ jobs:
       - run: meson compile -C build
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
-      - run: meson test -C build --print-errorlogs --timeout-multiplier 5
+      - run: meson test -C build --no-suite lint --print-errorlogs --timeout-multiplier 5
       - run: meson install -C build --no-rebuild --destdir "$PWD/install"
 
   sanitizers:
@@ -76,4 +76,7 @@ jobs:
       - run: meson setup build -Db_sanitize=address,undefined
       - name: Build the scenes for the tests, and no Rust
         run: ninja -C build $(ninja -C build -t targets all | grep -o '^scenes/[^:]*')
-      - run: meson test -C build --print-errorlogs --timeout-multiplier 10
+      - name: Test, without what measures memory or leaves it to the end of the process
+        run: >-
+          meson test -C build --no-suite lint --list | sed 's/^.* - //' | grep -v -e ':memory of ' -e '_render_'
+          | xargs -d '\n' meson test -C build --print-errorlogs --timeout-multiplier 10
