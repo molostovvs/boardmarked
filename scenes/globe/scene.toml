@@ -1,0 +1,39 @@
+name = "Globe"
+description = "A planet of points, and light that travels between its cities"
+author = "boardmarked"
+license = "AGPL-3.0-or-later"
+tags = ["geometric", "particles", "calm"]
+loop = 600
+
+[params.color]
+type = "color"
+default = "#8fb4e8"
+label = "Color of the land"
+
+[params.arc_color]
+type = "color"
+default = "#ffc58a"
+label = "Color of the cities and the arcs"
+
+[params.arcs]
+type = "int"
+default = 44
+min = 0
+max = 80
+label = "Number of arcs"
+
+[[pass]]                 # the points
+vert = "points.vert"
+frag = "points.frag"
+topology = "triangle-strip"
+vertices = 4
+instances = 30000
+blend = "add"
+
+[[pass]]                 # the arcs above them
+vert = "arcs.vert"
+frag = "arcs.frag"
+topology = "triangle-strip"
+vertices = 130           # an arc has 64 pieces
+instances = "arcs"
+blend = "add"

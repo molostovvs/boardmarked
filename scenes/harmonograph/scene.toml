@@ -1,0 +1,26 @@
+name = "Harmonograph"
+description = "One curve, drawn again and again with a small shift, as by a swinging pen"
+author = "boardmarked"
+license = "AGPL-3.0-or-later"
+tags = ["geometric", "lines", "calm"]
+loop = 1800
+
+[params.color]
+type = "color"
+default = "#d8e2f2"
+label = "Line color"
+
+[params.lines]
+type = "int"
+default = 100
+min = 10
+max = 200
+label = "Number of lines"
+
+[[pass]]
+vert = "curve.vert"
+frag = "curve.frag"
+topology = "triangle-strip"
+vertices = 1202          # a curve has 600 pieces
+instances = "lines"
+blend = "add"
