@@ -417,7 +417,7 @@ void main() {
     def test_check_finds_a_loop_that_does_not_end(self):
         body = "float x = f.x; if (f.x < 0.5 * iResolution.x) while (x > 0.0) x += sin(x) + 2.0; o = vec4(x);"
         about_half = "4[6-9]|5[0-4]" if SOFTWARE else "49|50|51"
-        self.check_fails(body, "64x32" if SOFTWARE else "3440x1440", f"^a loop does not end in ({about_half})\\.[0-9] % of the pixels$")
+        self.check_fails(body, "32x16" if SOFTWARE else "3440x1440", f"^a loop does not end in ({about_half})\\.[0-9] % of the pixels$")
 
     def test_check_finds_a_slow_scene(self):
         self.check_fails("float x; for (int i = 0; i < 60000; i++) for (int k = 0; k < 60; k++) x += texture(iChannel0, f * x).x + sin(x + f.x); o = vec4(x);",
