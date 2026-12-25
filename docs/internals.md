@@ -60,6 +60,7 @@ so this is where to look when something seems pointless. Each entry starts with 
 - `lock_out_our_other_programs`: locks the directory of the config, because the file itself is replaced by every change. A
   file system that has no locks only loses the protection against our own programs. Editors do not know the lock, so
   `write_if` compares the file once more right before the rename.
+- `MOST_DIRECTORIES`: somebody may name a home directory as a scene, and each directory costs a watch of inotify.
 - `read_in_background`: a program that waits for a full pipe never ends. And `glslc`, which boardmarkedd starts, holds the
   pipes open after boardmarkedd is stopped, so nothing waits for them then.
 - `COSTLY_TO_TRY_AGAIN`: a scene that is too slow, or that crashes the driver, would make the desktop slow at every start of

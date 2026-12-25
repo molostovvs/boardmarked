@@ -296,7 +296,7 @@ fn print_check(scene: &Scene, check: &Check) {
             text += &format!(" on {device}");
         }
         text += &format!(
-            ", which is {:.1} % of its time at {} fps\n{:.0} MB of video memory, compiled in {:.0} ms\n",
+            ", {:.1} % of the GPU at {} fps\n{:.0} MB of video memory, compiled in {:.0} ms\n",
             actions::percent_of_gpu_time(scene, check),
             actions::fps(scene),
             number(check.vram_mb),

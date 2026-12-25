@@ -6,6 +6,7 @@ use crate::error::{Error, Result, err};
 
 const MAX_LINKS: usize = 40;
 const MAX_TEXT_BYTES: u64 = 4 << 20;
+const MOST_DIRECTORIES: usize = 100;
 
 pub fn write(path: &Path, content: &[u8]) -> Result<()> {
     write_if(path, content, || Ok(()))
@@ -62,7 +63,11 @@ pub fn visible_tree(root: &Path) -> Tree {
                 continue;
             }
             match entry.file_type() {
-                Ok(kind) if kind.is_dir() => tree.directories.push(entry.path()),
+                Ok(kind) if kind.is_dir() => {
+                    if tree.directories.len() < MOST_DIRECTORIES {
+                        tree.directories.push(entry.path());
+                    }
+                }
                 _ => tree.files.push(entry.path()),
             }
         }
