@@ -33,8 +33,12 @@ void main() {
     // Ceiling on near terrain: a passing swell must not rise in front of the camera. It bends down next to
     // the camera, where the nearest row has to stay below the bottom of the screen.
     float cap = CAMH - 0.34 * z + 0.15 * pow(max(z - 12.0, 0.0), 2.0) - 1.75 * (1.0 - smoothstep(ZN, 6.0, z));
-    float keep = 1.0 / (1.0 + exp(min((h - cap) / 0.4, 60.0)));
-    if (h > cap - 4.0) h = cap - 0.4 * log(1.0 + exp((cap - h) / 0.4));
+    // Heights above cap - KNEE are compressed, not cut, so a high hill keeps a round top; TOP lands on cap.
+    const float KNEE = 2.0, TOP = 16.0;
+    float x = max(h - cap + KNEE, 0.0), room = max(TOP - cap + KNEE, KNEE);
+    float a = 1.0 / KNEE - 1.0 / room;
+    float keep = 1.0 / ((1.0 + a * x) * (1.0 + a * x));
+    h += x / (1.0 + a * x) - x;
     float y = (HORIZON + (CAMH - h) * F / z) * s;
     if (id.y == ROWS - 1) y = min(y, 0.0);          // so the terrain covers every pixel, whatever the swells do
     gl_Position = vec4((px / res.x * 2.0 - 1.0) * z, (y / res.y * 2.0 - 1.0) * z, 0.0, z);
