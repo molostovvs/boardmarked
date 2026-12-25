@@ -1,4 +1,4 @@
-use std::io::{ErrorKind, Read, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
@@ -32,11 +32,15 @@ pub struct Output {
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 
-pub fn request(dirs: &Dirs, line: &str) -> Result<Status> {
-    let mut stream = UnixStream::connect(&dirs.socket).map_err(|error| match error.kind() {
+fn connect(dirs: &Dirs) -> Result<UnixStream> {
+    UnixStream::connect(&dirs.socket).map_err(|error| match error.kind() {
         ErrorKind::NotFound | ErrorKind::ConnectionRefused => Error::NotRunning,
         _ => Error::new(format!("cannot connect to {}: {error}", dirs.socket.display())),
-    })?;
+    })
+}
+
+pub fn request(dirs: &Dirs, line: &str) -> Result<Status> {
+    let mut stream = connect(dirs)?;
     let mut answer = String::new();
     let exchange = (|| {
         stream.set_read_timeout(Some(TIMEOUT))?;
@@ -50,11 +54,21 @@ pub fn request(dirs: &Dirs, line: &str) -> Result<Status> {
             _ => err!("the connection to the daemon broke: {error}"),
         };
     }
+    read_answer(&answer)
+}
+
+pub fn watch(dirs: &Dirs) -> Result<impl Iterator<Item = Result<Status>>> {
+    let mut stream = connect(dirs)?;
+    stream.write_all(b"watch\n").map_err(|_| Error::NotRunning)?;
+    Ok(BufReader::new(stream).lines().map_while(|line| Some(read_answer(&line.ok()?))))
+}
+
+fn read_answer(answer: &str) -> Result<Status> {
     #[derive(Deserialize)]
     struct Refusal {
         error: String,
     }
-    serde_json::from_str(&answer).or_else(|error| match serde_json::from_str::<Refusal>(&answer) {
+    serde_json::from_str(answer).or_else(|error| match serde_json::from_str::<Refusal>(answer) {
         Ok(refusal) => err!("{}", refusal.error),
         Err(_) => err!("cannot read the answer of the daemon ({error}); do both programs have the same version?"),
     })

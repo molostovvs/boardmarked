@@ -100,11 +100,13 @@ static void reload(bool reopen) {
 
 // ---- Hyprland
 
+static bool settings_open;
+
 static void ask_hyprland(void) {
     char *answer = hypr.events >= 0 ? hypr_ask(&hypr) : NULL;
     bool known = !monitors;
     for (struct monitor *m = monitors; m; m = m->next_monitor) {
-        m->cover = answer ? hypr_cover(answer, m->name) : COVER_UNKNOWN;
+        m->cover = answer ? hypr_cover(answer, m->name, settings_open) : COVER_UNKNOWN;
         known |= m->cover != COVER_UNKNOWN;      // one that comes or goes may be unknown for a moment
     }
     free(answer);
@@ -136,7 +138,7 @@ static void print_number(FILE *f, const char *key, bool known, double value) {
     else fprintf(f, ", \"%s\": null", key);
 }
 
-static char *status(void) {
+static char *status(bool costs) {
     char *text;
     size_t size;
     FILE *f = open_memstream(&text, &size);
@@ -154,7 +156,7 @@ static char *status(void) {
         fprintf(f, ", \"state\": \"%s\"", monitor_state(m));
         print_number(f, "fps", m->scene, monitor_rate(m));
         print_number(f, "scale", m->scene, m->info.scale);
-        print_number(f, "gpu_ms", m->scene && gpu_ms >= 0, gpu_ms);
+        print_number(f, "gpu_ms", costs && m->scene && gpu_ms >= 0, gpu_ms);
         fputs(", \"error\": ", f);
         print_string(f, m->error);
         fputc('}', f);
@@ -187,6 +189,16 @@ static void step(struct client *c, const char *output, int by) {
     if (!found) refuse(c, "no such output", output);
 }
 
+static void show(struct client *c, char *scene) {
+    char *output = scene + strcspn(scene, " ");
+    if (*output) *output++ = 0;
+    reload(false);
+    bool found = false;
+    for (struct monitor *m = monitors; m; m = m->next_monitor)
+        if (!*output || !strcmp(output, m->name)) found |= monitor_show(m, scene);
+    if (!found) refuse(c, "the config does not name this scene", scene);
+}
+
 static void handle(struct client *c, double now) {
     const char *r = c->request;
     size_t word = strcspn(r, " ");
@@ -194,6 +206,8 @@ static void handle(struct client *c, double now) {
     c->patience = now + ANSWER;
     if (word == 4 && !strncmp(r, "next", 4)) step(c, output, 1);
     else if (word == 8 && !strncmp(r, "previous", 8)) step(c, output, -1);
+    else if (word == 4 && !strncmp(r, "show", 4)) show(c, c->request + word + strspn(r + word, " "));
+    else if (!strcmp(r, "watch")) c->watching = true;
     else if (!strcmp(r, "reload")) reload(true);
     else {
         c->patience = now;
@@ -209,13 +223,40 @@ static double answer_clients(struct ipc *ipc, double now) {
     double wake = INFINITY;
     for (int i = 0; i < IPC_CLIENTS; i++) {
         struct client *c = &ipc->client[i];
-        if (c->fd < 0 || !c->asked) continue;
+        if (c->fd < 0 || !c->asked || c->watching) continue;
         if (monitor_busy() && now < c->patience) { wake = fmin(wake, c->patience); continue; }
-        char *text = status();
+        char *text = status(true);
         ipc_answer(c, text);
         free(text);
     }
     return wake;
+}
+
+static bool cost_changed_clearly(double before, double now) { return fabs(now - before) > 0.1 + before / 4; }
+
+enum { SECONDS_BETWEEN_COSTS = 3 };
+
+static void tell_watchers(struct ipc *ipc, double now) {
+    for (int i = 0; i < IPC_CLIENTS; i++) {
+        struct client *c = &ipc->client[i];
+        if (!c->watching) continue;
+        double cost = 0;
+        for (struct monitor *m = monitors; m; m = m->next_monitor) cost += fmax(monitor_gpu_ms(m), 0);
+        bool first_cost = cost > 0 && !(c->last_cost > 0);
+        bool new_cost = now - c->last_status_at >= SECONDS_BETWEEN_COSTS && cost_changed_clearly(c->last_cost, cost);
+        char *without_costs = status(false);
+        if (c->last_status && !strcmp(c->last_status, without_costs) && !first_cost && !new_cost) {
+            free(without_costs);
+            continue;
+        }
+        free(c->last_status);
+        c->last_status = without_costs;
+        c->last_status_at = now;
+        c->last_cost = cost;
+        char *text = status(true);
+        ipc_tell(c, text);
+        free(text);
+    }
 }
 
 // ---- Wayland
@@ -300,6 +341,7 @@ static int run(void) {
         double tick = INFINITY, wake = fmin(read_files, answer_clients(&ipc, now));
         for (struct monitor *m = monitors; m; m = m->next_monitor) tick = fmin(tick, monitor_update(m, now, &events));
         if (*hypr.dir && hypr.events < 0) wake = fmin(wake, retry);
+        tell_watchers(&ipc, now);
 
         if (wl_display_prepare_read(wl)) continue;      // the driver has read events for us
         wl_display_flush(wl);
@@ -327,6 +369,12 @@ static int run(void) {
             watch_files();
         }
         for (struct client *c; (c = ipc_read(&ipc, fds + IPC, now));) handle(c, now);
+        bool somebody_watches = false;
+        for (int i = 0; i < IPC_CLIENTS; i++) somebody_watches |= ipc.client[i].watching;
+        if (somebody_watches != settings_open) {
+            settings_open = somebody_watches;
+            if (*hypr.dir) ask_hyprland();
+        }
     }
     answer_clients(&ipc, INFINITY);
     ipc_close(&ipc);

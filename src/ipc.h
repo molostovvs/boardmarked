@@ -17,6 +17,9 @@ struct ipc {
         char request[256];
         bool asked;                  // the request is complete and waits for ipc_answer
         double patience;             // for the daemon: when to answer at the latest
+        bool watching;
+        char *last_status;
+        double last_status_at, last_cost;
     } client[IPC_CLIENTS];
 };
 
@@ -29,3 +32,4 @@ double ipc_poll(const struct ipc *s, struct pollfd *fds);
 // Takes new clients and bytes. Returns a client whose request is complete, or NULL; call it until it returns NULL.
 struct client *ipc_read(struct ipc *s, const struct pollfd *fds, double now);
 void ipc_answer(struct client *c, const char *text);
+void ipc_tell(struct client *watcher, const char *line);

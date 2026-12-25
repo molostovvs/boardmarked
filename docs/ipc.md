@@ -8,13 +8,18 @@ answer is one line of JSON, then the daemon closes the connection. Settings are 
 |---|---|
 | `status` | nothing |
 | `next [OUTPUT]`, `previous [OUTPUT]` | changes the scene, when the config names more than one |
+| `show SCENE [OUTPUT]` | reads the config again and changes to this scene, when the config names it |
 | `pause`, `resume` | stops and starts drawing until the next `resume` or restart |
 | `reload` | reads the config and the scenes again |
 | `quit` | ends the daemon |
+| `watch` | the connection stays open and every change of the status sends it again |
 
 Every request answers with the status after the request, or with `{"error": "unknown request: foo"}`. `next`,
-`previous` and `reload` answer when the new scene is on the screen or has failed, but after 4 seconds at the latest.
-A client has 5 seconds to send its request.
+`previous`, `show` and `reload` answer when the new scene is on the screen or has failed, but after 4 seconds at the
+latest. A client has 5 seconds to send its request.
+
+While a program watches, its window with the title `boardmarked` does not cover the wallpaper when it is alone on a
+workspace of Hyprland, so that the user sees what the settings do. That ends with the connection.
 
 ```json
 {
@@ -43,7 +48,8 @@ error; `scene` is the one that it shows.
 `width` and `height` are pixels, after the rotation of the monitor.
 `state` is `running`, `covered`, `paused` (by request), `still` (`fps = 0`) or `disabled`.
 `gpu_ms` is the GPU time of a recent frame, `null` before the first one. At low rates the GPU lowers its clock, so the
-same scene takes longer than at full load.
+same scene takes longer than at full load. For `watch`, only a clear change of it counts: more than 0.1 ms and a
+quarter, at most once in three seconds.
 `scene`, `fps`, `scale` and `gpu_ms` are `null` while no scene is on the output.
 
 ## After a crash

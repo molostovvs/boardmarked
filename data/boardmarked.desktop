@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=boardmarked
+GenericName=Animated wallpaper
+Comment=Pick a scene for the wallpaper and change its settings
+Exec=boardmarked-gui
+Icon=boardmarked
+Terminal=false
+Categories=Settings;DesktopSettings;
+Keywords=wallpaper;background;shader;animation;
+StartupWMClass=boardmarked

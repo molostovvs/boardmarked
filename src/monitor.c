@@ -384,13 +384,27 @@ static void set_list(struct playlist *l, char **scenes, bool random, const char 
     *l = new;
 }
 
-void monitor_step(struct monitor *m, int by) {
-    if (!m->enabled || m->list.count < 2) return;
-    move_in_list(&m->list, by);
+static void start_chosen(struct monitor *m) {
     m->failures = 0;
     m->counted = 0;
     m->since = seconds_now();
     load(m);
+}
+
+void monitor_step(struct monitor *m, int by) {
+    if (!m->enabled || m->list.count < 2) return;
+    move_in_list(&m->list, by);
+    start_chosen(m);
+}
+
+bool monitor_show(struct monitor *m, const char *name) {
+    for (int i = 0; m->enabled && i < m->list.count; i++)
+        if (!strcmp(m->list.scenes[m->list.order[i]], name)) {
+            m->list.at = i;
+            start_chosen(m);
+            return true;
+        }
+    return false;
 }
 
 bool monitor_visible(const struct monitor *m) {
