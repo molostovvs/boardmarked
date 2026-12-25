@@ -48,11 +48,13 @@ struct monitor {
     bool asleep;                               // the compositor has not wanted a frame for a while
     struct output out;
     bool open;                                 // `out` has images
+    bool misfit;                               // of another size than they should be
+    double drawn;                              // when the last frame was
 
     struct scene *scene;
     struct scene_info declared, info;          // as in scene.toml, and with the values of the user
     char on_screen[PATH_MAX], tried[PATH_MAX], tried_dir[PATH_MAX];   // names from the config
-    struct opening *opening;                   // a scene that a thread opens
+    struct opening *opening, *ready;           // a scene that a thread opens, and one that waits for its turn
     bool again;                                // open the scene of the list again when the thread is done
     int failures;                              // scenes of the list that failed in a row
     bool changed;                              // files of the scene changed
@@ -84,6 +86,7 @@ void monitor_watch(struct monitor *m, struct watcher *w);
 // Draws and frees what is due. Returns when it has to be called again without an event. Sets `*events` when the
 // monitor waits for the compositor.
 double monitor_update(struct monitor *m, double now, bool *events);
+bool monitor_visible(const struct monitor *m);  // not covered, as far as `pause` cares
 const char *monitor_state(const struct monitor *m);
 double monitor_rate(const struct monitor *m);  // frames per second, 0: still
 double monitor_gpu_ms(struct monitor *m);      // -1: not known

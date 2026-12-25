@@ -437,14 +437,14 @@ fn notice(app: &App) -> Option<Piece<'_>> {
         Notice::Done(import) => {
             color = if import.errors.is_empty() { ACCENT } else { ERROR };
             let cost = import.gpu_ms.map(|ms| format!(", {ms:.2} ms of GPU time per frame")).unwrap_or_default();
-            lines = match import.errors.is_empty() {
-                true => lines.push(words(
-                    format!("{} is imported. License: {}{cost}.", import.name, import.license),
-                    BODY,
-                    TEXT,
-                )),
-                false => lines.push(words(format!("{} is saved, but it does not work yet.", import.name), BODY, TEXT)),
+            let name = &import.name;
+            let license = import.license.as_deref().unwrap_or("unknown");
+            let result = match import.errors.is_empty() {
+                true if import.existing => format!("{name} was already here. License: {license}."),
+                true => format!("{name} is imported. License: {license}{cost}."),
+                false => format!("{name} is saved, but it does not work yet."),
             };
+            lines = lines.push(words(result, BODY, TEXT));
             for error in &import.errors {
                 lines = lines.push(words(error, SMALL, ERROR).wrapping(text::Wrapping::WordOrGlyph));
             }

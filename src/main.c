@@ -322,7 +322,7 @@ static int run(void) {
                 monitor_apply(m, false);
                 fresh = true;
             }
-            hidden |= m->cover > COVER_NONE;
+            hidden |= !monitor_visible(m);
         }
         if (fresh) watch_files();
         if (*hypr.dir && ((hypr.events < 0 && now >= retry) || fresh)) {

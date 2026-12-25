@@ -225,7 +225,8 @@ fn draws_the_window_in_many_states() {
         let import = Import {
             id: "ink".into(),
             name: "Ink".into(),
-            license: "CC BY-NC-SA 3.0".into(),
+            existing: false,
+            license: Some("CC BY-NC-SA 3.0".into()),
             notes: vec![
                 "buffers that the image never reads were left out".into(),
                 "a buffer feeds itself and moves on once per frame: at 30 fps it runs at half the speed of the site"

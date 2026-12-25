@@ -95,7 +95,9 @@ pub enum Message {
 pub struct Import {
     pub id: String,
     pub name: String,
-    pub license: String,
+    /// It was here before, and nothing changed.
+    pub existing: bool,
+    pub license: Option<String>,
     pub notes: Vec<String>,
     pub errors: Vec<String>,
     pub gpu_ms: Option<f64>,
@@ -114,6 +116,8 @@ pub enum Effect {
     /// Moves the keyboard to a control and scrolls to it.
     Focus(Control),
     Blur,
+    /// Asks for the size of the window.
+    Measure,
     Exit,
 }
 
@@ -1028,7 +1032,11 @@ impl App {
     fn window(&mut self, event: window::Event, now: Instant) -> Vec<Effect> {
         match event {
             window::Event::Opened { size, .. } | window::Event::Resized(size) => self.size = size,
-            window::Event::Rescaled(scale) => self.scale = scale,
+            window::Event::Rescaled(scale) => {
+                self.scale = scale;
+                // iced converted the size that comes with it by the scale from before.
+                return vec![Effect::Measure];
+            }
             window::Event::CloseRequested => return self.close(now),
             _ => {}
         }

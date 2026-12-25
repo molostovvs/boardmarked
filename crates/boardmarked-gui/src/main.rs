@@ -158,6 +158,10 @@ impl Desk {
             Effect::Copy(text) => return clipboard::write(text),
             Effect::Focus(control) => return focus(app, &control),
             Effect::Blur => return operation::focus(Id::new("nothing")),
+            Effect::Measure => {
+                let size = window::latest().and_then(window::size);
+                return size.map(|size| Message::Window(window::Event::Resized(size)));
+            }
             Effect::Exit => {
                 write_costs(&app.costs);
                 return iced::exit();

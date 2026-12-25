@@ -128,8 +128,15 @@ fn write(key: &str, value: &str) -> Effect {
 }
 
 fn imported(desk: &Desk, id: &str, errors: Vec<String>) -> Result<(Import, Disk)> {
-    let import =
-        Import { id: id.into(), name: id.into(), license: "MIT".into(), notes: Vec::new(), errors, gpu_ms: None };
+    let import = Import {
+        id: id.into(),
+        name: id.into(),
+        existing: false,
+        license: None,
+        notes: Vec::new(),
+        errors,
+        gpu_ms: None,
+    };
     Ok((import, Disk::read(&desk.dirs)))
 }
 

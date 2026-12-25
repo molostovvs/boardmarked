@@ -17,7 +17,7 @@ struct desktop desktop;
 struct monitor *monitors;
 
 static const double LINGER = 1;      // seconds to keep the images after a change of settings: a slider sends many
-static const double PATIENCE = 1;    // seconds without interest from the compositor until the images are freed
+static const double PATIENCE = 1;    // seconds without interest from the compositor until the images go
 
 static double seconds_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
 
@@ -37,11 +37,14 @@ static void image_size(const struct monitor *m, uint32_t *w, uint32_t *h) {
     *h = m->viewport ? fmax(1, round(m->h * m->info.scale)) : m->logical_h;
 }
 
-static void open_images(struct monitor *m, uint32_t w, uint32_t h) {
+static void open_images(struct monitor *m) {
+    uint32_t w, h;
+    image_size(m, &w, &h);
     if (m->viewport) wp_viewport_set_destination(m->viewport, m->logical_w, m->logical_h);
     vk_open_output(&m->out, w, h);
     m->scene->type->start(m->scene, &m->out);
     m->open = true;
+    m->misfit = false;
 }
 
 // ---- surface
@@ -52,8 +55,7 @@ static void on_configure(void *data, struct zwlr_layer_surface_v1 *layer, uint32
     if (m->logical_w == w && m->logical_h == h) return;
     m->logical_w = w;
     m->logical_h = h;
-    m->dirty = true;
-    close_images(m);
+    m->dirty = m->misfit = true;
 }
 
 static void forget_callback(struct monitor *m) {
@@ -122,7 +124,7 @@ static void on_done(void *data, struct wl_output *o) {
     struct monitor *m = data;
     bool turned = m->transform & 1;
     int w = turned ? m->mode_h : m->mode_w, h = turned ? m->mode_w : m->mode_h;
-    if (w != m->w || h != m->h) m->dirty = true;
+    if (w != m->w || h != m->h) m->dirty = m->misfit = true;
     m->w = w;
     m->h = h;
     m->fresh = true;
@@ -189,8 +191,9 @@ static void name_suspects(void) {
     char names[8192] = "";
     size_t n = 0;
     for (const struct monitor *m = monitors; m; m = m->next_monitor)
-        for (int i = 0; i < 2; i++) {
-            const char *name = i ? m->opening ? m->opening->name : "" : m->on_screen;
+        for (int i = 0; i < 3; i++) {
+            const struct opening *o = i == 1 ? m->opening : m->ready;
+            const char *name = !i ? m->on_screen : o ? o->name : "";
             if (*name && strcmp(name, "terrain") && n < sizeof names) n += snprintf(names + n, sizeof names - n, "%s\n", name);
         }
     crash_suspects(names);
@@ -252,7 +255,7 @@ static void load(struct monitor *m) {
 
 static void configure(struct monitor *m, const struct scene_info *info) {
     if (!memcmp(info, &m->info, sizeof *info)) return;
-    if (info->scale != m->info.scale) close_images(m);
+    if (info->scale != m->info.scale) m->misfit = true;
     m->info = *info;
     m->scene->type->configure(m->scene, info);
     m->dirty = true;
@@ -271,6 +274,11 @@ static void apply_scene(struct monitor *m) {
     m->speed = config_speed(&desktop.config, m->info.id);
 }
 
+static void throw_away(struct opening *o) {
+    if (o->scene) o->scene->type->close(o->scene);
+    free(o);
+}
+
 static void drop_scene(struct monitor *m) {
     if (!m->scene) return;
     close_images(m);
@@ -279,7 +287,10 @@ static void drop_scene(struct monitor *m) {
     *m->on_screen = 0;
 }
 
-static void swap(struct monitor *m, struct opening *o) {
+// Puts the scene that has finished opening on the screen. The images are closed.
+static void swap(struct monitor *m) {
+    struct opening *o = m->ready;
+    m->ready = NULL;
     bool edited = m->scene && !strcmp(m->on_screen, o->name);
     drop_scene(m);
     m->scene = o->scene;
@@ -293,6 +304,8 @@ static void swap(struct monitor *m, struct opening *o) {
     m->next = 0;
     m->keep = seconds_now() + LINGER;
     apply_scene(m);
+    free(o);
+    name_suspects();
     fprintf(stderr, "%s: %s\n", m->name, m->on_screen);
 }
 
@@ -305,24 +318,26 @@ void monitor_finish(void) {
         struct monitor *m = o->monitor;
         if (m) m->opening = NULL;
         if (!m || m->again || !m->enabled) {
-            if (o->scene) o->scene->type->close(o->scene);
-            if (m && m->enabled) load(m);
-            if (m) m->again = false;
-        } else if (o->scene) swap(m, o);
-        else {
+            throw_away(o);
+            if (!m) continue;
+            m->again = false;
+            if (m->enabled) load(m);
+        } else if (o->scene) {
+            if (m->ready) throw_away(m->ready);
+            m->ready = o;
+        } else {
             snprintf(m->error, sizeof m->error, "%s", o->error);
             fprintf(stderr, "%s: %s\n", m->name, m->error);
+            free(o);
             if (++m->failures < m->list.count) move_in_list(&m->list, 1);
             load(m);
         }
-        free(o);
     }
-    name_suspects();
 }
 
 bool monitor_busy(void) {
     for (const struct monitor *m = monitors; m; m = m->next_monitor)
-        if (m->opening) return true;
+        if (m->opening || m->ready) return true;
     return false;
 }
 
@@ -392,13 +407,13 @@ bool monitor_show(struct monitor *m, const char *name) {
     return false;
 }
 
-static bool visible(const struct monitor *m) {
+bool monitor_visible(const struct monitor *m) {
     return !m->asleep && !(m->pause == PAUSE_COVERED && m->cover > COVER_NONE) && !(m->pause == PAUSE_FULLSCREEN && m->cover == COVER_FULLSCREEN);
 }
 
 // Shows the next scene of the list when its time has come. Returns when that will be; only visible time counts.
 static double rotate(struct monitor *m, double now) {
-    bool counting = m->list.count > 1 && m->every > 0 && m->scene && visible(m) && !desktop.paused;
+    bool counting = m->list.count > 1 && m->every > 0 && m->scene && monitor_visible(m) && !desktop.paused;
     if (m->counting && !counting) m->counted += now - m->since;
     if (counting && !m->counting) m->since = now;
     m->counting = counting;
@@ -422,6 +437,8 @@ void monitor_apply(struct monitor *m, bool reopen) {
     if (!m->enabled) {
         destroy_surface(m);
         drop_scene(m);
+        if (m->ready) throw_away(m->ready);
+        m->ready = NULL;
         *m->tried = *m->error = 0;
         return;
     }
@@ -431,7 +448,8 @@ void monitor_apply(struct monitor *m, bool reopen) {
         if (reopen || strcmp(chosen(m), m->on_screen)) load(m);
         else {                       // back to the scene on screen, before another one was ready
             if (m->opening) m->opening->monitor = NULL;
-            m->opening = NULL;
+            if (m->ready) throw_away(m->ready);
+            m->opening = m->ready = NULL;
             m->again = false;
             *m->error = 0;
             snprintf(m->tried, sizeof m->tried, "%s", m->on_screen);
@@ -447,6 +465,7 @@ void monitor_remove(struct monitor *m) {
     if (m->opening) m->opening->monitor = NULL;
     destroy_surface(m);
     drop_scene(m);
+    if (m->ready) throw_away(m->ready);
     free_list(&m->list);
     if (wl_output_get_version(m->output) >= WL_OUTPUT_RELEASE_SINCE_VERSION) wl_output_release(m->output);
     else wl_output_destroy(m->output);
@@ -465,11 +484,10 @@ double monitor_rate(const struct monitor *m) { return m->refresh > 0 ? fmin(m->f
 // Ticks are multiples of the period, so that monitors with the same rate wake the daemon up together.
 static double tick_after(double now, double rate) { return (floor(now * rate + 1e-6) + 1) / rate; }
 
+static bool is_moving(const struct monitor *m) { return m->scene && monitor_rate(m) > 0 && monitor_visible(m) && !desktop.paused; }
+
 static void draw(struct monitor *m, double now, bool moving) {
-    uint32_t w, h;
-    image_size(m, &w, &h);
-    if (m->open && (w != m->out.image[0].w || h != m->out.image[0].h)) close_images(m);
-    if (!m->open) open_images(m, w, h);
+    if (!m->open) open_images(m);
     double rate = monitor_rate(m);
     m->next = tick_after(now, moving ? rate : 30);
     int image = vk_acquire(&m->out);
@@ -477,6 +495,7 @@ static void draw(struct monitor *m, double now, bool moving) {
     // Time comes from the frames, so a wallpaper that was hidden goes on where it stopped.
     double step = moving && m->frames ? m->speed / rate : 0;
     m->seconds += step;
+    m->drawn = now;
     m->shown = wl_surface_frame(m->surface);
     wl_callback_add_listener(m->shown, &shown_listener, m);
     m->scene->type->frame(m->scene, image, &(struct moment){m->seconds, step, rate > 0 ? rate : 30, m->frames++});
@@ -488,28 +507,38 @@ static void draw(struct monitor *m, double now, bool moving) {
 
 double monitor_update(struct monitor *m, double now, bool *events) {
     double rotation = rotate(m, now);
-    if (!m->scene || !m->surface || !m->logical_w) return rotation;
-    bool moving = monitor_rate(m) > 0 && visible(m) && !desktop.paused;
     if (m->open && m->out.stale) {
         close_images(m);
         forget_callback(m);          // a present that failed never committed it
     }
-    if (!moving && !m->dirty) m->next = 0;
-    if ((moving || m->dirty) && now >= m->next && !m->shown) draw(m, now, moving);
-    if (moving || m->dirty) {
-        if (now < m->next) return m->next;
-        *events = true;
-        if (!m->open) return INFINITY;
-        if (now < m->next + PATIENCE) return m->next + PATIENCE;
-        m->asleep = true;
+    bool moving = is_moving(m);
+    if (m->open && (m->ready || m->misfit || m->asleep || (!moving && !m->dirty && now >= m->keep))) {
+        // Hyprland 0.57 can stop updating the surface for good when a new swapchain replaces one whose last frame is not
+        // on the screen yet.
+        if (m->shown && now < m->drawn + PATIENCE) {
+            *events = true;
+            return m->drawn + PATIENCE;
+        }
+        close_images(m);
     }
-    if (now < m->keep && m->open) return fmin(rotation, m->keep);
-    close_images(m);
-    return rotation;
+    if (m->ready) {
+        swap(m);
+        moving = is_moving(m);
+    }
+    if (!m->scene || !m->logical_w) return rotation;
+
+    if (!moving && !m->dirty) m->next = 0;
+    else if (now >= m->next && !m->shown) draw(m, now, moving);
+    if (!moving && !m->dirty) return m->open ? fmin(rotation, m->keep) : rotation;
+    if (now < m->next) return m->next;
+    *events = true;                  // the frame is due, but the compositor has not shown the last one yet
+    if (!m->open) return INFINITY;
+    m->asleep = now >= m->drawn + PATIENCE;
+    return m->asleep ? now : m->drawn + PATIENCE;
 }
 
 const char *monitor_state(const struct monitor *m) {
-    return !m->enabled ? "disabled" : desktop.paused ? "paused" : !(m->fps > 0) && m->scene ? "still" : visible(m) ? "running" : "covered";
+    return !m->enabled ? "disabled" : desktop.paused ? "paused" : !(m->fps > 0) && m->scene ? "still" : monitor_visible(m) ? "running" : "covered";
 }
 
 double monitor_gpu_ms(struct monitor *m) {

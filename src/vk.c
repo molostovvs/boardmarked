@@ -354,7 +354,9 @@ int vk_acquire(struct output *o) {
     uint32_t i = 0;
     if (o->surface) {
         VkSemaphore free = o->acquired[o->count];
-        VkResult r = vkAcquireNextImageKHR(vk.dev, o->swapchain, 0, free, NULL, &i);
+        // Without explicit sync, the NVIDIA driver does not look for images that the compositor gave back when the timeout
+        // is below 1 us, and the wallpaper stands still after two frames.
+        VkResult r = vkAcquireNextImageKHR(vk.dev, o->swapchain, 100000, free, NULL, &i);
         if (r == VK_NOT_READY || r == VK_TIMEOUT) return -1;
         if (r == VK_ERROR_OUT_OF_DATE_KHR) { o->stale = 1; return -1; }
         if (r == VK_SUBOPTIMAL_KHR) o->stale = 1; else vk_check(r, "vkAcquireNextImageKHR");
