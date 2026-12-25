@@ -9,7 +9,7 @@
 #define STBI_NO_STDIO
 #include <stb_image.h>
 
-enum { MAX_PICTURES = 16, MAX_PICTURE_BYTES = 64 << 20 };
+enum { MAX_PICTURES = 16, MAX_FILE_BYTES = 64 << 20, MAX_DECODED_BYTES = 256 << 20 };
 enum { MAX_LIST = BUFFERS * 2 + MAX_PICTURES + 1 };
 
 struct bm_frame_and_draws {
@@ -68,11 +68,40 @@ static const uint32_t full_vert[] = {
 static const VkFormat formats[] = {[RGBA16F] = VK_FORMAT_R16G16B16A16_SFLOAT, [RGBA32F] = VK_FORMAT_R32G32B32A32_SFLOAT, [RGBA8] = VK_FORMAT_R8G8B8A8_UNORM};
 static const VkShaderStageFlags STAGES = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
 
+static const char *why_not_decoded(void) {
+    const char *reason = stbi_failure_reason();
+    return strcmp(reason, "too large") ? reason : "a side has more than 8192 pixels";
+}
+
 static bool can_be_decoded(struct picture *p) {
     int n;
-    stbi_uc *pixels = p->size ? stbi_load_from_memory(p->data, p->size, &p->w, &p->h, &n, 4) : NULL;
+    stbi_uc *pixels = stbi_load_from_memory(p->data, p->size, &p->w, &p->h, &n, 4);
     stbi_image_free(pixels);
     return pixels;
+}
+
+static size_t decoded_bytes(const struct shader_scene *s) {
+    size_t bytes = 0;
+    for (int i = 0; i < s->picture_count; i++) bytes += (size_t)s->picture[i].w * s->picture[i].h * 4;
+    return bytes;
+}
+
+static bool read_picture(const struct shader_scene *s, struct picture *p, char *why_not, size_t size) {
+    char path[PATH_MAX + 160];
+    snprintf(path, sizeof path, "%s/%s", s->info.dir, p->file);
+    FILE *f = fopen(path, "rb");
+    struct stat st = {0};
+    if (f && !fstat(fileno(f), &st) && st.st_size <= MAX_FILE_BYTES && (p->data = malloc(st.st_size + 1))) p->size = fread(p->data, 1, st.st_size, f);
+    if (f) fclose(f);
+    int n;
+    if (st.st_size > MAX_FILE_BYTES) snprintf(why_not, size, "the image file is larger than %d MiB", MAX_FILE_BYTES >> 20);
+    else if (!p->size) snprintf(why_not, size, "cannot read this image: no data");
+    else if (stbi_info_from_memory(p->data, p->size, &p->w, &p->h, &n) && decoded_bytes(s) > MAX_DECODED_BYTES)
+        snprintf(why_not, size, "the images of a scene can have at most %d MiB, with 4 bytes for each pixel, and this one with %dx%d pixels is too much",
+                 MAX_DECODED_BYTES >> 20, p->w, p->h);
+    else if (!can_be_decoded(p)) snprintf(why_not, size, "cannot read this image: %s", why_not_decoded());
+    else return true;
+    return false;
 }
 
 static bool load_picture(struct shader_scene *s, const struct channel *c, int *index, char *error, size_t size) {
@@ -82,15 +111,10 @@ static bool load_picture(struct shader_scene *s, const struct channel *c, int *i
     *index = i;
     if (i == s->picture_count) {
         if (i == MAX_PICTURES) { snprintf(error, size, "%s: more than %d images", s->info.id, MAX_PICTURES); return false; }
-        char path[PATH_MAX + 160];
-        snprintf(path, sizeof path, "%s/%s", s->info.dir, c->file);
+        char why_not[256];
         strcpy(p->file, c->file);
-        FILE *f = fopen(path, "rb");
-        struct stat st;
-        if (f && !fstat(fileno(f), &st) && st.st_size <= MAX_PICTURE_BYTES && (p->data = malloc(st.st_size + 1))) p->size = fread(p->data, 1, st.st_size, f);
-        if (f) fclose(f);
         s->picture_count++;
-        if (!can_be_decoded(p)) { snprintf(error, size, "%s/%s: cannot read this image: %s", s->info.id, c->file, p->size ? stbi_failure_reason() : "no data"); return false; }
+        if (!read_picture(s, p, why_not, sizeof why_not)) { snprintf(error, size, "%s/%s: %s", s->info.id, p->file, why_not); return false; }
     }
     p->mips |= c->filter == MIPMAP;
     return true;

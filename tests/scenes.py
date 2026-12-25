@@ -149,11 +149,43 @@ class Scenes(unittest.TestCase):
             ({"common_glsl": '\n#include "gone.glsl"\n'}, ['test/common.glsl:2: there is no file "gone.glsl"']),
             ({"common_glsl": '#include "../test/noise.glsl"\n'}, ["test/common.glsl:1: an include must be a file inside of the scene directory"]),
             ({"noise_glsl": '#include "noise.glsl"\n'}, ["test/noise.glsl:1: too many files include each other"]),
+            ({"common_glsl": "\n#include <noise.glsl>\n"}, ['test/common.glsl:2: write an include as #include "file.glsl"']),
+            ({"noise_glsl": "\n" * (3 << 20), "common_glsl": '#include "noise.glsl"\n' * 2},
+             ["test/noise.glsl:None: the shader is larger than 4 MiB with all files that it includes"]),
         ]:
             with self.subTest(expected):
                 self.need_gpu()
                 errors = self.errors(toml, **{**good, "image_frag": GRAY, **changed})
                 self.assertEqual(errors[:len(expected)], expected)
+
+    def test_no_way_to_include_a_file_outside_of_the_scene(self):
+        self.need_gpu()
+        outside = f"{self.dir}/outside.glsl"
+        with open(outside, "w") as f:
+            f.write("const float secret = 1.0;\n")
+        for include in ("#include/**/", "/**/#include ", "#/* */include ", "#/*\n*/include ", "#inc\\\nlude ", "#inc\\\r\nlude ", "#/\\\n*x*\\\n/include ",
+                        "#/*" + "x" * 5000 + "*/include ", "#pragma \"/*\"\n #\tinclude/**/", "\\\n#include "):
+            with self.subTest(include[:40]):
+                errors = self.errors(IMAGE, image_frag=f'{include}"{outside}"\nvoid mainImage(out vec4 o, in vec2 f) {{ o = vec4(secret); }}\n')
+                self.assertTrue(errors)
+                self.assertTrue(errors[0].startswith("test/image.frag:"), errors[0])
+
+    def test_include_in_a_comment_does_nothing(self):
+        at = self.draw("o = vec4(1, 0, 0, 1); // use #include \"gone.glsl\" /* or #include */\n // #include \"gone.glsl\"\n")
+        self.assertEqual(at(5, 5), (255, 0, 0))
+
+    def test_shader_that_glslc_cannot_finish(self):
+        self.need_gpu()
+        macros = "#define A0 1.0 + 1.0\n" + "".join(f"#define A{i} A{i - 1} + A{i - 1}\n" for i in range(1, 41))
+        self.assertRegex(self.errors(IMAGE, image_frag=macros + "void mainImage(out vec4 o, in vec2 f) { o = vec4(A40); }")[0],
+                         "^test/image.frag:None: .* needs more than 512 MiB to compile: look for macros that contain each other$")
+        self.scene(IMAGE, image_frag=GRAY)
+        for what_glslc_does, message in (("kill -XCPU $$", "glslc was stopped, because this shader takes more than 10 s to compile"),
+                                         ("exec sleep 1000", "glslc was stopped, because this shader takes more than 10 s to compile"),
+                                         ("kill -SEGV $$", "glslc crashed on this shader: Segmentation fault")):
+            with self.subTest(what_glslc_does):
+                self.fake_glslc(what_glslc_does)
+                self.assertEqual(self.check()["errors"], [{"file": "test/image.frag", "line": None, "message": message}])
 
     def fake_glslc(self, text='exec "%s" "$@"' % GLSLC):
         os.makedirs(f"{self.dir}/bin", exist_ok=True)
@@ -218,15 +250,44 @@ class Scenes(unittest.TestCase):
         self.assertNotIn("0.spv", left)
         self.assertEqual(len(left), 32)
 
-    def test_without_glslc(self):
+    def test_cache_leaves_files_of_others_alone(self):
+        self.need_gpu()
+        cache = f"{self.dir}/cache/boardmarked"
+        os.makedirs(cache)
+        for name in ("picture.png", "boardmarkedd.log", "old.spv", "new-abandoned"):
+            with open(f"{cache}/{name}", "wb") as f:
+                f.truncate(33 << 20)
+            os.utime(f"{cache}/{name}", (1, 1))
+        self.scene(IMAGE, image_frag=GRAY)
+        self.pixels()
+        left = os.listdir(cache)
+        self.assertEqual({"picture.png", "boardmarkedd.log"}, {f for f in left if not re.fullmatch("[0-9a-f]{32}\\.spv", f)})
+        self.assertEqual(len(left), 3)
+
+    GLSLC_IS_MISSING = [{"file": "test/image.frag", "line": None, "message":
+        "the program glslc is missing. Install the package shaderc (Arch, openSUSE) or glslc (Debian, Ubuntu, Fedora)"}]
+
+    def test_shipped_scene_needs_no_glslc(self):
+        self.need_gpu()
+        path = f"{self.dir}/shipped/scenes/test"
+        shutil.move(self.scene(IMAGE, image_frag=GRAY), path)
+        self.assertEqual(self.run_daemon("compile", "test", f"{path}/shaders.bin").returncode, 0)
+        self.env["PATH"] = "/nowhere"
+        for name in ("test", path):
+            out = self.run_daemon("render", name, f"{self.dir}/out", "--size", "16x8", "0")
+            self.assertEqual((out.returncode, out.stderr), (0, ""))
+        with open(f"{path}/image.frag", "a") as f:
+            f.write("// changed\n")
+        self.assertEqual(self.check()["errors"], self.GLSLC_IS_MISSING)
+
+    def test_compiled_shaders_of_an_unknown_author_are_not_used(self):
         self.need_gpu()
         path = self.scene(IMAGE, image_frag=GRAY)
         self.assertEqual(self.run_daemon("compile", "test", f"{path}/shaders.bin").returncode, 0)
         self.env["PATH"] = "/nowhere"
-        self.assertEqual(self.pixels()(8, 0)[0], 135)
-        self.scene(IMAGE, image_frag=GRAY + "// changed\n")
-        self.assertEqual(self.check()["errors"], [{"file": "test/image.frag", "line": None, "message":
-            "the program glslc is missing. Install the package shaderc (Arch, openSUSE) or glslc (Debian, Ubuntu, Fedora)"}])
+        self.assertEqual(self.check()["errors"], self.GLSLC_IS_MISSING)
+        shutil.copytree(path, f"{self.dir}/shipped/scenes/test")
+        self.assertEqual(self.check()["errors"], self.GLSLC_IS_MISSING)
 
     def test_coordinates_start_at_the_bottom_left(self):
         for body in ("o = vec4(floor(f) / 255.0, 0, 1);", "o = vec4(floor(gl_FragCoord.xy) / 255.0, 0, 1);"):
@@ -257,7 +318,8 @@ class Scenes(unittest.TestCase):
         self.assertEqual(at(5, 5), (10 + 5 + 10 + 4, 5 + 3, 90))
 
     ENDLESS_LOOPS = ("while (true)", "for (int i = 0; i < 9; i -= 1)", "for (int i = 0; i < 5; i++, i--)",
-                     "for (int i = 0; i < 5; i++) for (int k = 0; k < 2000000000; k++)")
+                     "for (int i = 0; i < 5; i++) for (int k = 0; k < 2000000000; k++)",
+                     "for (int i = 0; i < 2147483647; i += 1000000000)")
 
     def test_every_loop_ends(self):
         for loop in self.ENDLESS_LOOPS:
@@ -344,6 +406,19 @@ class Scenes(unittest.TestCase):
         self.assertEqual([at(0, 0), at(7, 0), at(0, 7), at(7, 7), at(9, 0)], [red, green, blue, white, (2, 2, 0)])
         errors = self.errors('[[pass]]\nfrag = "image.frag"\nchannels = ["p.png"]\n', p_png=png([[red]])[:50], image_frag=self.SHOW)
         self.assertRegex(errors[0], "^test/p.png:None: cannot read this image: ")
+
+    def test_images_that_need_too_much_memory(self):
+        self.need_gpu()
+        claims = lambda w, h: png([[(255, 0, 0)]]).replace(struct.pack(">II", 1, 1), struct.pack(">II", w, h))
+        toml = '[[pass]]\nfrag = "image.frag"\nchannels = ["p.png", "q.png"]\n'
+        both = "void mainImage(out vec4 o, in vec2 f) { o = texture(iChannel0, f) + texture(iChannel1, f); }"
+        for size, message in (((20000, 2), "cannot read this image: a side has more than 8192 pixels"),
+                              ((8192, 8192), "the images of a scene can have at most 256 MiB, with 4 bytes for each pixel, and this one with 8192x8192 pixels is too much")):
+            with self.subTest(size):
+                self.assertEqual(self.errors(toml, p_png=png([[(255, 0, 0)]]), q_png=claims(*size), image_frag=both), ["test/q.png:None: " + message])
+        with open(f"{self.dir}/data/boardmarked/scenes/test/p.png", "wb") as f:
+            f.truncate((64 << 20) + 1)
+        self.assertEqual(self.check()["errors"][0]["message"], "the image file is larger than 64 MiB")
 
     BAR_AT_THE_TOP_LEFT = """layout(location = 0) out vec3 tone;
 void main() {
