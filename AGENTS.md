@@ -5,7 +5,8 @@ change has to keep GPU time, video memory, RAM, CPU and wakeups at or below what
 
 - `src/` — `boardmarkedd`, the daemon, in C: Vulkan 1.3, Wayland, nothing else. `vk.h` is the only file that knows
   swapchains, `scene.h` is the interface of an engine, `terrain.c` and `shader.c` are engines. `main.c` is the event
-  loop, `monitor.c` decides for one monitor what to draw and when.
+  loop, `monitor.c` decides for one monitor what to draw and when. `compile.c` turns the GLSL files of a scene into
+  SPIR-V with `glslc` and a cache, `spirv.c` makes the result safe to run.
 - `scenes/` — the scenes that come with boardmarked.
 - `crates/` — Rust: `boardmarked` (library), `boardmarked-cli` (the `boardmarked` command and its MCP server),
   `boardmarked-gui`. `generate.rs` writes the shell completions and the man pages; `boardmarked.5` comes from
@@ -19,9 +20,15 @@ The config file is the only state. Programs write settings there; the daemon onl
 ## Build and test
 
 ```sh
+<<<<<<< HEAD
 meson setup build          # -Dgui=false leaves out the window
 ninja -C build             # also the Rust programs, with a target directory of its own
 meson test -C build
+=======
+meson setup build
+ninja -C build
+meson test -C build        # the tests that draw are skipped without a GPU
+>>>>>>> app-scenes
 BOARDMARKED_DATA=$PWD/build build/src/boardmarkedd
 cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
 ```
