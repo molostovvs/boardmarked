@@ -4,8 +4,9 @@ Animated wallpaper for Wayland compositors with wlr-layer-shell. The point of th
 change has to keep GPU time, video memory, RAM, CPU and wakeups at or below what they were.
 
 - `src/` — `boardmarkedd`, the daemon, in C: Vulkan 1.3, Wayland, nothing else. `vk.h` is the only file that knows
-  swapchains, `scene.h` is the interface of an engine, `terrain.c` is one, `shader.c` is the one for scenes made of GLSL
-  files. `compile.c` turns those into SPIR-V with `glslc` and a cache, `spirv.c` makes the result safe to run.
+  swapchains, `scene.h` is the interface of an engine, `terrain.c` and `shader.c` are engines. `main.c` is the event
+  loop, `monitor.c` decides for one monitor what to draw and when. `compile.c` turns the GLSL files of a scene into
+  SPIR-V with `glslc` and a cache, `spirv.c` makes the result safe to run.
 - `scenes/` — the scenes that come with boardmarked.
 - `crates/` — Rust: `boardmarked` (library), `boardmarked-cli` (the `boardmarked` command and its MCP server),
   `boardmarked-gui`. `cargo run --example generate -- DIR` writes the shell completions and the man pages.
@@ -21,13 +22,16 @@ The config file is the only state. Programs write settings there; the daemon onl
 meson setup build
 ninja -C build
 meson test -C build        # the tests that draw are skipped without a GPU
-BOARDMARKED_DATA=$PWD/build build/src/boardmarkedd run
+BOARDMARKED_DATA=$PWD/build build/src/boardmarkedd
 cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
 ```
+
+Some of these tests need a GPU. `tests/look.py` and `tests/cover.py` need a desktop too: run them by hand.
 
 ## Rules
 
 - A covered wallpaper submits no frames and frees its images. A visible one never wakes up more than once per frame.
+- Close a swapchain only after the frame callback of its last frame. Otherwise Hyprland can stop updating the surface.
 - Animation time comes from the frames drawn, not from the clock, so a hidden scene continues where it stopped.
 - `terrain` has an approved look. `tests/look.py` compares it with reference frames.
 - Ship only shaders written for this project, or under a license that allows it. The default license on Shadertoy
