@@ -393,13 +393,13 @@ void monitor_step(struct monitor *m, int by) {
     load(m);
 }
 
-static bool visible(const struct monitor *m) {
+bool monitor_visible(const struct monitor *m) {
     return !m->asleep && !(m->pause == PAUSE_COVERED && m->cover > COVER_NONE) && !(m->pause == PAUSE_FULLSCREEN && m->cover == COVER_FULLSCREEN);
 }
 
 // Shows the next scene of the list when its time has come. Returns when that will be; only visible time counts.
 static double rotate(struct monitor *m, double now) {
-    bool counting = m->list.count > 1 && m->every > 0 && m->scene && visible(m) && !desktop.paused;
+    bool counting = m->list.count > 1 && m->every > 0 && m->scene && monitor_visible(m) && !desktop.paused;
     if (m->counting && !counting) m->counted += now - m->since;
     if (counting && !m->counting) m->since = now;
     m->counting = counting;
@@ -470,7 +470,7 @@ double monitor_rate(const struct monitor *m) { return m->refresh > 0 ? fmin(m->f
 // Ticks are multiples of the period, so that monitors with the same rate wake the daemon up together.
 static double tick_after(double now, double rate) { return (floor(now * rate + 1e-6) + 1) / rate; }
 
-static bool is_moving(const struct monitor *m) { return m->scene && monitor_rate(m) > 0 && visible(m) && !desktop.paused; }
+static bool is_moving(const struct monitor *m) { return m->scene && monitor_rate(m) > 0 && monitor_visible(m) && !desktop.paused; }
 
 static void draw(struct monitor *m, double now, bool moving) {
     if (!m->open) open_images(m);
@@ -524,7 +524,7 @@ double monitor_update(struct monitor *m, double now, bool *events) {
 }
 
 const char *monitor_state(const struct monitor *m) {
-    return !m->enabled ? "disabled" : desktop.paused ? "paused" : !(m->fps > 0) && m->scene ? "still" : visible(m) ? "running" : "covered";
+    return !m->enabled ? "disabled" : desktop.paused ? "paused" : !(m->fps > 0) && m->scene ? "still" : monitor_visible(m) ? "running" : "covered";
 }
 
 double monitor_gpu_ms(struct monitor *m) {

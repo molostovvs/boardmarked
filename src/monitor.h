@@ -85,6 +85,7 @@ void monitor_watch(struct monitor *m, struct watcher *w);
 // Draws and frees what is due. Returns when it has to be called again without an event. Sets `*events` when the
 // monitor waits for the compositor.
 double monitor_update(struct monitor *m, double now, bool *events);
+bool monitor_visible(const struct monitor *m);  // not covered, as far as `pause` cares
 const char *monitor_state(const struct monitor *m);
 double monitor_rate(const struct monitor *m);  // frames per second, 0: still
 double monitor_gpu_ms(struct monitor *m);      // -1: not known
