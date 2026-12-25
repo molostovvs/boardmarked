@@ -66,7 +66,9 @@ pub fn start(dirs: &Dirs) -> Result<(), Error> {
         // It outlives the window, also when that was started in a terminal.
         .process_group(0)
         .spawn()
-        .map_err(|error| Error::new(format!("Cannot start boardmarkedd: {error}. Is boardmarked installed completely?")))?;
+        .map_err(|error| {
+            Error::new(format!("Cannot start boardmarkedd: {error}. Is boardmarked installed completely?"))
+        })?;
     while begun.elapsed() < PATIENCE {
         if ipc::request(dirs, "status").is_ok() {
             // Reaps it, should it end before the window does.

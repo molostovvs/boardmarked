@@ -44,7 +44,9 @@ pub fn scale(rgb: &[u8], (width, height): (u32, u32)) -> Handle {
         for (row, weight) in narrow[first * to.0 * 3..].chunks_exact(to.0 * 3).zip(weights) {
             line.iter_mut().zip(row).for_each(|(sum, value)| *sum += value * weight);
         }
-        pixels.extend(line.chunks_exact(3).flat_map(|p| [p[0].round() as u8, p[1].round() as u8, p[2].round() as u8, 255]));
+        pixels.extend(
+            line.chunks_exact(3).flat_map(|p| [p[0].round() as u8, p[1].round() as u8, p[2].round() as u8, 255]),
+        );
     }
     Handle::from_rgba(width, height, pixels)
 }
@@ -96,7 +98,10 @@ pub fn work(scenes: &Receiver<Vec<Scene>>, cache: &Path, mut done: impl FnMut(St
                 break;
             }
             known.insert(scene.id.clone(), version);
-            done(scene.id.clone(), draw(&scene, cache, &file).unwrap_or_else(|error| Picture::Failed(error.to_string())));
+            done(
+                scene.id.clone(),
+                draw(&scene, cache, &file).unwrap_or_else(|error| Picture::Failed(error.to_string())),
+            );
         }
         if next.is_none() {
             next = scenes.recv().ok();
@@ -187,7 +192,8 @@ mod tests {
             assert!(pixels.chunks_exact(4).all(|pixel| pixel == [10, 200, 255, 255]));
         }
         // Left half black, right half white.
-        let halves: Vec<u8> = (0..SIZE.0 * SIZE.1).flat_map(|i| [if i % SIZE.0 < SIZE.0 / 2 { 0 } else { 255 }; 3]).collect();
+        let halves: Vec<u8> =
+            (0..SIZE.0 * SIZE.1).flat_map(|i| [if i % SIZE.0 < SIZE.0 / 2 { 0 } else { 255 }; 3]).collect();
         let Handle::Rgba { pixels, .. } = scale(&halves, (100, 56)) else { panic!("pixels") };
         let sum: u32 = pixels.chunks_exact(4).map(|pixel| u32::from(pixel[0])).sum();
         assert_eq!((sum as f32 / 5600.0).round(), 128.0);

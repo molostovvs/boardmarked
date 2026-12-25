@@ -3,10 +3,10 @@
 //! `SNAPSHOTS=/some/dir cargo test -p boardmarked-gui -- --ignored draws` writes pictures of the window as it is with
 //! the scenes and the config that the XDG variables point to.
 
+use std::env;
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::Instant;
-use std::env;
 
 use boardmarked::ipc::Status;
 use boardmarked::{Dirs, files};
@@ -14,6 +14,8 @@ use iced::advanced::clipboard;
 use iced::advanced::graphics::text::font_system;
 use iced::advanced::renderer::{Headless, Style};
 use iced::advanced::widget::{Id, Operation};
+use iced::keyboard::key::{Named, NativeCode, Physical};
+use iced::keyboard::{self, Key};
 use iced::{Event, Pixels, Rectangle, Renderer, Size, Theme, mouse, window};
 use iced_runtime::user_interface::{Cache, UserInterface};
 
@@ -49,6 +51,19 @@ fn save(app: &App, renderer: &mut Renderer, name: &str) {
     encoder.write_header().unwrap().write_image_data(&pixels).unwrap();
     let dir = PathBuf::from(env::var_os("SNAPSHOTS").expect("the directory for the pictures"));
     files::write(&dir.join(format!("gui-{name}.png")), &data).unwrap();
+}
+
+fn key(name: Named) -> keyboard::Event {
+    let key = Key::Named(name);
+    keyboard::Event::KeyPressed {
+        modified_key: key.clone(),
+        key,
+        physical_key: Physical::Unidentified(NativeCode::Unidentified),
+        location: keyboard::Location::Standard,
+        modifiers: keyboard::Modifiers::empty(),
+        text: None,
+        repeat: false,
+    }
 }
 
 fn status(outputs: &[(&str, &str, &str, Option<&str>)]) -> Status {
@@ -91,7 +106,9 @@ fn every_control_of_the_tab_key_is_in_the_window() {
         shadertoy_key: "/nonexistent/key".into(),
     };
     let now = Instant::now();
-    for (width, page) in [(500.0, Page::Scenes), (500.0, Page::Settings), (1100.0, Page::Scenes), (1700.0, Page::Scenes)] {
+    for (width, page) in
+        [(500.0, Page::Scenes), (500.0, Page::Settings), (1100.0, Page::Scenes), (1700.0, Page::Scenes)]
+    {
         let mut app = App::new(dirs.clone(), Disk::read(&dirs), Size::new(width, 700.0));
         app.page = page;
         for rich in [false, true] {
@@ -115,7 +132,10 @@ fn every_control_of_the_tab_key_is_in_the_window() {
                 let found = ids.0.contains(&id) || control == Control::Filter;
                 assert!(found, "{control:?} is not in a window of {width}, page {page:?}");
             }
-            assert_eq!(app.controls().contains(&Control::Channel(2)), rich && !(app.is_narrow() && page == Page::Scenes));
+            assert_eq!(
+                app.controls().contains(&Control::Channel(2)),
+                rich && !(app.is_narrow() && page == Page::Scenes)
+            );
         }
     }
 }
@@ -169,8 +189,9 @@ fn draws_the_window_in_many_states() {
             app.scaled.extend(app.scaled.get(&app.scenes[i % 7].id).cloned().map(|handle| (scene.id.clone(), handle)));
         }
         app.page = Page::Scenes;
-        app.focus = Some(Control::Grid);
-        app.cursor = Some(app.scenes[4].id.clone());
+        for _ in 0..5 {
+            app.update(Message::Key(key(Named::ArrowRight)), now);
+        }
         save(&app, &mut renderer, &format!("{width}-40"));
 
         let mut app = open(width, height);
@@ -182,11 +203,14 @@ fn draws_the_window_in_many_states() {
         set(&mut app, "scenes.drift.speed", "0.4");
         let error = "ink/buffer-a.frag:41: 'smoothstp' : no matching overloaded function found";
         app.update(
-            Message::Daemon(Some(status(&[("DP-1", "drift", "running", None), ("HDMI-A-1", "contours", "covered", Some(error))]))),
+            Message::Daemon(Some(status(&[
+                ("DP-1", "drift", "running", None),
+                ("HDMI-A-1", "contours", "covered", Some(error)),
+            ]))),
             now,
         );
+        app.update(Message::Key(key(Named::Escape)), now);
         app.focus = Some(Control::Speed);
-        app.color = None;
         save(&app, &mut renderer, &format!("{width}-rotation-error"));
         app.page = Page::Settings;
         if app.is_narrow() {
@@ -204,7 +228,8 @@ fn draws_the_window_in_many_states() {
             license: "CC BY-NC-SA 3.0".into(),
             notes: vec![
                 "buffers that the image never reads were left out".into(),
-                "a buffer feeds itself and moves on once per frame: at 30 fps it runs at half the speed of the site".into(),
+                "a buffer feeds itself and moves on once per frame: at 30 fps it runs at half the speed of the site"
+                    .into(),
             ],
             errors: Vec::new(),
             gpu_ms: Some(0.85),

@@ -44,7 +44,8 @@ fn main() -> iced::Result {
         .subscription(|_| {
             let events = window::events().filter_map(|(_, event)| {
                 use window::Event::{CloseRequested, Opened, Rescaled, Resized};
-                matches!(event, Opened { .. } | Rescaled(_) | Resized(_) | CloseRequested).then_some(Message::Window(event))
+                matches!(event, Opened { .. } | Rescaled(_) | Resized(_) | CloseRequested)
+                    .then_some(Message::Window(event))
             });
             Subscription::batch([events, keyboard::listen().map(Message::Key)])
         })
@@ -100,7 +101,9 @@ impl Desk {
                 send(Message::Disk(disk))
             });
             if let Err(error) = watched {
-                send(Message::Failed(format!("Cannot watch the files: {error}. Open the window again to see changes.")));
+                send(Message::Failed(format!(
+                    "Cannot watch the files: {error}. Open the window again to see changes."
+                )));
             }
         });
         self.spawn(|dirs, send| {
@@ -180,7 +183,13 @@ fn focus(app: &App, control: &Control) -> Task<Message> {
                 let inside = (area_bounds.x..area_bounds.x + area_bounds.width).contains(&item.center_x());
                 let above = area_bounds.y - (item.y - translation.y);
                 let below = (item.y - translation.y + item.height) - (area_bounds.y + area_bounds.height);
-                let by = if above > 0.0 { -above - 8.0 } else if below > 0.0 { below + 8.0 } else { 0.0 };
+                let by = if above > 0.0 {
+                    -above - 8.0
+                } else if below > 0.0 {
+                    below + 8.0
+                } else {
+                    0.0
+                };
                 match inside && by != 0.0 {
                     true => operation::scroll_by(area, operation::AbsoluteOffset { x: 0.0, y: by }),
                     false => Task::none(),

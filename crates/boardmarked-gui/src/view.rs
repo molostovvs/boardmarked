@@ -93,7 +93,8 @@ pub fn shorten(content: &str, size: f32, width: f32) -> String {
         })
         .min_width()
     };
-    if measure(content) <= width {
+    // Measuring costs more than everything else in a view, and most texts are clearly short enough.
+    if content.chars().count() as f32 * pt(size) * 0.75 <= width || measure(content) <= width {
         return content.to_owned();
     }
     let ends: Vec<usize> = content.char_indices().map(|(at, _)| at).collect();
@@ -111,7 +112,7 @@ pub fn card_id(scene: &str) -> Id {
 }
 
 fn focusable<'a>(app: &App, control: &Control, content: impl Into<Piece<'a>>) -> container::Container<'a, Message> {
-    container(content).id(id(control)).style(style::focus(app.focus.as_ref() == Some(control))).padding(px(1.0))
+    container(content).id(id(control)).style(style::focus(app.shows_focus(control))).padding(px(1.0))
 }
 
 fn action<'a>(app: &App, control: Control, label: &'a str, color: Color) -> Piece<'a> {
@@ -124,7 +125,9 @@ fn action<'a>(app: &App, control: Control, label: &'a str, color: Color) -> Piec
 fn option<'a>(label: String, chosen: bool, message: Message) -> Piece<'a> {
     let under = container(space().width(Fill).height(px(1.0))).style(style::fill(if chosen { ACCENT } else { PAPER }));
     // As much above as below, so that it stays in line with the label beside it.
-    let label = column![space().height(px(1.0)), text(label).size(pt(BODY)).wrapping(text::Wrapping::None), under].spacing(px(2.0)).width(Shrink);
+    let label = column![space().height(px(1.0)), text(label).size(pt(BODY)).wrapping(text::Wrapping::None), under]
+        .spacing(px(2.0))
+        .width(Shrink);
     button(label).padding(0).style(style::plain(if chosen { TEXT } else { FAINT })).on_press(message).into()
 }
 
@@ -196,9 +199,8 @@ fn readout(app: &App) -> Piece<'_> {
         other => other,
     };
     let mut parts = row![words(state, BODY, if output.state == "paused" { ACCENT } else { GRAY })].spacing(px(16.0));
-    let figure = |value: String, unit: &'static str| {
-        row![words(value, BODY, TEXT), words(unit, BODY, FAINT)].spacing(px(4.0))
-    };
+    let figure =
+        |value: String, unit: &'static str| row![words(value, BODY, TEXT), words(unit, BODY, FAINT)].spacing(px(4.0));
     if output.state == "running" || output.state == "covered" {
         if let Some(fps) = output.fps {
             parts = parts.push(figure(decimal(fps, 0.1), "fps"));
@@ -234,7 +236,8 @@ fn strip<'a>(message: String, color: Color, act: Option<Piece<'a>>) -> Piece<'a>
 }
 
 fn shortcuts(app: &App) -> Piece<'_> {
-    let mut keys = vec![("Ctrl+V", "import"), ("/", "filter"), ("Space", if app.paused() { "resume" } else { "pause" })];
+    let mut keys =
+        vec![("Ctrl+V", "import"), ("/", "filter"), ("Space", if app.paused() { "resume" } else { "pause" })];
     if app.can_step() {
         keys.push(("N P", "next, previous"));
     }
@@ -262,7 +265,13 @@ pub fn columns(window: f32) -> usize {
 }
 
 fn grid_width(window: f32) -> f32 {
-    let panels = if window < NARROW { 0.0 } else if window < WIDE { PANEL + 1.0 } else { 2.0 * PANEL + 2.0 };
+    let panels = if window < NARROW {
+        0.0
+    } else if window < WIDE {
+        PANEL + 1.0
+    } else {
+        2.0 * PANEL + 2.0
+    };
     window - panels - 2.0 * (EDGES - FRAME)
 }
 
@@ -283,9 +292,10 @@ fn scenes(app: &App) -> Piece<'_> {
         .id(id(&Control::Filter))
         .on_input(|text| Message::Typed(Control::Filter, text))
         .on_paste(|text| {
-            // A shader is not a filter.
-            let shader = text.contains('\n') || text.contains("shadertoy.com/") || text.contains("mainImage");
-            if shader { Message::Pasted(Some(text)) } else { Message::Typed(Control::Filter, text) }
+            // A shader is not a filter. The field has already joined its lines, so it has to be read again.
+            let shader =
+                text.len() > 80 || ["shadertoy.com/", "mainImage", "file://"].iter().any(|part| text.contains(part));
+            if shader { Message::Paste } else { Message::Typed(Control::Filter, text) }
         })
         .on_submit(Message::Press(Control::Grid))
         .size(pt(BODY))
@@ -312,7 +322,7 @@ fn scenes(app: &App) -> Piece<'_> {
     let mut grid = column![].spacing(px(GAP));
     let list: Vec<&Scene> = app.found().collect();
     for scenes in list.chunks(columns) {
-        let cards = scenes.iter().map(|scene| card(app, scene, members.as_deref()));
+        let cards = scenes.iter().map(|scene| card(app, scene, members));
         grid = grid.push(row(cards).spacing(px(GAP)));
     }
     if list.is_empty() && count > 0 {
@@ -321,7 +331,8 @@ fn scenes(app: &App) -> Piece<'_> {
     }
     for broken in &app.broken {
         let message = format!("{}: {}", broken.id, broken.error);
-        grid = grid.push(container(words(message, SMALL, ERROR).wrapping(text::Wrapping::WordOrGlyph)).padding(px(FRAME)));
+        grid =
+            grid.push(container(words(message, SMALL, ERROR).wrapping(text::Wrapping::WordOrGlyph)).padding(px(FRAME)));
     }
     let mut content = column![container(head).padding(pad(0.0, FRAME))].spacing(px(12.0));
     if let Some(notice) = notice(app) {
@@ -340,12 +351,18 @@ fn card<'a>(app: &'a App, scene: &'a Scene, members: Option<&[String]>) -> Piece
     let (inner, height) = (inner as f32, height as f32);
     let shown_on = app.shown_on(scene);
     // Without a daemon nothing is on screen, but the choice is still one.
-    let chosen = !shown_on.is_empty() || (app.daemon.is_none() && app.scene().is_some_and(|other| other.id == scene.id));
+    let chosen =
+        !shown_on.is_empty() || (app.daemon.is_none() && app.scene().is_some_and(|other| other.id == scene.id));
     let picture: Piece = match (app.scaled.get(&scene.id), app.pictures.get(&scene.id)) {
         (Some(handle), _) => image(handle.clone()).width(inner).height(height).into(),
         (_, Some(Picture::Failed(error))) => {
             let error = shorten(error.lines().next().unwrap_or_default(), SMALL, inner * 2.0);
-            container(words(error, SMALL, ERROR)).padding(px(8.0)).width(inner).height(height).style(style::fill(PAPER)).into()
+            container(words(error, SMALL, ERROR))
+                .padding(px(8.0))
+                .width(inner)
+                .height(height)
+                .style(style::fill(PAPER))
+                .into()
         }
         _ => container(space()).width(inner).height(height).style(style::fill(PAPER)).into(),
     };
@@ -358,17 +375,21 @@ fn card<'a>(app: &'a App, scene: &'a Scene, members: Option<&[String]>) -> Piece
     let mut room = inner - px(figure.len() as f32 * SMALL * 0.66 + 10.0);
     if let Some(members) = members {
         let member = members.iter().any(|name| is(scene, name));
-        let mark = container(space().width(px(7.0)).height(px(7.0))).style(style::fill(if member { ACCENT } else { PAPER }));
+        let mark =
+            container(space().width(px(7.0)).height(px(7.0))).style(style::fill(if member { ACCENT } else { PAPER }));
         let mark = container(container(mark).padding(px(1.0)).style(style::fill(PAPER)))
             .padding(px(1.0))
             .style(style::fill(if member { ACCENT } else { EDGE }));
-        caption = caption.push(mouse_area(mark).on_press(Message::Member(scene.id.clone())).interaction(mouse::Interaction::Pointer));
+        caption = caption.push(
+            mouse_area(mark).on_press(Message::Member(scene.id.clone())).interaction(mouse::Interaction::Pointer),
+        );
         room -= px(18.0);
     }
     caption = caption.push(short(&scene.name, BODY, room).width(Fill)).push(words(figure, SMALL, FAINT));
     let caption = container(caption).padding(Padding { top: px(6.0), right: px(1.0), bottom: px(2.0), left: px(1.0) });
     let content = column![container(picture).padding(px(1.0)), caption.style(style::fill(PAPER))];
-    let focused = app.focus == Some(Control::Grid) && app.cursor.as_ref() == Some(&scene.id);
+    let in_grid = app.shows_focus(&Control::Grid) || app.shows_focus(&Control::Filter);
+    let focused = in_grid && app.cursor.as_ref() == Some(&scene.id);
     let card = button(content).padding(0).style(style::card(chosen)).on_press(Message::Pick(scene.id.clone()));
     container(card).id(card_id(&scene.id)).padding(px(FRAME)).width(card_width(app)).style(style::focus(focused)).into()
 }
@@ -383,14 +404,29 @@ fn notice(app: &App) -> Option<Piece<'_>> {
         Notice::Help { copied } => {
             let copy = if *copied { "Copied" } else { "Copy the bookmark" };
             lines = lines
-                .push(words("Press Ctrl+V here to import a shader: its JSON, its GLSL code, a link, or a file that you copied.", BODY, TEXT))
+                .push(words(
+                    "Press Ctrl+V here to import a shader: its JSON, its GLSL code, a link, or a file that you copied.",
+                    BODY,
+                    TEXT,
+                ))
                 .push(words("From shadertoy.com it takes one click:", BODY, GRAY))
                 .push(
-                    row![words("1", BODY, FAINT), action(app, Control::Bookmark, copy, TEXT), words("and save it as the address of a new bookmark in your browser.", BODY, GRAY).width(Fill)]
-                        .spacing(px(8.0))
-                        .align_y(Vertical::Center),
+                    row![
+                        words("1", BODY, FAINT),
+                        action(app, Control::Bookmark, copy, TEXT),
+                        words("and save it as the address of a new bookmark in your browser.", BODY, GRAY).width(Fill)
+                    ]
+                    .spacing(px(8.0))
+                    .align_y(Vertical::Center),
                 )
-                .push(row![words("2", BODY, FAINT), words("Open a shader there and click the bookmark. It copies the shader.", BODY, GRAY).width(Fill)].spacing(px(8.0)))
+                .push(
+                    row![
+                        words("2", BODY, FAINT),
+                        words("Open a shader there and click the bookmark. It copies the shader.", BODY, GRAY)
+                            .width(Fill)
+                    ]
+                    .spacing(px(8.0)),
+                )
                 .push(row![words("3", BODY, FAINT), words("Come back and press Ctrl+V.", BODY, GRAY)].spacing(px(8.0)));
         }
         Notice::Working(step) => lines = lines.push(words(*step, BODY, TEXT)),
@@ -402,7 +438,11 @@ fn notice(app: &App) -> Option<Piece<'_>> {
             color = if import.errors.is_empty() { ACCENT } else { ERROR };
             let cost = import.gpu_ms.map(|ms| format!(", {ms:.2} ms of GPU time per frame")).unwrap_or_default();
             lines = match import.errors.is_empty() {
-                true => lines.push(words(format!("Imported {}, {}{cost}.", import.name, import.license), BODY, TEXT)),
+                true => lines.push(words(
+                    format!("{} is imported. License: {}{cost}.", import.name, import.license),
+                    BODY,
+                    TEXT,
+                )),
                 false => lines.push(words(format!("{} is saved, but it does not work yet.", import.name), BODY, TEXT)),
             };
             for error in &import.errors {
@@ -435,7 +475,9 @@ fn title<'a>(content: &str, width: f32) -> Piece<'a> {
 
 fn scene_settings(app: &App) -> Piece<'_> {
     let Some(scene) = app.scene() else {
-        return section().push(words("The scene in the config file does not exist. Pick another one.", BODY, GRAY)).into();
+        return section()
+            .push(words("The scene in the config file does not exist. Pick another one.", BODY, GRAY))
+            .into();
     };
     let mut head = column![title(&scene.name, px(PANEL - 2.0 * EDGES))].spacing(px(5.0));
     if let Some(description) = &scene.description {
@@ -489,7 +531,11 @@ fn link<'a>(app: &App, control: Control, label: String) -> Piece<'a> {
 /// A line of the settings: label, control, value, and "reset" when the value is not the author's.
 fn setting<'a>(app: &App, control: &Control, label: &str, content: Piece<'a>, value: Piece<'a>) -> Piece<'a> {
     let reset: Piece = if app.is_changed(control) && !matches!(control, Control::Channel(_)) {
-        button(text("reset").size(pt(SMALL))).padding(0).style(style::plain(FAINT)).on_press(Message::Reset(control.clone())).into()
+        button(text("reset").size(pt(SMALL)))
+            .padding(0)
+            .style(style::plain(FAINT))
+            .on_press(Message::Reset(control.clone()))
+            .into()
     } else {
         space().into()
     };
@@ -584,7 +630,13 @@ fn general(app: &App) -> Piece<'_> {
             list = list.push(container(words(hint, SMALL, FAINT)).padding(pad(2.0, 4.0)));
         }
         let every = Control::Every;
-        list = list.push(setting(app, &every, "Next one after", bare_dial(app, Control::Every), words(period(settings.every), BODY, GRAY).into()));
+        list = list.push(setting(
+            app,
+            &every,
+            "Next one after",
+            bare_dial(app, Control::Every),
+            words(period(settings.every), BODY, GRAY).into(),
+        ));
         list = list.push(wide(app, Control::Order, "Order", &["as listed", "random"], chosen(&Control::Order)));
     }
     let when = ["any window", "fullscreen", "never"];

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use boardmarked::config::{OutputSettings, Selection};
 use boardmarked::ipc::{Output, Status};
 use boardmarked::scenes::{Broken, Param, ParamKind, ParamValue};
-use boardmarked::{Config, Dirs, Error, Result, Scene, Value};
+use boardmarked::{Array, Config, Dirs, Error, Result, Scene, Value};
 use iced::keyboard::key::Named;
 use iced::keyboard::{self, Key};
 use iced::widget::image::Handle;
@@ -21,8 +21,7 @@ use crate::pictures::{self, Picture};
 const WRITE_EVERY: Duration = Duration::from_millis(50);
 
 /// Seconds between two scenes that the slider offers. The config file takes any number.
-pub const PERIODS: [&str; 13] =
-    ["0", "30s", "1m", "2m", "5m", "10m", "15m", "30m", "1h", "2h", "4h", "8h", "24h"];
+pub const PERIODS: [&str; 13] = ["0", "30s", "1m", "2m", "5m", "10m", "15m", "30m", "1h", "2h", "4h", "8h", "24h"];
 pub const PAUSES: [&str; 3] = ["covered", "fullscreen", "never"];
 
 /// Everything a hand or a key can work on.
@@ -76,6 +75,7 @@ pub enum Message {
     Member(String),
     Key(keyboard::Event),
     Window(window::Event),
+    Paste,
     Pasted(Option<String>),
     Wake,
     Disk(Disk),
@@ -133,10 +133,19 @@ pub enum Notice {
     #[default]
     None,
     /// How to get a shader out of the browser.
-    Help { copied: bool },
+    Help {
+        copied: bool,
+    },
     Working(&'static str),
     Done(Import),
     Failed(String),
+}
+
+/// What the config file says for one monitor.
+struct Resolved {
+    settings: OutputSettings,
+    /// The scenes of the rotation when it is a list, also with a single one in it.
+    members: Option<Vec<String>>,
 }
 
 pub struct App {
@@ -144,6 +153,8 @@ pub struct App {
     /// The file with the edits that are not written yet.
     pub config: Config,
     pub config_error: Option<String>,
+    /// By monitor; "" for one without settings of its own. Resolving reads scene files, too slow for every view.
+    resolved: HashMap<String, Resolved>,
     pub scenes: Vec<Scene>,
     pub broken: Vec<Broken>,
     disk_at: u64,
@@ -173,6 +184,8 @@ pub struct App {
     /// The settings of one monitor, or of all.
     pub monitor: Option<String>,
     pub focus: Option<Control>,
+    /// The frame around the focus is for those who use the keyboard.
+    by_keyboard: bool,
     /// The scene that Enter picks in the grid.
     pub cursor: Option<String>,
     pub filter: String,
@@ -189,9 +202,10 @@ pub struct App {
 
 impl App {
     pub fn new(dirs: Dirs, disk: Disk, size: Size) -> Self {
-        App {
+        let mut app = App {
             config: disk.config.clone(),
             config_error: disk.config_error.clone(),
+            resolved: HashMap::new(),
             scenes: disk.scenes.clone(),
             broken: disk.broken.clone(),
             disk_at: disk.at,
@@ -214,6 +228,7 @@ impl App {
             page: Page::default(),
             monitor: None,
             focus: None,
+            by_keyboard: false,
             cursor: None,
             filter: String::new(),
             color: None,
@@ -221,10 +236,32 @@ impl App {
             notice: Notice::None,
             import: 0,
             select_import: false,
-        }
+        };
+        app.resolve();
+        app
+    }
+
+    /// Runs after every change of the config and of the monitors.
+    fn resolve(&mut self) {
+        let names = self.outputs().iter().map(|output| output.name.clone()).chain([String::new()]);
+        let resolve = |name: String| {
+            let key = if name.is_empty() { "scene".into() } else { format!("outputs.{}.scene", quoted(&name)) };
+            let list = self.config.get(&key).ok().flatten();
+            let ids = |list: &Array| list.iter().filter_map(|id| Some(id.as_str()?.to_owned())).collect();
+            let members = list.as_ref().and_then(Value::as_array).map(ids);
+            let settings = self.config.output(&name);
+            (name, Resolved { settings, members })
+        };
+        self.resolved = names.map(resolve).collect();
     }
 
     pub fn update(&mut self, message: Message, now: Instant) -> Vec<Effect> {
+        use Message::{Key, Member, Pick, Press, Reset, Slide, Typed};
+        match message {
+            Key(keyboard::Event::KeyPressed { .. }) | Typed(..) => self.by_keyboard = true,
+            Press(_) | Slide(..) | Pick(_) | Member(_) | Reset(_) => self.by_keyboard = false,
+            _ => {}
+        }
         match message {
             Message::Press(control) => return self.press(control, now),
             Message::Slide(control, value) => return self.slide(&control, value, now),
@@ -238,6 +275,7 @@ impl App {
             Message::Member(id) => return self.toggle_member(&id, now),
             Message::Key(event) => return self.press_key(event, now),
             Message::Window(event) => return self.window(event, now),
+            Message::Paste => return vec![Effect::ReadClipboard],
             Message::Pasted(Some(text)) if !text.trim().is_empty() => return self.start_import(text),
             Message::Pasted(_) => self.notice = Notice::Failed("There is no text in the clipboard.".into()),
             Message::Wake => {
@@ -251,7 +289,8 @@ impl App {
             Message::Answer(Err(Error::NotRunning)) => {
                 self.take_status(None);
                 if std::mem::take(&mut self.starting) {
-                    self.problem = Some("boardmarked did not start. Run `boardmarkedd` in a terminal to see why.".into());
+                    self.problem =
+                        Some("boardmarked did not start. Run `boardmarkedd` in a terminal to see why.".into());
                 }
             }
             Message::Answer(Err(error)) => self.problem = Some(error.to_string()),
@@ -286,6 +325,7 @@ impl App {
             }
             self.waiting.insert(key, value);
         }
+        self.resolve();
         self.problem = None;
         self.write(now)
     }
@@ -338,6 +378,7 @@ impl App {
             // Fails when the scene of a setting is gone; the write will tell.
             let _ = apply(&mut self.config, key, value.as_deref());
         }
+        self.resolve();
         if self.cursor.as_ref().is_some_and(|id| !self.scenes.iter().any(|scene| scene.id == *id)) {
             self.cursor = None;
         }
@@ -375,6 +416,7 @@ impl App {
             }
         }
         self.daemon = status;
+        self.resolve();
         self.drop_old_color();
     }
 
@@ -401,12 +443,10 @@ impl App {
     /// The name of the scene that the config chooses for a monitor. With a rotation only the daemon knows.
     fn chosen(&self, output: &str) -> Option<String> {
         let shown = self.outputs().iter().find(|o| o.name == output).and_then(|o| o.scene.clone());
-        match self.config.output(output).scene {
+        match self.resolved.get(output).or(self.resolved.get(""))?.settings.scene.clone() {
             Selection::All => shown.or_else(|| Some(self.scenes.first()?.id.clone())),
             Selection::Scenes(list) if list.len() == 1 => list.into_iter().next(),
-            Selection::Scenes(list) => {
-                shown.filter(|shown| list.contains(shown)).or_else(|| list.into_iter().next())
-            }
+            Selection::Scenes(list) => shown.filter(|shown| list.contains(shown)).or_else(|| list.into_iter().next()),
         }
     }
 
@@ -425,15 +465,22 @@ impl App {
 
     // ---- scenes
 
-    pub fn settings(&self) -> OutputSettings {
-        self.config.output(self.output_name())
+    /// For the chosen monitor. For all of them, what applies to those without their own.
+    fn here(&self) -> &Resolved {
+        let name = match (&self.monitor, self.outputs()) {
+            (Some(name), _) => name,
+            (None, [one]) => &one.name,
+            (None, _) => "",
+        };
+        self.resolved.get(name).unwrap_or_else(|| &self.resolved[""])
     }
 
-    /// The scenes of the rotation when it is a list, also with a single one in it.
-    pub fn members(&self) -> Option<Vec<String>> {
-        let list = self.config.get(&self.key("scene")).ok()??;
-        let ids = list.as_array()?.iter().filter_map(|id| Some(id.as_str()?.to_owned()));
-        Some(ids.collect())
+    pub fn settings(&self) -> &OutputSettings {
+        &self.here().settings
+    }
+
+    pub fn members(&self) -> Option<&[String]> {
+        self.here().members.as_deref()
     }
 
     /// Where the settings of this monitor come from: its own table, or the top of the file.
@@ -464,7 +511,7 @@ impl App {
             return Vec::new();
         };
         let mut edits = Vec::new();
-        match self.members() {
+        match self.members().map(<[String]>::to_vec) {
             Some(list) if list.contains(&name) => {}
             Some(mut list) => {
                 list.push(name.clone());
@@ -491,7 +538,7 @@ impl App {
     }
 
     fn toggle_member(&mut self, id: &str, now: Instant) -> Vec<Effect> {
-        let Some(mut list) = self.members() else { return Vec::new() };
+        let Some(mut list) = self.members().map(<[String]>::to_vec) else { return Vec::new() };
         match list.iter().position(|member| member == id) {
             Some(_) if list.len() == 1 => return Vec::new(),
             Some(at) => {
@@ -524,7 +571,8 @@ impl App {
 
     /// The number behind a control. A choice is the index of its option.
     pub fn dial(&self, control: &Control) -> Option<Dial> {
-        let choice = |value: usize, count: usize| Dial { min: 0.0, max: count as f64 - 1.0, step: 1.0, value: value as f64 };
+        let choice =
+            |value: usize, count: usize| Dial { min: 0.0, max: count as f64 - 1.0, step: 1.0, value: value as f64 };
         let settings = self.settings();
         let scene = self.scene();
         let running = scene.map(|scene| self.config.scene_settings(self.output().map(|o| o.name.as_str()), scene));
@@ -553,7 +601,7 @@ impl App {
             Control::Scale => Dial { min: 0.1, max: 1.0, step: 0.05, value: running?.scale },
             Control::Enabled => choice(settings.enabled.into(), 2),
             Control::Show => choice(
-                match (self.members(), settings.scene) {
+                match (self.members(), &settings.scene) {
                     (Some(_), _) => 1,
                     (_, Selection::All) => 2,
                     _ => 0,
@@ -613,12 +661,17 @@ impl App {
             Control::Enabled => vec![(self.key("enabled"), Some((index == 1).to_string()))],
             Control::Show => {
                 let Some(scene) = self.scene().map(|scene| self.name(scene)) else { return Vec::new() };
-                self.set("scene", match (index, &self.settings().scene) {
-                    (0, _) => scene,
-                    (1, Selection::All) => ids(&self.scenes.iter().map(|scene| scene.id.clone()).collect::<Vec<_>>()),
-                    (1, _) => ids(&[scene]),
-                    _ => "all".into(),
-                })
+                self.set(
+                    "scene",
+                    match (index, &self.settings().scene) {
+                        (0, _) => scene,
+                        (1, Selection::All) => {
+                            ids(&self.scenes.iter().map(|scene| scene.id.clone()).collect::<Vec<_>>())
+                        }
+                        (1, _) => ids(&[scene]),
+                        _ => "all".into(),
+                    },
+                )
             }
             Control::Every => self.set("every", PERIODS[index].into()),
             Control::Order => self.set("shuffle", (index == 1).to_string()),
@@ -649,10 +702,20 @@ impl App {
             _ => self.scene_key(control),
         };
         self.typing = None;
-        let effects = match key.filter(|key| self.config.is_set(key).unwrap_or(false)) {
-            Some(key) => self.edit([(key, None)], now),
-            None => Vec::new(),
-        };
+        let mut effects = Vec::new();
+        if let Some(key) = key.filter(|key| self.config.is_set(key).unwrap_or(false)) {
+            effects = self.edit([(key, None)], now);
+        }
+        // Without its last key, a table of the scene only looks as if something was changed.
+        if let Some(scene) = self.scene().map(|scene| scene.id.clone()) {
+            let settings = self.config.to_json()["scenes"][&scene].clone();
+            let is_empty = |table: &serde_json::Value| table.as_object().is_some_and(|table| table.is_empty());
+            if is_empty(&settings)
+                || (settings.as_object().is_some_and(|table| table.len() == 1) && is_empty(&settings["params"]))
+            {
+                effects.extend(self.edit([(format!("scenes.{scene}"), None)], now));
+            }
+        }
         self.drop_old_color();
         effects
     }
@@ -662,7 +725,8 @@ impl App {
         let name = match &control {
             Control::Filter => {
                 self.filter = text;
-                self.cursor = None;
+                let first = self.found().next().map(|scene| scene.id.clone());
+                self.cursor = first.filter(|_| !self.filter.trim().is_empty());
                 return Vec::new();
             }
             Control::Param(name) => name.clone(),
@@ -747,6 +811,10 @@ impl App {
         list
     }
 
+    pub fn shows_focus(&self, control: &Control) -> bool {
+        self.by_keyboard && self.focus.as_ref() == Some(control)
+    }
+
     pub fn is_narrow(&self) -> bool {
         self.width() < crate::view::NARROW
     }
@@ -805,14 +873,23 @@ impl App {
                 return vec![Effect::Copy(boardmarked::shadertoy::bookmarklet())];
             }
             Grid => {
+                self.enter_grid();
                 if let Some(id) = self.cursor.clone() {
                     self.select_import = false;
-                    return self.show(&id, now);
+                    let mut effects = self.show(&id, now);
+                    effects.push(Effect::Focus(Control::Grid));
+                    return effects;
                 }
             }
-            Source => return self.scene().and_then(|scene| scene.source.clone()).map(Effect::Open).into_iter().collect(),
+            Source => {
+                return self.scene().and_then(|scene| scene.source.clone()).map(Effect::Open).into_iter().collect();
+            }
             Files => {
-                return self.scene().map(|scene| Effect::Open(scene.dir.to_string_lossy().into_owned())).into_iter().collect();
+                return self
+                    .scene()
+                    .map(|scene| Effect::Open(scene.dir.to_string_lossy().into_owned()))
+                    .into_iter()
+                    .collect();
             }
             ResetScene | Follow => return self.reset(&control, now),
             Param(ref name) => match self.dial_param(name) {
@@ -1053,7 +1130,8 @@ fn range(param: &Param, value: f64, whole: bool) -> Dial {
     // 1, 2 or 5 of a power of ten, about 200 steps from end to end.
     let rough = (max - min).max(1e-6) / 200.0;
     let power = 10f64.powf(rough.log10().floor());
-    let step = [1.0, 2.0, 5.0, 10.0].map(|n| n * power).into_iter().find(|step| *step >= rough * 0.999).unwrap_or(rough);
+    let step =
+        [1.0, 2.0, 5.0, 10.0].map(|n| n * power).into_iter().find(|step| *step >= rough * 0.999).unwrap_or(rough);
     Dial { min, max, step: if whole { step.round().max(1.0) } else { step }, value }
 }
 

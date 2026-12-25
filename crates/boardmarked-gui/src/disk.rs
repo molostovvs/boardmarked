@@ -88,7 +88,11 @@ pub fn watch(dirs: &Dirs, mut changed: impl FnMut(Disk) -> bool) -> std::io::Res
             add(dir);
         }
         let disk = Disk::read(dirs);
-        disk.scenes.iter().map(|scene| &scene.dir).chain(disk.broken.iter().map(|broken| &broken.dir)).for_each(|dir| add(dir));
+        disk.scenes
+            .iter()
+            .map(|scene| &scene.dir)
+            .chain(disk.broken.iter().map(|broken| &broken.dir))
+            .for_each(|dir| add(dir));
         if !changed(disk) {
             return Ok(());
         }

@@ -344,7 +344,10 @@ fn keys_work_on_any_layout_and_move_through_every_control() {
     let mut desk = Desk::new("scene = [\"orbits\", \"rain\"]\n");
     desk.connect(&[("DP-1", "orbits")]);
     // The key of "n" on a Russian layout.
-    assert_eq!(desk.press_key(Key::Character("т".into()), Code::KeyN, Modifiers::empty()), [Effect::Request("next".into())]);
+    assert_eq!(
+        desk.press_key(Key::Character("т".into()), Code::KeyN, Modifiers::empty()),
+        [Effect::Request("next".into())]
+    );
     assert_eq!(desk.press_key(Key::Character("м".into()), Code::KeyV, Modifiers::CTRL), [Effect::ReadClipboard]);
     assert_eq!(desk.key(Key::Named(Named::Space)), [Effect::Request("pause".into())]);
     assert_eq!(desk.app.focus, None);
@@ -361,8 +364,11 @@ fn keys_work_on_any_layout_and_move_through_every_control() {
     desk.app.focus = Some(Control::Param("count".into()));
     desk.key(Key::Named(Named::ArrowRight));
     assert_eq!(desk.app.dial(&Control::Param("count".into())).unwrap().value, 13.0);
-    desk.key(Key::Named(Named::Delete));
+    assert!(desk.app.is_scene_changed());
+    let effects = desk.key(Key::Named(Named::Delete));
     assert_eq!(desk.app.dial(&Control::Param("count".into())).unwrap().value, 12.0);
+    assert!(!desk.app.is_scene_changed());
+    desk.settle(effects);
     desk.app.focus = Some(Control::Param("wide".into()));
     desk.key(Key::Named(Named::Enter));
     assert_eq!(desk.app.dial(&Control::Param("wide".into())).unwrap().value, 1.0);
@@ -379,8 +385,13 @@ fn the_arrows_move_in_the_grid_and_enter_shows() {
     let effects = desk.key(Key::Named(Named::Enter));
     desk.settle(effects);
     assert_eq!(desk.app.scene().unwrap().id, "rain");
+    desk.now += 60 * MS;
     desk.send(Message::Typed(Control::Filter, "du".into()));
     assert_eq!(desk.app.found().map(|scene| scene.id.as_str()).collect::<Vec<_>>(), ["dunes"]);
+    // Enter in the text field.
+    let effects = desk.send(Message::Press(Control::Grid));
+    assert_eq!(desk.settle(effects), [Effect::Focus(Control::Grid)]);
+    assert_eq!(desk.app.scene().unwrap().id, "dunes");
 }
 
 #[test]

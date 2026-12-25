@@ -62,7 +62,13 @@ pub fn action(color: Color) -> impl Fn(&Theme, button::Status) -> button::Style 
 pub fn card(on_screen: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_, status| {
         let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
-        let frame = if on_screen { ACCENT } else if hovered { FAINT } else { LINE };
+        let frame = if on_screen {
+            ACCENT
+        } else if hovered {
+            FAINT
+        } else {
+            LINE
+        };
         let text = if on_screen || hovered { TEXT } else { GRAY };
         button::Style { background: Some(frame.into()), ..bare(text) }
     }
