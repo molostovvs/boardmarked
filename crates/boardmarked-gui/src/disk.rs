@@ -1,7 +1,10 @@
 //! The files that the window shows: the config and the scenes. A thread reads them again when they change.
 
+use std::collections::BTreeMap;
 use std::fs;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::mem::MaybeUninit;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
@@ -24,6 +27,8 @@ pub struct Disk {
     pub config_error: Option<String>,
     pub scenes: Vec<Scene>,
     pub broken: Vec<Broken>,
+    /// Of every scene directory, by id: another number after every change of its files.
+    pub versions: BTreeMap<String, u64>,
 }
 
 impl Disk {
@@ -42,8 +47,29 @@ impl Disk {
         {
             list.scenes.extend(scenes::find(dirs, path));
         }
-        Disk { at, config, config_error, scenes: list.scenes, broken: list.broken }
+        let scenes = list.scenes.iter().map(|scene| (&scene.id, &scene.dir));
+        let dirs = scenes.chain(list.broken.iter().map(|broken| (&broken.id, &broken.dir)));
+        let versions = dirs.map(|(id, dir)| (id.clone(), version(dir))).collect();
+        Disk { at, config, config_error, scenes: list.scenes, broken: list.broken, versions }
     }
+}
+
+pub fn version(dir: &Path) -> u64 {
+    let mut files: Vec<_> = fs::read_dir(dir).into_iter().flatten().flatten().collect();
+    files.retain(|file| !is_hidden(file.file_name().as_bytes()));
+    files.sort_by_key(|file| file.file_name());
+    let mut hasher = DefaultHasher::new();
+    for file in files {
+        if let Ok(data) = fs::metadata(file.path()) {
+            (file.file_name(), data.len(), data.modified().ok()).hash(&mut hasher);
+        }
+    }
+    hasher.finish()
+}
+
+/// Hidden files are the unfinished ones of editors and of our own library.
+fn is_hidden(name: &[u8]) -> bool {
+    name.starts_with(b".")
 }
 
 /// What applies while the file cannot be read.
@@ -83,23 +109,20 @@ pub fn watch(dirs: &Dirs, mut changed: impl FnMut(Disk) -> bool) -> std::io::Res
         for file in [Some(dirs.config.clone()), fs::canonicalize(&dirs.config).ok()].into_iter().flatten() {
             file.parent().map(add);
         }
-        for dir in [&dirs.system_scenes, &dirs.user_scenes] {
-            add(dir);
+        // Before reading: a file that comes in between would be missed.
+        for root in [&dirs.system_scenes, &dirs.user_scenes] {
+            add(root);
+            fs::read_dir(root).into_iter().flatten().flatten().for_each(|entry| add(&entry.path()));
         }
         let disk = Disk::read(dirs);
-        disk.scenes
-            .iter()
-            .map(|scene| &scene.dir)
-            .chain(disk.broken.iter().map(|broken| &broken.dir))
-            .for_each(|dir| add(dir));
+        disk.scenes.iter().for_each(|scene| add(&scene.dir));
         if !changed(disk) {
             return Ok(());
         }
         let mut reader = inotify::Reader::new(&inotify, &mut buffer);
         let mut ours = false;
         while !ours || !reader.is_buffer_empty() {
-            // Hidden files are the unfinished ones of editors and of our own library.
-            ours |= !reader.next()?.file_name().is_some_and(|name| name.to_bytes().starts_with(b"."));
+            ours |= !reader.next()?.file_name().is_some_and(|name| is_hidden(name.to_bytes()));
         }
         thread::sleep(SETTLE);
     }

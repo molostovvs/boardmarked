@@ -1,7 +1,6 @@
 //! A small picture of every scene, drawn once by the daemon's program and kept in the cache directory.
 
 use std::collections::HashMap;
-use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
@@ -10,6 +9,8 @@ use std::{env, fs};
 use boardmarked::render::{self, Preview};
 use boardmarked::{Error, Result, Scene, files};
 use iced::widget::image::Handle;
+
+use crate::disk;
 
 pub const SIZE: (u32, u32) = (384, 216);
 /// Drawn larger and averaged: a line of one pixel would be too heavy in a picture this small.
@@ -70,9 +71,13 @@ fn weights(from: usize, to: usize) -> Vec<(usize, Vec<f32>)> {
 }
 
 pub fn cache_dir() -> PathBuf {
-    let home = || PathBuf::from(env::var_os("HOME").unwrap_or_default()).join(".cache");
-    let cache = env::var_os("XDG_CACHE_HOME").map(PathBuf::from).filter(|dir| dir.is_absolute()).unwrap_or_else(home);
-    cache.join("boardmarked")
+    base_dir("XDG_CACHE_HOME", ".cache").join("boardmarked")
+}
+
+/// A directory of the XDG specification.
+pub fn base_dir(variable: &str, in_home: &str) -> PathBuf {
+    let home = || PathBuf::from(env::var_os("HOME").unwrap_or_default()).join(in_home);
+    env::var_os(variable).map(PathBuf::from).filter(|dir| dir.is_absolute()).unwrap_or_else(home)
 }
 
 /// Makes the pictures of every list of scenes that comes in. What is in the cache comes first.
@@ -80,9 +85,11 @@ pub fn work(scenes: &Receiver<Vec<Scene>>, cache: &Path, mut done: impl FnMut(St
     let mut known: HashMap<String, u64> = HashMap::new();
     let mut next = scenes.recv().ok();
     while let Some(list) = next.take() {
+        // One that is gone gets its picture again when it comes back.
+        known.retain(|id, _| list.iter().any(|scene| scene.id == *id));
         let mut missing = Vec::new();
         for scene in list {
-            let version = version(&scene.dir);
+            let version = disk::version(&scene.dir);
             if known.get(&scene.id) == Some(&version) {
                 continue;
             }
@@ -129,19 +136,6 @@ fn draw(scene: &Scene, cache: &Path, file: &Path) -> Result<Picture> {
     // Without a cache the window still has its picture.
     let _ = files::write(file, &encode(&pixels));
     Ok(Picture::Ready(pixels))
-}
-
-/// Changes with every file of the scene.
-fn version(dir: &Path) -> u64 {
-    let mut files: Vec<_> = fs::read_dir(dir).into_iter().flatten().flatten().collect();
-    files.sort_by_key(|file| file.file_name());
-    let mut hasher = DefaultHasher::new();
-    for file in files {
-        if let Ok(data) = fs::metadata(file.path()) {
-            (file.file_name(), data.len(), data.modified().ok()).hash(&mut hasher);
-        }
-    }
-    hasher.finish()
 }
 
 fn shrink(pixels: &[u8]) -> Vec<u8> {

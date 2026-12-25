@@ -5,11 +5,11 @@ mod color;
 mod crisp;
 mod daemon;
 mod disk;
-mod import;
 mod pictures;
 #[cfg(test)]
 mod snapshots;
 mod style;
+mod trash;
 mod view;
 
 use std::cell::RefCell;
@@ -26,7 +26,7 @@ use iced::futures::channel::mpsc::{UnboundedSender, unbounded};
 use iced::futures::executor::ThreadPool;
 use iced::widget::selector::{self, find};
 use iced::widget::{Id, operation};
-use iced::{Size, Subscription, Task, Theme, clipboard, keyboard, theme, window};
+use iced::{Size, Subscription, Task, Theme, keyboard, theme, window};
 
 const SIZE: Size = Size::new(1100.0, 720.0);
 
@@ -142,11 +142,12 @@ impl Desk {
                     send(Message::Failed(error.to_string()));
                 }
             }),
-            Effect::Import(number, text) => self.spawn(move |dirs, send| {
-                let result = import::import(&dirs, &text, |step| {
-                    send(Message::ImportStep(number, step));
+            Effect::Trash(id, dir) => self.spawn(move |dirs, send| {
+                let trash = pictures::base_dir("XDG_DATA_HOME", ".local/share").join("Trash");
+                send(match trash::put(&dir, &trash) {
+                    Ok(()) => Message::Trashed(id, Disk::read(&dirs)),
+                    Err(error) => Message::Failed(format!("Cannot move {} to the trash: {error}", dir.display())),
                 });
-                send(Message::Imported(number, result));
             }),
             Effect::Open(target) => self.spawn(move |_, send| {
                 let opened = Command::new("xdg-open").arg(&target).stdin(Stdio::null()).status();
@@ -154,8 +155,6 @@ impl Desk {
                     send(Message::Failed(format!("No program opens {target}")));
                 }
             }),
-            Effect::ReadClipboard => return clipboard::read().map(Message::Pasted),
-            Effect::Copy(text) => return clipboard::write(text),
             Effect::Focus(control) => return focus(app, &control),
             Effect::Blur => return operation::focus(Id::new("nothing")),
             Effect::Measure => {

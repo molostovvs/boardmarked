@@ -9,6 +9,7 @@ use std::sync::mpsc;
 use std::time::Instant;
 
 use boardmarked::ipc::Status;
+use boardmarked::scenes::Broken;
 use boardmarked::{Dirs, files};
 use iced::advanced::clipboard;
 use iced::advanced::graphics::text::font_system;
@@ -19,7 +20,7 @@ use iced::keyboard::{self, Key};
 use iced::{Event, Pixels, Rectangle, Renderer, Size, Theme, mouse, window};
 use iced_runtime::user_interface::{Cache, UserInterface};
 
-use crate::app::{App, Control, Import, Message, Notice, Page};
+use crate::app::{App, Control, Message, Page};
 use crate::disk::Disk;
 use crate::pictures::{self, Picture};
 use crate::{style, view};
@@ -120,7 +121,7 @@ fn every_control_of_the_tab_key_is_in_the_window() {
                 app.update(Message::Pick("drift".into()), now);
                 app.update(Message::Slide(Control::Show, 1.0), now);
                 app.update(Message::Slide(Control::Speed, 2.0), now);
-                app.update(Message::Press(Control::Import), now);
+                app.deleting = Some(("drift".into(), "/nonexistent".into()));
                 app.update(Message::Press(Control::Param("color".into())), now);
                 app.cursor = Some("drift".into());
             }
@@ -220,27 +221,35 @@ fn draws_the_window_in_many_states() {
         let mut app = open(width, height);
         set(&mut app, "scene", "polyhedra");
         app.update(Message::Daemon(Some(status(&[("DP-1", "polyhedra", "running", None)]))), now);
-        app.notice = Notice::Help { copied: false };
-        save(&app, &mut renderer, &format!("{width}-import"));
-        let import = Import {
-            id: "ink".into(),
-            name: "Ink".into(),
-            existing: false,
-            license: Some("CC BY-NC-SA 3.0".into()),
-            notes: vec![
-                "buffers that the image never reads were left out".into(),
-                "a buffer feeds itself and moves on once per frame: at 30 fps it runs at half the speed of the site"
-                    .into(),
-            ],
-            errors: Vec::new(),
-            gpu_ms: Some(0.85),
+        // An agent writes a scene: first the directory, then a shader with an error, then one that works.
+        let mut disk = Disk::read(&dirs);
+        let mut versions = disk.versions.clone();
+        let mut write = |app: &mut App, id: &str, broken: Option<&str>| {
+            versions.insert(id.into(), versions.len() as u64);
+            disk.versions = versions.clone();
+            disk.at += 1000;
+            let dir = dirs.user_scenes.join(id);
+            disk.broken.extend(broken.map(|error| Broken { id: id.into(), dir: dir.clone(), error: error.into() }));
+            if broken.is_none() {
+                let mut scene = disk.scenes[0].clone();
+                (scene.id, scene.name, scene.dir) = (id.into(), id.replace('-', " "), dir);
+                scene.user = true;
+                disk.scenes.push(scene);
+            }
+            app.update(Message::Disk(disk.clone()), now);
         };
-        app.notice = Notice::Done(import.clone());
-        save(&app, &mut renderer, &format!("{width}-imported"));
+        write(&mut app, "ferns", Some("ferns/scene.toml, line 3: unknown key \"frga\""));
+        write(&mut app, "slow-rain", None);
+        write(&mut app, "tide-pool", None);
+        let error = "tide-pool/image.frag:8: '*' : wrong operand types: no operation '*' exists that takes a left-hand operand of type 'highp 4-component vector of float' and a right operand of type '4-component vector of bool'";
+        app.update(Message::Picture("tide-pool".into(), Picture::Failed(error.into())), now);
+        app.config = Disk::read(&dirs).config;
+        set(&mut app, "scene", "polyhedra");
+        save(&app, &mut renderer, &format!("{width}-agent"));
         app.scale = 1.5;
         app.update(Message::Window(window::Event::Resized(Size::new(width * 1.5, height * 1.5))), now);
-        app.notice = Notice::Done(Import { errors: vec!["rings-things/image.frag:8: '*' : wrong operand types: no operation '*' exists that takes a left-hand operand of type 'highp 4-component vector of float' and a right operand of type '4-component vector of bool'".into()], ..import });
-        save(&app, &mut renderer, &format!("{width}-import-error-scale-1.5"));
+        app.update(Message::Delete("slow-rain".into()), now);
+        save(&app, &mut renderer, &format!("{width}-delete-scale-1.5"));
     }
     let failed = pictures.iter().filter(|(_, picture)| matches!(picture, Picture::Failed(_)));
     println!("no picture of: {:?}", failed.map(|(id, _)| id).collect::<Vec<_>>());

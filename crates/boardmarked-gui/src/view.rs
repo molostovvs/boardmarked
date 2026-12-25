@@ -1,15 +1,14 @@
 //! What the window shows.
 
-use boardmarked::Scene;
 use boardmarked::scenes::ParamValue;
 use iced::advanced::text::{Paragraph as _, Text};
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::{
-    Id, button, column, container, image, mouse_area, row, scrollable, slider, space, text, text_input,
+    Id, button, column, container, hover, image, mouse_area, row, scrollable, slider, space, text, text_input,
 };
 use iced::{Color, Element, Fill, Length, Padding, Pixels, Shrink, Size, mouse};
 
-use crate::app::{App, Control, Message, Notice, Page, decimal, is};
+use crate::app::{App, Card, Control, Message, Page, decimal, is};
 use crate::color::{Hsv, rgb};
 use crate::crisp::{self, Crisp, pt, px};
 use crate::pictures::Picture;
@@ -26,7 +25,7 @@ const WIDE_CARD: f32 = 300.0;
 /// The height of a card without its picture, with the gap to the next one.
 const CAPTION: f32 = 42.0;
 /// The height of what is above and below the cards.
-const AROUND_GRID: f32 = 140.0;
+const AROUND_GRID: f32 = 170.0;
 const GAP: f32 = 10.0;
 const EDGES: f32 = 16.0;
 /// The focus frame around a card.
@@ -221,6 +220,14 @@ fn readout(app: &App) -> Piece<'_> {
 /// What needs attention.
 fn strips(app: &App) -> Vec<Piece<'_>> {
     let mut strips = Vec::new();
+    if let Some((id, _)) = &app.deleting {
+        let name = app.scenes.iter().find(|scene| scene.id == *id).map_or(id, |scene| &scene.name);
+        let answers = row![
+            action(app, Control::Confirm, "Move to the trash", ACCENT),
+            action(app, Control::Keep, "Keep it", GRAY)
+        ];
+        strips.push(strip(format!("Delete {name}?"), TEXT, Some(answers.spacing(px(4.0)).into())));
+    }
     if let Some(error) = app.config_error() {
         let open = action(app, Control::EditConfig, "Open the file", TEXT);
         strips.push(strip(format!("{error}. Until you correct it, the previous settings stay."), ERROR, Some(open)));
@@ -242,7 +249,7 @@ fn strip<'a>(message: String, color: Color, act: Option<Piece<'a>>) -> Piece<'a>
 }
 
 fn shortcuts(app: &App) -> Piece<'_> {
-    let mut keys = vec![("Ctrl+V", "import"), ("/", "filter")];
+    let mut keys = vec![("/", "filter")];
     if app.daemon.is_some() {
         keys.push(("Space", if app.paused() { "resume" } else { "pause" }));
     }
@@ -251,6 +258,9 @@ fn shortcuts(app: &App) -> Piece<'_> {
     }
     keys.push(("Tab, arrows, Enter", "move, change, show"));
     keys.push(("Del", "reset"));
+    if app.cards().iter().any(|card| app.is_own(card.dir)) {
+        keys.push(("Shift+Del", "delete"));
+    }
     keys.push(("Ctrl+Q", "quit"));
     let mut list = row![].spacing(px(18.0));
     let mut left = app.width() - 2.0 * EDGES;
@@ -274,7 +284,8 @@ pub fn columns(app: &App) -> usize {
     let least = (width / (WIDE_CARD + GAP)).ceil() as usize;
     let fits = |columns: &usize| {
         let picture = (width / *columns as f32 - GAP) * 9.0 / 16.0;
-        app.scenes.len().div_ceil(*columns) as f32 * (picture + CAPTION) <= app.size.height / app.scale - AROUND_GRID
+        (app.scenes.len() + app.broken.len()).div_ceil(*columns) as f32 * (picture + CAPTION)
+            <= app.size.height / app.scale - AROUND_GRID
     };
     (least..most).find(fits).unwrap_or(most)
 }
@@ -302,58 +313,41 @@ pub fn picture_size(app: &App) -> (u32, u32) {
 }
 
 fn scenes(app: &App) -> Piece<'_> {
-    let count = app.scenes.len();
+    let count = app.scenes.len() + app.broken.len();
+    let cards = app.cards();
     let filter = text_input("Filter", &app.filter)
         .id(id(&Control::Filter))
         .on_input(|text| Message::Typed(Control::Filter, text))
-        .on_paste(|text| {
-            // A shader is not a filter. The field has already joined its lines, so it has to be read again.
-            let shader =
-                text.len() > 80 || ["shadertoy.com/", "mainImage", "file://"].iter().any(|part| text.contains(part));
-            if shader { Message::Paste } else { Message::Typed(Control::Filter, text) }
-        })
         .on_submit(Message::Press(Control::Grid))
         .size(pt(BODY))
         .padding(pad(5.0, 8.0))
         .width(px(180.0))
         .style(style::field);
-    let found = app.found().count();
     let label = match (app.filter.trim().is_empty(), count) {
         (true, 1) => "1 scene".into(),
         (true, _) => format!("{count} scenes"),
-        (false, _) => format!("{found} of {count}"),
+        (false, _) => format!("{} of {count}", cards.len()),
     };
-    let head = row![
-        filter,
-        words(label, BODY, FAINT),
-        space().width(Fill),
-        action(app, Control::Import, "Import a shader", GRAY)
-    ]
-    .spacing(px(12.0))
-    .align_y(Vertical::Center);
+    let head = row![filter, words(label, BODY, FAINT)].spacing(px(12.0)).align_y(Vertical::Center);
 
     let columns = columns(app);
     let members = app.members();
     let mut grid = column![].spacing(px(GAP));
-    let list: Vec<&Scene> = app.found().collect();
-    for scenes in list.chunks(columns) {
-        let cards = scenes.iter().map(|scene| card(app, scene, members));
+    for cards in cards.chunks(columns) {
+        let cards = cards.iter().map(|one| card(app, *one, members));
         grid = grid.push(row(cards).spacing(px(GAP)));
     }
-    if list.is_empty() && count > 0 {
+    if cards.is_empty() && count > 0 {
         let hint = "No scene has this name, author or tag.";
         grid = grid.push(container(words(hint, BODY, FAINT)).padding(px(FRAME)));
     }
-    for broken in &app.broken {
-        let message = format!("{}: {}", broken.id, broken.error);
-        grid =
-            grid.push(container(words(message, SMALL, ERROR).wrapping(text::Wrapping::WordOrGlyph)).padding(px(FRAME)));
-    }
-    let mut content = column![container(head).padding(pad(0.0, FRAME))].spacing(px(12.0));
-    if let Some(notice) = notice(app) {
-        content = content.push(container(notice).padding(pad(0.0, FRAME)));
-    }
-    let area = container(content.push(grid)).padding(pad(12.0, EDGES - FRAME));
+    let more = row![
+        words("For more scenes, ask your agent. It learns how from", SMALL, FAINT),
+        words("boardmarked guide", SMALL, GRAY)
+    ];
+    grid = grid.push(container(more.spacing(px(5.0)).wrap()).padding(px(FRAME)));
+    let content = column![container(head).padding(pad(0.0, FRAME)), grid].spacing(px(12.0));
+    let area = container(content).padding(pad(12.0, EDGES - FRAME));
     scrollable(area).id("scenes").width(Fill).height(Fill).style(style::scroll).direction(bar()).into()
 }
 
@@ -361,115 +355,77 @@ fn bar() -> scrollable::Direction {
     scrollable::Direction::Vertical(scrollable::Scrollbar::new().width(px(4.0)).scroller_width(px(4.0)).margin(px(3.0)))
 }
 
-fn card<'a>(app: &'a App, scene: &'a Scene, members: Option<&[String]>) -> Piece<'a> {
+fn card<'a>(app: &'a App, card: Card<'a>, members: Option<&[String]>) -> Piece<'a> {
+    let Card { id, dir, scene, error } = card;
     let (inner, height) = picture_size(app);
     let (inner, height) = (inner as f32, height as f32);
-    let shown_on = app.shown_on(scene);
+    let fresh = app.fresh_word(id);
+    let shown_on = scene.map(|scene| app.shown_on(scene)).unwrap_or_default();
     // Without a daemon nothing is on screen, but the choice is still one.
-    let chosen =
-        !shown_on.is_empty() || (app.daemon.is_none() && app.scene().is_some_and(|other| other.id == scene.id));
-    let picture: Piece = match (app.scaled.get(&scene.id), app.pictures.get(&scene.id)) {
-        (Some(handle), _) => image(handle.clone()).width(inner).height(height).into(),
-        (_, Some(Picture::Failed(error))) => {
-            let error = shorten(error.lines().next().unwrap_or_default(), SMALL, inner * 2.0);
-            container(words(error, SMALL, ERROR))
+    let chosen = !shown_on.is_empty() || (app.daemon.is_none() && app.scene().is_some_and(|other| other.id == id));
+    let mut picture: Piece = match (app.scaled.get(id), app.pictures.get(id), error) {
+        (Some(handle), _, None) => image(handle.clone()).width(inner).height(height).into(),
+        (_, picture, error) => {
+            let (message, color) = match (error, picture) {
+                (Some(error), _) => (error, ERROR),
+                (_, Some(Picture::Failed(error))) => (error.as_str(), ERROR),
+                _ => (if fresh.is_some() { "Drawing" } else { "" }, FAINT),
+            };
+            // The name is below, so the message can begin with the file.
+            let place = dir.to_string_lossy();
+            let message = message.replace(&format!("{place}/"), "").replace(&*place, id);
+            let message = message.strip_prefix(&format!("{id}/")).unwrap_or(&message);
+            let room = Size::new(inner, height) - Size::new(px(16.0), px(16.0));
+            let lines = (room.height / (pt(SMALL) * 1.3)).floor() - 1.0;
+            let message = shorten(message.lines().next().unwrap_or_default(), SMALL, room.width * lines.max(1.0));
+            container(words(message, SMALL, color).wrapping(text::Wrapping::WordOrGlyph))
                 .padding(px(8.0))
                 .width(inner)
                 .height(height)
+                .clip(true)
                 .style(style::fill(PAPER))
                 .into()
         }
-        _ => container(space()).width(inner).height(height).style(style::fill(PAPER)).into(),
     };
-    let figure = match (app.costs.get(&scene.id), shown_on.as_slice()) {
+    if app.is_own(dir) {
+        let act = |label: &'static str, message| {
+            button(text(label).size(pt(SMALL))).padding(pad(3.0, 6.0)).style(style::plain(GRAY)).on_press(message)
+        };
+        let acts = row![act("folder", Message::Folder(id.into())), act("delete", Message::Delete(id.into()))];
+        let acts = container(acts).style(style::fill(PAPER));
+        picture = hover(picture, container(acts).align_right(Fill).align_bottom(Fill));
+    }
+    let figure = match (app.costs.get(id), shown_on.as_slice()) {
         (_, monitors) if app.outputs().len() > 1 && !monitors.is_empty() => monitors.join(", "),
         (Some(ms), _) => format!("{ms:.2} ms"),
         (None, _) => String::new(),
     };
     let mut caption = row![].spacing(px(7.0)).align_y(Vertical::Center);
-    let mut room = inner - px(figure.len() as f32 * SMALL * 0.66 + 10.0);
-    if let Some(members) = members {
+    let right = figure.len() + fresh.map_or(0, |word| word.len() + 2);
+    let mut room = inner - px(right as f32 * SMALL * 0.66 + 10.0);
+    if let (Some(members), Some(scene)) = (members, scene) {
         let member = members.iter().any(|name| is(scene, name));
         let mark =
             container(space().width(px(7.0)).height(px(7.0))).style(style::fill(if member { ACCENT } else { PAPER }));
         let mark = container(container(mark).padding(px(1.0)).style(style::fill(PAPER)))
             .padding(px(1.0))
             .style(style::fill(if member { ACCENT } else { EDGE }));
-        caption = caption.push(
-            mouse_area(mark).on_press(Message::Member(scene.id.clone())).interaction(mouse::Interaction::Pointer),
-        );
+        caption = caption
+            .push(mouse_area(mark).on_press(Message::Member(id.into())).interaction(mouse::Interaction::Pointer));
         room -= px(18.0);
     }
-    caption = caption.push(short(&scene.name, BODY, room).width(Fill)).push(words(figure, SMALL, FAINT));
+    let name = scene.map_or(id, |scene| &scene.name);
+    caption = caption
+        .push(short(name, BODY, room).width(Fill))
+        .push(fresh.map(|word| words(word, SMALL, ACCENT)))
+        .push(words(figure, SMALL, FAINT));
     let caption = container(caption).padding(Padding { top: px(6.0), right: px(1.0), bottom: px(2.0), left: px(1.0) });
     let content = column![container(picture).padding(px(1.0)), caption.style(style::fill(PAPER))];
     let in_grid = app.shows_focus(&Control::Grid) || app.shows_focus(&Control::Filter);
-    let focused = in_grid && app.cursor.as_ref() == Some(&scene.id);
-    let card = button(content).padding(0).style(style::card(chosen)).on_press(Message::Pick(scene.id.clone()));
-    container(card).id(card_id(&scene.id)).padding(px(FRAME)).width(card_width(app)).style(style::focus(focused)).into()
-}
-
-// ---- import
-
-fn notice(app: &App) -> Option<Piece<'_>> {
-    let mut lines = column![].spacing(px(6.0));
-    let mut color = EDGE;
-    match &app.notice {
-        Notice::None => return None,
-        Notice::Help { copied } => {
-            let copy = if *copied { "Copied" } else { "Copy the bookmark" };
-            lines = lines
-                .push(words(
-                    "Press Ctrl+V here to import a shader: its JSON, its GLSL code, a link, or a file that you copied.",
-                    BODY,
-                    TEXT,
-                ))
-                .push(words("From shadertoy.com it takes one click:", BODY, GRAY))
-                .push(
-                    row![
-                        words("1", BODY, FAINT),
-                        action(app, Control::Bookmark, copy, TEXT),
-                        words("and save it as the address of a new bookmark in your browser.", BODY, GRAY).width(Fill)
-                    ]
-                    .spacing(px(8.0))
-                    .align_y(Vertical::Center),
-                )
-                .push(
-                    row![
-                        words("2", BODY, FAINT),
-                        words("Open a shader there and click the bookmark. It copies the shader.", BODY, GRAY)
-                            .width(Fill)
-                    ]
-                    .spacing(px(8.0)),
-                )
-                .push(row![words("3", BODY, FAINT), words("Come back and press Ctrl+V.", BODY, GRAY)].spacing(px(8.0)));
-        }
-        Notice::Working(step) => lines = lines.push(words(*step, BODY, TEXT)),
-        Notice::Failed(error) => {
-            color = ERROR;
-            lines = lines.push(words(error, BODY, ERROR).wrapping(text::Wrapping::WordOrGlyph));
-        }
-        Notice::Done(import) => {
-            color = if import.errors.is_empty() { ACCENT } else { ERROR };
-            let cost = import.gpu_ms.map(|ms| format!(", {ms:.2} ms of GPU time per frame")).unwrap_or_default();
-            let name = &import.name;
-            let license = import.license.as_deref().unwrap_or("unknown");
-            let result = match import.errors.is_empty() {
-                true if import.existing => format!("{name} was already here. License: {license}."),
-                true => format!("{name} is imported. License: {license}{cost}."),
-                false => format!("{name} is saved, but it does not work yet."),
-            };
-            lines = lines.push(words(result, BODY, TEXT));
-            for error in &import.errors {
-                lines = lines.push(words(error, SMALL, ERROR).wrapping(text::Wrapping::WordOrGlyph));
-            }
-            for note in &import.notes {
-                lines = lines.push(words(note, SMALL, GRAY));
-            }
-        }
-    }
-    let mark = container(space().width(px(1.0)).height(Fill)).style(style::fill(color));
-    Some(row![mark, container(lines).padding(Padding { left: px(12.0), ..pad(2.0, 0.0) })].height(Shrink).into())
+    let focused = in_grid && app.cursor.as_deref() == Some(id);
+    let card = button(content).padding(0).style(style::card(chosen));
+    let card = card.on_press_maybe(scene.map(|_| Message::Pick(id.into())));
+    container(card).id(card_id(id)).padding(px(FRAME)).width(card_width(app)).style(style::focus(focused)).into()
 }
 
 // ---- settings
@@ -512,7 +468,8 @@ fn scene_settings(app: &App) -> Piece<'_> {
         links = links.push(link(app, Control::Source, shorten(label, SMALL, px(260.0))));
     }
     if scene.user {
-        links = links.push(link(app, Control::Files, "files".into()));
+        links = links.push(link(app, Control::Folder, "folder".into()));
+        links = links.push(link(app, Control::Delete, "delete".into()));
     }
     if scene.source.is_some() || scene.user {
         head = head.push(links);

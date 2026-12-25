@@ -5,7 +5,6 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 use std::thread;
 
-use boardmarked::Error;
 use iced::keyboard::key::{Code, Physical};
 use iced::keyboard::{Location, Modifiers};
 
@@ -125,19 +124,6 @@ fn status(outputs: &[(&str, &str)]) -> Status {
 
 fn write(key: &str, value: &str) -> Effect {
     Effect::Write(Edits::from([(key.into(), Some(value.into()))]))
-}
-
-fn imported(desk: &Desk, id: &str, errors: Vec<String>) -> Result<(Import, Disk)> {
-    let import = Import {
-        id: id.into(),
-        name: id.into(),
-        existing: false,
-        license: None,
-        notes: Vec::new(),
-        errors,
-        gpu_ms: None,
-    };
-    Ok((import, Disk::read(&desk.dirs)))
 }
 
 #[test]
@@ -277,52 +263,75 @@ fn the_only_monitor_has_no_hidden_settings_of_its_own() {
     assert_eq!(desk.app.dial(&Control::PauseWhen).unwrap().value, 1.0);
 }
 
-#[test]
-fn a_new_scene_is_shown_when_its_import_ends() {
-    let mut desk = Desk::new("");
-    let effects = desk.send(Message::Pasted(Some("void mainImage".into())));
-    assert_eq!(effects, [Effect::Import(1, "void mainImage".into())]);
-    desk.send(Message::ImportStep(1, "Compiling"));
-    assert!(matches!(desk.app.notice, Notice::Working("Compiling")));
-    let result = imported(&desk, "rain", Vec::new());
-    let effects = desk.send(Message::Imported(1, result));
-    desk.settle(effects);
-    assert_eq!(desk.app.scene().unwrap().id, "rain");
-    assert!(matches!(desk.app.notice, Notice::Done(_)));
+/// The ids in the grid.
+fn grid(desk: &Desk) -> Vec<&str> {
+    desk.app.cards().iter().map(|card| card.id).collect()
 }
 
 #[test]
-fn a_late_import_does_not_take_the_window_from_the_user() {
+fn a_scene_that_someone_writes_comes_to_the_front_and_stays_there() {
     let mut desk = Desk::new("scene = \"orbits\"\n");
-    // Another scene was picked in the meantime.
-    desk.send(Message::Pasted(Some("one".into())));
-    let effects = desk.send(Message::Pick("dunes".into()));
-    desk.settle(effects);
-    let result = imported(&desk, "rain", Vec::new());
-    assert_eq!(desk.send(Message::Imported(1, result)), []);
-    assert_eq!(desk.app.scene().unwrap().id, "dunes");
-    assert!(matches!(desk.app.notice, Notice::Done(_)));
-    // A second import began before the first one ended.
-    desk.send(Message::Pasted(Some("two".into())));
-    desk.send(Message::Pasted(Some("three".into())));
-    let result = imported(&desk, "rain", Vec::new());
-    assert_eq!(desk.send(Message::Imported(2, result)), []);
-    assert!(matches!(desk.app.notice, Notice::Working(_)), "the third one still runs");
-    assert_eq!(desk.app.scene().unwrap().id, "dunes");
-    // Escape closes the message, and what comes later does not open it again.
+    let scenes = desk.dirs.user_scenes.clone();
+    fs::create_dir(scenes.join("waves")).unwrap();
+    desk.send(Message::Disk(Disk::read(&desk.dirs)));
+    assert_eq!(grid(&desk), ["waves", "dunes", "orbits", "rain"]);
+    assert!(desk.app.cards()[0].error.unwrap().contains("no scene.toml"));
+    assert_eq!(desk.app.fresh_word("waves"), Some("new"));
+    assert_eq!(desk.send(Message::Pick("waves".into())), [], "not a scene yet");
+
+    fs::write(scenes.join("waves/scene.toml"), "name = \"Waves\"\nfrag = \"image.frag\"\n").unwrap();
+    fs::write(scenes.join("rain/image.frag"), "void mainImage").unwrap();
+    desk.send(Message::Disk(Disk::read(&desk.dirs)));
+    assert_eq!(grid(&desk), ["rain", "waves", "dunes", "orbits"]);
+    assert_eq!((desk.app.fresh_word("rain"), desk.app.fresh_word("waves")), (Some("changed"), Some("new")));
+    assert!(desk.app.cards()[1].scene.is_some());
+    assert_eq!(desk.app.scene().unwrap().id, "orbits", "the wallpaper stays");
+
+    // The card under the hand of the user does not move with every step of the work.
+    fs::write(scenes.join("waves/image.frag"), "void mainImage()").unwrap();
+    desk.send(Message::Disk(Disk::read(&desk.dirs)));
+    assert_eq!(grid(&desk), ["rain", "waves", "dunes", "orbits"]);
+    // An unfinished file of an editor is no change.
+    fs::write(scenes.join("dunes/.image.frag.swp"), "x").unwrap();
+    fs::remove_dir_all(scenes.join("waves")).unwrap();
+    desk.send(Message::Disk(Disk::read(&desk.dirs)));
+    assert_eq!(grid(&desk), ["rain", "dunes", "orbits"]);
+}
+
+#[test]
+fn a_scene_goes_to_the_trash_after_a_question_and_out_of_the_config() {
+    let mut desk =
+        Desk::new("scene = [\"orbits\", \"rain\"]\n[outputs.DP-7]\nscene = \"rain\"\n[scenes.rain]\nspeed = 2.0\n");
+    let rain = desk.dirs.user_scenes.join("rain");
+    desk.app.focus = Some(Control::Grid);
+    desk.app.cursor = Some("rain".into());
+    let delete = |desk: &mut Desk| desk.press_key(Key::Named(Named::Delete), Code::Delete, Modifiers::SHIFT);
+    assert_eq!(delete(&mut desk), [Effect::Focus(Control::Confirm)]);
+    assert_eq!(desk.app.controls()[..2], [Control::Confirm, Control::Keep]);
     desk.key(Key::Named(Named::Escape));
-    desk.send(Message::ImportStep(3, "Compiling"));
-    desk.send(Message::Imported(3, Err(Error::new("no"))));
-    assert!(matches!(desk.app.notice, Notice::None));
+    assert!(desk.app.deleting.is_none());
+
+    delete(&mut desk);
+    assert_eq!(desk.key(Key::Named(Named::Enter)), [Effect::Trash("rain".into(), rain.clone())]);
+    fs::remove_dir_all(&rain).unwrap();
+    let effects = desk.send(Message::Trashed("rain".into(), Disk::read(&desk.dirs)));
+    desk.settle(effects);
+    assert_eq!(desk.app.problem, None);
+    assert_eq!(desk.file(), "scene = [\"orbits\"]\n[outputs.DP-7]\n[scenes.rain]\nspeed = 2.0\n");
 }
 
 #[test]
-fn a_shader_with_errors_stays_off_the_screen() {
-    let mut desk = Desk::new("scene = \"orbits\"\n");
-    desk.send(Message::Pasted(Some("one".into())));
-    let result = imported(&desk, "rain", vec!["image.frag:1: no".into()]);
-    assert_eq!(desk.send(Message::Imported(1, result)), []);
-    assert_eq!(desk.app.scene().unwrap().id, "orbits");
+fn scenes_of_boardmarked_cannot_be_deleted() {
+    let mut desk = Desk::new("scene = \"stars\"\n");
+    let stars = desk.dirs.system_scenes.join("stars");
+    fs::create_dir_all(&stars).unwrap();
+    fs::copy(desk.dirs.user_scenes.join("rain/scene.toml"), stars.join("scene.toml")).unwrap();
+    desk.send(Message::Disk(Disk::read(&desk.dirs)));
+    assert_eq!(desk.app.scene().unwrap().id, "stars");
+    assert!(!desk.app.controls().iter().any(|control| matches!(control, Control::Delete | Control::Folder)));
+    assert_eq!(desk.send(Message::Delete("stars".into())), []);
+    assert_eq!(desk.send(Message::Folder("stars".into())), []);
+    assert!(desk.app.deleting.is_none());
 }
 
 #[test]
@@ -359,7 +368,6 @@ fn keys_work_on_any_layout_and_move_through_every_control() {
         desk.press_key(Key::Character("т".into()), Code::KeyN, Modifiers::empty()),
         [Effect::Request("next".into())]
     );
-    assert_eq!(desk.press_key(Key::Character("м".into()), Code::KeyV, Modifiers::CTRL), [Effect::ReadClipboard]);
     assert_eq!(desk.key(Key::Named(Named::Space)), [Effect::Request("pause".into())]);
     assert_eq!(desk.app.focus, None);
 
@@ -398,7 +406,7 @@ fn the_arrows_move_in_the_grid_and_enter_shows() {
     assert_eq!(desk.app.scene().unwrap().id, "rain");
     desk.now += 60 * MS;
     desk.send(Message::Typed(Control::Filter, "du".into()));
-    assert_eq!(desk.app.found().map(|scene| scene.id.as_str()).collect::<Vec<_>>(), ["dunes"]);
+    assert_eq!(grid(&desk), ["dunes"]);
     // Enter in the text field.
     let effects = desk.send(Message::Press(Control::Grid));
     assert_eq!(desk.settle(effects), [Effect::Focus(Control::Grid)]);

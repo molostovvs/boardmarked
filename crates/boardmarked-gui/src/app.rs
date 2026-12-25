@@ -1,7 +1,7 @@
 //! What the window knows and how it changes: messages go in, [`Effect`]s come out. Nothing here waits or draws.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use boardmarked::config::{OutputSettings, Selection};
@@ -35,11 +35,13 @@ pub enum Control {
     Next,
     Pause,
     Filter,
-    Import,
-    Bookmark,
     Grid,
     Source,
-    Files,
+    Folder,
+    Delete,
+    /// The answers to the question before a scene goes to the trash.
+    Confirm,
+    Keep,
     ResetScene,
     Param(String),
     /// One of [`Hsv`] of the color that is open.
@@ -75,8 +77,11 @@ pub enum Message {
     Member(String),
     Key(keyboard::Event),
     Window(window::Event),
-    Paste,
-    Pasted(Option<String>),
+    /// Opens the directory of a scene.
+    Folder(String),
+    /// Asks before a scene goes to the trash.
+    Delete(String),
+    Trashed(String, Disk),
     Wake,
     Disk(Disk),
     /// After a write, and why it failed.
@@ -86,21 +91,6 @@ pub enum Message {
     Answer(Result<Status>),
     Failed(String),
     Picture(String, Picture),
-    ImportStep(u64, &'static str),
-    Imported(u64, Result<(Import, Disk)>),
-}
-
-/// What an import has made.
-#[derive(Debug, Clone)]
-pub struct Import {
-    pub id: String,
-    pub name: String,
-    /// It was here before, and nothing changed.
-    pub existing: bool,
-    pub license: Option<String>,
-    pub notes: Vec<String>,
-    pub errors: Vec<String>,
-    pub gpu_ms: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -109,10 +99,8 @@ pub enum Effect {
     WakeAfter(Duration),
     Request(String),
     StartDaemon,
-    ReadClipboard,
-    Copy(String),
     Open(String),
-    Import(u64, String),
+    Trash(String, PathBuf),
     /// Moves the keyboard to a control and scrolls to it.
     Focus(Control),
     Blur,
@@ -132,17 +120,13 @@ pub struct Dial {
     pub value: f64,
 }
 
-#[derive(Debug, Clone, Default)]
-pub enum Notice {
-    #[default]
-    None,
-    /// How to get a shader out of the browser.
-    Help {
-        copied: bool,
-    },
-    Working(&'static str),
-    Done(Import),
-    Failed(String),
+/// A place in the grid: a scene, or a directory that is not one yet.
+#[derive(Debug, Clone, Copy)]
+pub struct Card<'a> {
+    pub id: &'a str,
+    pub dir: &'a Path,
+    pub scene: Option<&'a Scene>,
+    pub error: Option<&'a str>,
 }
 
 /// What the config file says for one monitor.
@@ -162,6 +146,11 @@ pub struct App {
     pub scenes: Vec<Scene>,
     pub broken: Vec<Broken>,
     disk_at: u64,
+    versions: BTreeMap<String, u64>,
+    /// What appeared or changed since the window is open, the latest first, and the word for it.
+    fresh: Vec<(String, &'static str)>,
+    /// The scene that the window asks about before it goes to the trash.
+    pub deleting: Option<(String, PathBuf)>,
 
     waiting: Edits,
     writing: Option<Edits>,
@@ -197,11 +186,6 @@ pub struct App {
     pub color: Option<(String, Hsv)>,
     /// What is in the text field of a color while it is not a color.
     pub typing: Option<(String, String)>,
-
-    pub notice: Notice,
-    import: u64,
-    /// Nobody has picked another scene since the import began.
-    select_import: bool,
 }
 
 impl App {
@@ -212,6 +196,9 @@ impl App {
             resolved: HashMap::new(),
             scenes: disk.scenes.clone(),
             broken: disk.broken.clone(),
+            versions: disk.versions.clone(),
+            fresh: Vec::new(),
+            deleting: None,
             disk_at: disk.at,
             dirs,
             waiting: Edits::new(),
@@ -237,9 +224,6 @@ impl App {
             filter: String::new(),
             color: None,
             typing: None,
-            notice: Notice::None,
-            import: 0,
-            select_import: false,
         };
         app.resolve();
         app
@@ -273,15 +257,17 @@ impl App {
             Message::Reset(control) => return self.reset(&control, now),
             Message::Pick(id) => {
                 self.focus = Some(Control::Grid);
-                self.select_import = false;
                 return self.show(&id, now);
             }
             Message::Member(id) => return self.toggle_member(&id, now),
             Message::Key(event) => return self.press_key(event, now),
             Message::Window(event) => return self.window(event, now),
-            Message::Paste => return vec![Effect::ReadClipboard],
-            Message::Pasted(Some(text)) if !text.trim().is_empty() => return self.start_import(text),
-            Message::Pasted(_) => self.notice = Notice::Failed("There is no text in the clipboard.".into()),
+            Message::Folder(id) => return self.open_folder(&id),
+            Message::Delete(id) => return self.ask_to_delete(&id),
+            Message::Trashed(id, disk) => {
+                self.take_disk(disk);
+                return self.forget(&id, now);
+            }
             Message::Wake => {
                 self.wake_set = false;
                 return self.write(now);
@@ -307,9 +293,6 @@ impl App {
                 self.pictures.insert(id, picture);
                 self.scale_pictures();
             }
-            Message::ImportStep(import, step) if import == self.import => self.notice = Notice::Working(step),
-            Message::ImportStep(..) => {}
-            Message::Imported(import, result) => return self.imported(import, result, now),
         }
         Vec::new()
     }
@@ -375,18 +358,42 @@ impl App {
         self.config_error = disk.config_error;
         self.scenes = disk.scenes;
         self.broken = disk.broken;
+        self.note_changes(disk.versions);
         for (key, value) in self.writing.iter().flatten().chain(&self.waiting) {
             // Fails when the scene of a setting is gone; the write will tell.
             let _ = apply(&mut self.config, key, value.as_deref());
         }
         self.resolve();
-        if self.cursor.as_ref().is_some_and(|id| !self.scenes.iter().any(|scene| scene.id == *id)) {
+        if self.cursor.as_ref().is_some_and(|id| !self.versions.contains_key(id)) {
             self.cursor = None;
+        }
+        if self.deleting.as_ref().is_some_and(|(id, _)| !self.versions.contains_key(id)) {
+            self.deleting = None;
         }
         self.pictures.retain(|id, _| self.scenes.iter().any(|scene| scene.id == *id));
         self.scaled.retain(|id, _| self.pictures.contains_key(id));
         self.scale_pictures();
         self.drop_old_color();
+    }
+
+    /// What changes while the window is open comes to the front of the grid once, and then keeps its place.
+    fn note_changes(&mut self, versions: BTreeMap<String, u64>) {
+        self.fresh.retain(|(id, _)| versions.contains_key(id));
+        for (id, version) in &versions {
+            let word = match self.versions.get(id) {
+                Some(known) if known == version => continue,
+                Some(_) => "changed",
+                None => "new",
+            };
+            if self.fresh_word(id).is_none() {
+                self.fresh.insert(0, (id.clone(), word));
+            }
+        }
+        self.versions = versions;
+    }
+
+    pub fn fresh_word(&self, id: &str) -> Option<&'static str> {
+        self.fresh.iter().find(|(fresh, _)| fresh == id).map(|(_, word)| *word)
     }
 
     /// Closes the sliders of a color that the shown scene does not have, and follows a color that changed elsewhere.
@@ -557,14 +564,68 @@ impl App {
         self.edit(self.set("scene", ids(&list)), now)
     }
 
-    /// The scenes that match the filter.
-    pub fn found(&self) -> impl Iterator<Item = &Scene> {
+    /// What the grid shows: everything that matches the filter.
+    pub fn cards(&self) -> Vec<Card<'_>> {
         let words: Vec<String> = self.filter.split_whitespace().map(str::to_lowercase).collect();
-        self.scenes.iter().filter(move |scene| {
+        let matches = |text: String| words.iter().all(|word| text.to_lowercase().contains(word));
+        let scenes = self.scenes.iter().filter(|scene| {
             let author = scene.author.as_deref().unwrap_or_default();
-            let text = format!("{} {} {author} {}", scene.id, scene.name, scene.tags.join(" ")).to_lowercase();
-            words.iter().all(|word| text.contains(word))
-        })
+            matches(format!("{} {} {author} {}", scene.id, scene.name, scene.tags.join(" ")))
+        });
+        let scenes = scenes.map(|scene| Card { id: &scene.id, dir: &scene.dir, scene: Some(scene), error: None });
+        let broken = self.broken.iter().filter(|broken| matches(broken.id.clone()));
+        let broken =
+            broken.map(|broken| Card { id: &broken.id, dir: &broken.dir, scene: None, error: Some(&broken.error) });
+        let mut cards: Vec<_> = scenes.chain(broken).collect();
+        cards.sort_by_key(|card| (self.fresh.iter().position(|(id, _)| id == card.id).unwrap_or(usize::MAX), card.id));
+        cards
+    }
+
+    /// The scenes that came with boardmarked stay as they are.
+    pub fn is_own(&self, dir: &Path) -> bool {
+        dir.starts_with(&self.dirs.user_scenes)
+    }
+
+    /// The directory of a card, when it belongs to the user.
+    fn own_dir(&self, id: &str) -> Option<PathBuf> {
+        let scenes = self.scenes.iter().map(|scene| (&scene.id, &scene.dir));
+        let mut dirs = scenes.chain(self.broken.iter().map(|broken| (&broken.id, &broken.dir)));
+        dirs.find(|(other, dir)| *other == id && self.is_own(dir)).map(|(_, dir)| dir.clone())
+    }
+
+    fn open_folder(&self, id: &str) -> Vec<Effect> {
+        self.own_dir(id).map(|dir| Effect::Open(dir.to_string_lossy().into_owned())).into_iter().collect()
+    }
+
+    fn ask_to_delete(&mut self, id: &str) -> Vec<Effect> {
+        let Some(dir) = self.own_dir(id) else { return Vec::new() };
+        self.deleting = Some((id.into(), dir));
+        self.focus = Some(Control::Confirm);
+        vec![Effect::Focus(Control::Confirm)]
+    }
+
+    /// Takes a scene that is gone out of the config, unless one that came with boardmarked has the same id. Its own
+    /// settings stay, for the case that it comes back from the trash.
+    fn forget(&mut self, id: &str, now: Instant) -> Vec<Effect> {
+        if self.versions.contains_key(id) {
+            return Vec::new();
+        }
+        // As the file has it: for the library, a scene that does not exist is no value.
+        let config = self.config.to_json();
+        let monitors = config["outputs"].as_object().into_iter().flatten();
+        let own = monitors.map(|(name, own)| (format!("outputs.{}.scene", quoted(name)), &own["scene"]));
+        let edits: Vec<_> = std::iter::once(("scene".to_owned(), &config["scene"]))
+            .chain(own)
+            .filter_map(|(key, value)| {
+                if value == id {
+                    return Some((key, None));
+                }
+                let list: Vec<&str> = value.as_array()?.iter().filter_map(serde_json::Value::as_str).collect();
+                let rest: Vec<String> = list.iter().filter(|member| **member != id).map(ToString::to_string).collect();
+                (rest.len() < list.len()).then(|| (key, (!rest.is_empty()).then(|| ids(&rest))))
+            })
+            .collect();
+        self.edit(edits, now)
     }
 
     // ---- settings of the scene and of the monitor
@@ -732,7 +793,7 @@ impl App {
         let name = match &control {
             Control::Filter => {
                 self.filter = text;
-                let first = self.found().next().map(|scene| scene.id.clone());
+                let first = self.cards().iter().find_map(|card| card.scene).map(|scene| scene.id.clone());
                 self.cursor = first.filter(|_| !self.filter.trim().is_empty());
                 return Vec::new();
             }
@@ -758,6 +819,9 @@ impl App {
         use Control::*;
         let mut list = Vec::new();
         let narrow = self.is_narrow();
+        if self.deleting.is_some() {
+            list.extend([Confirm, Keep]);
+        }
         if self.daemon.is_none() && !self.starting {
             list.push(Start);
         }
@@ -778,11 +842,7 @@ impl App {
             list.extend([Page(self::Page::Scenes), Page(self::Page::Settings)]);
         }
         if !narrow || self.page == self::Page::Scenes {
-            list.extend([Filter, Import]);
-            if matches!(self.notice, Notice::Help { .. }) {
-                list.push(Bookmark);
-            }
-            list.push(Grid);
+            list.extend([Filter, Grid]);
         }
         if !narrow || self.page == self::Page::Settings {
             if let Some(scene) = self.scene() {
@@ -790,7 +850,7 @@ impl App {
                     list.push(Source);
                 }
                 if scene.user {
-                    list.push(Files);
+                    list.extend([Folder, Delete]);
                 }
                 for param in &scene.params {
                     list.push(Param(param.name.clone()));
@@ -869,20 +929,17 @@ impl App {
                 return vec![Effect::Request(if self.paused() { "resume" } else { "pause" }.into())];
             }
             Filter => return vec![Effect::Focus(control)],
-            Import => {
-                self.notice = match self.notice {
-                    Notice::Help { .. } => Notice::None,
-                    _ => Notice::Help { copied: false },
-                };
+            Confirm => {
+                self.focus = Some(Grid);
+                return self.deleting.take().map(|(id, dir)| Effect::Trash(id, dir)).into_iter().collect();
             }
-            Bookmark => {
-                self.notice = Notice::Help { copied: true };
-                return vec![Effect::Copy(boardmarked::shadertoy::bookmarklet())];
+            Keep => {
+                self.focus = Some(Grid);
+                self.deleting = None;
             }
             Grid => {
                 self.enter_grid();
                 if let Some(id) = self.cursor.clone() {
-                    self.select_import = false;
                     let mut effects = self.show(&id, now);
                     effects.push(Effect::Focus(Control::Grid));
                     return effects;
@@ -891,12 +948,9 @@ impl App {
             Source => {
                 return self.scene().and_then(|scene| scene.source.clone()).map(Effect::Open).into_iter().collect();
             }
-            Files => {
-                return self
-                    .scene()
-                    .map(|scene| Effect::Open(scene.dir.to_string_lossy().into_owned()))
-                    .into_iter()
-                    .collect();
+            Folder | Delete => {
+                let Some(id) = self.scene().map(|scene| scene.id.clone()) else { return Vec::new() };
+                return if control == Folder { self.open_folder(&id) } else { self.ask_to_delete(&id) };
             }
             ResetScene | Follow => return self.reset(&control, now),
             Param(ref name) => match self.dial_param(name) {
@@ -944,13 +998,14 @@ impl App {
 
     fn enter_grid(&mut self) {
         let shown = self.scene().map(|scene| scene.id.clone());
-        let first = self.found().next().map(|scene| scene.id.clone());
         let wanted = self.cursor.take().or(shown);
-        self.cursor = wanted.filter(|id| self.found().any(|scene| scene.id == *id)).or(first);
+        let cards = self.cards();
+        let first = cards.first().map(|card| card.id.to_owned());
+        self.cursor = wanted.filter(|id| cards.iter().any(|card| card.id == id)).or(first);
     }
 
     fn move_cursor(&mut self, by: isize) -> Vec<Effect> {
-        let ids: Vec<String> = self.found().map(|scene| scene.id.clone()).collect();
+        let ids: Vec<String> = self.cards().iter().map(|card| card.id.to_owned()).collect();
         let at = self.cursor.as_ref().and_then(|cursor| ids.iter().position(|id| id == cursor));
         let Some(at) = at else {
             self.enter_grid();
@@ -967,11 +1022,10 @@ impl App {
 
     fn press_key(&mut self, event: keyboard::Event, now: Instant) -> Vec<Effect> {
         let keyboard::Event::KeyPressed { key, physical_key, modifiers, .. } = event else { return Vec::new() };
-        // By its place on the keyboard: with a Cyrillic layout, Ctrl+V has no "v".
+        // By its place on the keyboard: with a Cyrillic layout, Ctrl+Q has no "q".
         let letter = key.to_latin(physical_key);
         if modifiers.control() {
             return match letter {
-                Some('v') => vec![Effect::ReadClipboard],
                 Some('q') => self.close(now),
                 Some('f') => self.press(Control::Filter, now),
                 _ => Vec::new(),
@@ -995,6 +1049,10 @@ impl App {
             (Key::Named(Named::ArrowRight), None) => self.move_cursor(1),
             (Key::Named(Named::ArrowUp), None) => self.move_cursor(-columns),
             (Key::Named(Named::ArrowDown), None) => self.move_cursor(columns),
+            (Key::Named(Named::Delete), _) if modifiers.shift() => match (&self.focus, self.cursor.clone()) {
+                (Some(Control::Grid), Some(id)) => self.ask_to_delete(&id),
+                _ => Vec::new(),
+            },
             (Key::Named(Named::Delete | Named::Backspace), _) => match self.focus.clone() {
                 Some(control) => self.reset(&control, now),
                 None => Vec::new(),
@@ -1018,16 +1076,13 @@ impl App {
 
     /// Closes what is open, the last thing first.
     fn escape(&mut self) -> Vec<Effect> {
+        if self.deleting.is_some() {
+            return self.press(Control::Keep, Instant::now());
+        }
         if self.typing.take().is_some() || self.color.take().is_some() {
             return Vec::new();
         }
         if self.problem.take().is_some() {
-            return Vec::new();
-        }
-        if !matches!(self.notice, Notice::None) {
-            self.notice = Notice::None;
-            // An import goes on; its scene will be in the grid.
-            self.import += 1;
             return Vec::new();
         }
         self.filter.clear();
@@ -1066,47 +1121,6 @@ impl App {
                 && !self.scaled.contains_key(id)
             {
                 self.scaled.insert(id.clone(), pictures::scale(pixels, size));
-            }
-        }
-    }
-
-    // ---- import
-
-    fn start_import(&mut self, text: String) -> Vec<Effect> {
-        self.import += 1;
-        self.select_import = true;
-        self.page = Page::Scenes;
-        self.notice = Notice::Working("Reading the shader");
-        vec![Effect::Import(self.import, text)]
-    }
-
-    fn imported(&mut self, import: u64, result: Result<(Import, Disk)>, now: Instant) -> Vec<Effect> {
-        let result = result.map(|(done, disk)| {
-            self.take_disk(disk);
-            done
-        });
-        if import != self.import {
-            return Vec::new();
-        }
-        match result {
-            Err(error) => {
-                self.notice = Notice::Failed(error.to_string());
-                Vec::new()
-            }
-            Ok(done) => {
-                let id = done.id.clone();
-                let works = done.errors.is_empty();
-                self.costs.extend(done.gpu_ms.map(|ms| (id.clone(), ms)));
-                self.notice = Notice::Done(done);
-                self.filter.clear();
-                self.cursor = Some(id.clone());
-                if !works || !std::mem::take(&mut self.select_import) {
-                    return Vec::new();
-                }
-                self.focus = Some(Control::Grid);
-                let mut effects = self.show(&id, now);
-                effects.push(Effect::Focus(Control::Grid));
-                effects
             }
         }
     }
