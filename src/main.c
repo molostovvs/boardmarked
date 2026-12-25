@@ -27,7 +27,7 @@ static const double SECONDS_BETWEEN_TRIES_OF_HYPRLAND = 1;
 static const double LONGEST_SECONDS_TO_AN_ANSWER = 4;
 static const double LONGEST_WAIT = 1e6;
 
-static char config_path[PATH_MAX], *config_text, config_error[1024];
+static char config_path[PATH_MAX], config_error[1024];
 static bool config_changed;
 static struct watcher watcher;
 static struct hypr hypr = {.events = -1};
@@ -82,23 +82,21 @@ static bool files_changed(void) {
     return changed;
 }
 
-static void reload(bool even_the_same_scenes) {
+static void reload(void) {
     watch_files();
-    bool scene_changed = even_the_same_scenes;
-    for (const struct monitor *m = monitors; m; m = m->next_monitor) scene_changed |= m->scene_files_changed;
-    if (scene_changed) crash_forgive();
+    watch_read(&watcher);
+    for (const struct monitor *m = monitors; m; m = m->next_monitor)
+        if (m->scene_files_changed) crash_forgive();
     config_changed = false;
     char *text = read_config_or_null_with_error();
-    if (text && config_text && !strcmp(text, config_text) && !scene_changed) { free(text); return; }
     struct config new;
     if (text && config_parse(&new, text, config_error, sizeof config_error)) {
         config_free(&desktop.config);
         desktop.config = new;
         *config_error = 0;
     } else fprintf(stderr, "%s: %s\n", config_path, config_error);
-    free(config_text);
-    config_text = text;
-    for (struct monitor *m = monitors; m; m = m->next_monitor) monitor_apply(m, even_the_same_scenes);
+    free(text);
+    for (struct monitor *m = monitors; m; m = m->next_monitor) monitor_apply(m);
     watch_files();
 }
 
@@ -146,7 +144,7 @@ static void step(struct client *c, const char *output, int by) {
 static void show(struct client *c, char *scene) {
     char *output = scene + strcspn(scene, " ");
     if (*output) *output++ = 0;
-    reload(false);
+    reload();
     bool found = false;
     for (struct monitor *m = monitors; m; m = m->next_monitor)
         if (!*output || !strcmp(output, m->name)) found |= monitor_show(m, scene);
@@ -162,7 +160,10 @@ static void handle(struct client *c, double now) {
     else if (word == 8 && !strncmp(r, "previous", 8)) step(c, output, -1);
     else if (word == 4 && !strncmp(r, "show", 4)) show(c, c->request + word + strspn(r + word, " "));
     else if (!strcmp(r, "watch")) c->watching = true;
-    else if (!strcmp(r, "reload")) reload(true);
+    else if (!strcmp(r, "reload")) {
+        crash_forgive();
+        reload();
+    }
     else {
         c->answer_at_the_latest = now;
         if (!strcmp(r, "pause")) desktop.paused_by_request = true;
@@ -281,7 +282,7 @@ static int run(void) {
     watch_open(&watcher);
     find_config();
     config_parse(&desktop.config, "", error, sizeof error);
-    reload(false);
+    reload();
     find_hyprland();
 
     enum { WAYLAND, HYPRLAND, FILES, LOADED, IPC, FDS = IPC + IPC_FDS };
@@ -293,13 +294,13 @@ static int run(void) {
 
         if (files_changed() && read_files_at == INFINITY) read_files_at = now + SECONDS_FOR_EDITORS_TO_FINISH;
         if (now >= read_files_at) {
-            reload(false);
+            reload();
             read_files_at = INFINITY;
         }
         bool monitors_changed = false, a_monitor_is_hidden = false;
         for (struct monitor *m = monitors; m; m = m->next_monitor) {
             if (m->needs_apply) {
-                monitor_apply(m, false);
+                monitor_apply(m);
                 monitors_changed = true;
             }
             a_monitor_is_hidden |= !monitor_visible(m);

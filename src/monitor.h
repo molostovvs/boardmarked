@@ -65,7 +65,7 @@ extern struct monitor *monitors;
 
 struct monitor *monitor_add(struct wl_registry *registry, uint32_t global_id, uint32_t version);
 void monitor_remove(struct monitor *m);
-void monitor_apply(struct monitor *m, bool even_the_same_scene);
+void monitor_apply(struct monitor *m);
 void monitor_step(struct monitor *m, int by);
 bool monitor_show(struct monitor *m, const char *name);
 void monitor_take_opened_scenes(void);

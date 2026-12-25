@@ -10,7 +10,7 @@ answer is one line of JSON, then the daemon closes the connection. Settings are 
 | `next [OUTPUT]`, `previous [OUTPUT]` | changes the scene, when the config names more than one |
 | `show SCENE [OUTPUT]` | reads the config again and changes to this scene, when the config names it |
 | `pause`, `resume` | stops and starts drawing until the next `resume` or restart |
-| `reload` | reads the config and the scenes again |
+| `reload` | reads the config again, and opens a scene again when its files changed, when it failed or after a crash |
 | `quit` | ends the daemon |
 | `watch` | the connection stays open and every change of the status sends it again |
 
@@ -44,8 +44,9 @@ workspace of Hyprland, so that the user sees what the settings do. That ends wit
 
 `error` at the top is the error of the config file, as `line 3: unknown key "sceen"`. An output's `error` is the
 error of the scene that it should show, as `orbits/image.frag:12: 'foo' : undeclared identifier`, with a line for each
-error; `scene` is the one that it shows. It also says when the GPU has no memory left for the wallpaper: then the last
-picture stays, and the daemon tries again every 5 seconds.
+error. It also says when the GPU has no memory left for the wallpaper: then the last picture stays, and the daemon tries
+again every 5 seconds.
+`scene` is the scene that the output shows, with the name from the config: an id or an absolute path.
 `width` and `height` are pixels, after the rotation of the monitor.
 `state` is `running`, `covered`, `paused` (by request), `still` (`fps = 0`) or `disabled`.
 `gpu_ms` is the GPU time of a recent frame, `null` before the first one. At low rates the GPU lowers its clock, so the
@@ -55,6 +56,6 @@ quarter, at most once in three seconds.
 
 ## After a crash
 
-When the daemon or the graphics driver crashes or fails, the scenes that were on the screen are not opened again until a file of
-the scene changes or a `reload` arrives, as after every change with the `boardmarked` command. `error` says so, and
-`terrain` takes their place.
+When the daemon or the graphics driver crashes or fails, the scenes that were on the screen are not opened again until a
+file of the scene changes or a `reload` arrives, as after every change with the `boardmarked` command. `error` says so,
+and `terrain` takes their place.

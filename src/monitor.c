@@ -411,7 +411,7 @@ static void stay_with_scene_on_screen(struct monitor *m) {
     snprintf(m->name_tried, sizeof m->name_tried, "%s", m->name_on_screen);
 }
 
-void monitor_apply(struct monitor *m, bool even_the_same_scene) {
+void monitor_apply(struct monitor *m) {
     bool is_described = m->seen_w;
     if (!is_described) return;
     struct monitor_settings s = config_monitor(&desktop.config, m->name);
@@ -420,7 +420,7 @@ void monitor_apply(struct monitor *m, bool even_the_same_scene) {
     m->every = s.every;
     m->pause = s.pause;
     m->enabled = s.enabled;
-    bool reopen = even_the_same_scene || m->scene_files_changed || m->failures_in_a_row;
+    bool reopen = m->scene_files_changed || m->failures_in_a_row;
     m->scene_files_changed = false;
     if (!m->enabled) {
         destroy_surface(m);
