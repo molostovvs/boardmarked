@@ -119,9 +119,9 @@ GLSL 4.60 for Vulkan. A fragment shader has either `mainImage`, or its own `main
 `fragCoord` starts at the bottom left, as on Shadertoy. Animation time stands still while the wallpaper is hidden.
 
 A shader with `mainImage` follows the rules of Shadertoy: variables without a value are 0, alpha is ignored, NaN is black,
-and names such as `sample`, `buffer` or `texture2D` are free to use. Cube maps, 3D textures, sound, video and the
-keyboard are not supported: reading them gives black. In a shader with its own `main`, `gl_FragCoord` starts at the top
-left on the screen and at the bottom left in a buffer.
+and names such as `sample`, `buffer` or `texture2D` are free to use. A channel is
+an image or a buffer: a shader that reads a cube map or a 3D texture does not compile. In a shader with its own `main`,
+`gl_FragCoord` starts at the top left on the screen and at the bottom left in a buffer.
 
 One pixel or vertex goes through loops at most about 65536 times in total, then its loops end. So a loop without an end
 is slow, but it does not stop the desktop.

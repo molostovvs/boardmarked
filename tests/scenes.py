@@ -290,16 +290,20 @@ class Scenes(unittest.TestCase):
         self.scene(IMAGE, image_frag="void mainImage(out vec4 o, in vec2 f) { o = vec4(1, 0, 0, 1); }\n#define mix(a) a\n#define isnan 1\n#define c 2\n#define dot(a) a\n")
         self.assertEqual(self.pixels()(5, 5), (255, 0, 0))
 
-    def test_what_is_not_supported_is_black(self):
-        at = self.draw("o = texture(iChannel0, vec3(1)) + textureLod(iChannel1, vec3(1), 0.0) + texelFetch(iChannel2, ivec3(65, 0, 0), 0) + iMouse + vec4(0, 1, 0, 1);")
-        self.assertEqual(at(5, 5), (0, 255, 0))
-        self.scene(IMAGE, image_frag="vec4 sky(samplerCube s, vec3 d) { return texture(s, d); }\n"
-                                     "void mainImage(out vec4 o, in vec2 f) { o = sky(iChannel0, vec3(1)) + vec4(0, 1, 0, 1); }")
-        self.assertEqual(self.pixels()(5, 5), (0, 255, 0))
+    def test_no_cube_maps(self):
+        why = "Channels are sampler2D: cube maps and 3D textures are not supported"
+        for line in ("texture(iChannel0, vec3(1))", "textureLod(iChannel1, vec3(1), 0.0)", "texelFetch(iChannel2, ivec3(1), 0)", "sky(iChannel0)"):
+            with self.subTest(line):
+                sky = "vec4 sky(samplerCube s) { return texture(s, vec3(1)); }" if "sky" in line else ""
+                errors = self.errors(IMAGE, image_frag=sky + "\nvoid mainImage(out vec4 o, in vec2 f) {\n    o = %s; }" % line)
+                self.assertRegex(errors[0], "^test/image.frag:3: .*" + why)
+        errors = self.errors(IMAGE, image_frag="float f(vec2 p) { return p.x; }\nvoid mainImage(out vec4 o, in vec2 p) { o = vec4(f(1.0)); }")
+        self.assertNotIn(why, errors[0])
 
     def test_time(self):
         at = self.draw("o = vec4(iTime, iTimeDelta * 10.0, iFrameRate, 255) / 255.0;", toml="fps = 5\nloop = 10\n" + IMAGE, times=("23",))
         self.assertEqual(at(0, 0), (3, 2, 5))
+        self.assertEqual(self.draw("o = iMouse + vec4(0, 1, 0, 1);")(0, 0), (0, 255, 0))
 
     def test_noise_has_no_seams(self):
         # Every pixel computes the hash of its own cell and of the cells to the right and above. Neighbours must agree.
@@ -379,11 +383,18 @@ void main() {   // covers the upper half, at the left
                     self.assertLessEqual(abs(at(2, 1)[0] - tone), 1)
                     self.assertEqual([at(2, 1)[1], at(2, 6), at(12, 1)], [0, (0, 0, 0), (0, 0, 0)])
 
+    def test_passes_add_up_on_the_screen(self):
+        self.scene('[[pass]]\nfrag = "image.frag"\n' + self.bars("add") + self.PARAMS, bar_vert=self.BAR, bar_frag=self.TONE,
+                   image_frag="void mainImage(out vec4 o, in vec2 f) { o = vec4(0, 1, 0, 1); }")
+        at = self.pixels()
+        self.assertEqual((at(2, 1), at(12, 6)), ((30, 255, 0), (0, 255, 0)))
+
     def test_parameters(self):
         self.scene(self.bars("add") + self.PARAMS, bar_vert=self.BAR, bar_frag=self.TONE)
         self.assertEqual(self.pixels("--param", "color=#000102", "--param", "count=3")(2, 1), (0, 6, 12))
         self.assertEqual(self.pixels("--param", "count=0")(2, 1), (0, 0, 0))
         self.assertEqual(self.pixels("--param", "count=99")(2, 1), (150, 0, 0))
+        self.assertEqual(self.draw("o = vec4(param_count / 255.0);", IMAGE + self.PARAMS)(0, 0), (2, 2, 2))
 
     def test_points(self):
         self.scene('[[pass]]\nvert = "p.vert"\nfrag = "p.frag"\ntopology = "points"\nvertices = 1\n',
