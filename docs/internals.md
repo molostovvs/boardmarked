@@ -79,9 +79,12 @@ so this is where to look when something seems pointless. Each entry starts with 
 - `libxkbcommon` in `PKGBUILD`: `boardmarked-gui` loads it at run time, so `ldd` and `namcap` do not see it.
 - `sha256sums` in `PKGBUILD`: `updpkgsums` writes the sum once the release exists.
 - `check` in `PKGBUILD`: names the tests that work without a graphics card. `scenes` skips what needs one.
-- `mesa-vulkan-drivers` in `ci.yml`: its software driver is the only one there. `cycle terrain` takes minutes with it.
-- `ASAN_OPTIONS` in `ci.yml`: `check` and `render` leave their memory to the end of the process. The `cycle` tests find what
-  grows, but AddressSanitizer changes what they measure.
+- `mesa-vulkan-drivers` in `ci.yml`: its software driver is the only one there, and `tests/meson.build` finds it. The suite
+  `gpu` does not run there.
+- `ASAN_OPTIONS` in `ci.yml`: `check` and `render` leave their memory to the end of the process. The tests of the daemon do
+  not pass the options on, so leaks of the daemon are found, and those of them that call `render` are left out there. So are
+  the tests of memory: AddressSanitizer changes what they measure.
+- `--no-suite lint` in `ci.yml`: the lint asks Git for the files, and the containers have no Git. It has a job of its own.
 
 ## Tests
 

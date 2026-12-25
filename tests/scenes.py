@@ -278,6 +278,7 @@ class Scenes(unittest.TestCase):
         self.assertEqual(self.pixels()(5, 5), (255, 0, 0))
 
     def test_no_cube_maps(self):
+        self.need_gpu()
         why = "Channels are sampler2D: cube maps and 3D textures are not supported"
         for line in ("texture(iChannel0, vec3(1))", "textureLod(iChannel1, vec3(1), 0.0)", "texelFetch(iChannel2, ivec3(1), 0)", "sky(iChannel0)"):
             with self.subTest(line):
