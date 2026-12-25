@@ -18,7 +18,7 @@ extern char **environ;
 enum { MAX_INCLUDES = 8, MAX_SOURCE = 4 << 20, CACHE_BYTES = 32 << 20 };
 
 // Part of the key. Raise the number when patch_spirv() changes.
-static const char options[] = "-O0 --target-env=vulkan1.3 patch 2";
+static const char options[] = "-O0 --target-env=vulkan1.3 patch 4";
 
 struct job { struct shader *shader; const char *file; char *text; size_t length; bool vertex; pid_t pid; int in, out, err; };
 
@@ -102,7 +102,7 @@ static bool expand(FILE *out, const struct scene_info *info, const char *file, i
 static void write_prelude(FILE *out, const struct scene_info *info) {
     fputs("#version 460\n"
           "#extension GL_GOOGLE_include_directive : require\n"
-          "layout(push_constant, std430) uniform bm_Pass { vec3 iResolution; vec3 iChannelResolution[4]; };\n"
+          "layout(push_constant, std430) uniform bm_Pass { vec3 iResolution; float bm_mark; vec3 iChannelResolution[4]; };\n"
           "layout(set = 0, binding = 0, std140) uniform bm_Frame {\n"
           "    vec4 iDate; float iTime, iTimeDelta, iFrameRate; int iFrame;\n", out);
     static const char *const types[] = {"float", "int", "bool", "vec3"};
@@ -122,23 +122,44 @@ static void write_prelude(FILE *out, const struct scene_info *info) {
 static const char *const reserved[] = {"active", "buffer", "common", "filter", "half", "input", "output", "precise", "resource", "sample",
     "sampler", "samplerBuffer", "samplerShadow", "shared", "subpassInput", "subroutine", "texture1D", "texture3D", "textureBuffer", "textureCube"};
 
+static void define(FILE *out, const char *user, const char *name, const char *value) {
+    if (!defines(user, name)) fprintf(out, "#define %s %s\n", name, value);
+}
+
 // What differs between WebGL and Vulkan, for shaders with mainImage.
 static void write_webgl(FILE *out, const char *user, const struct pass *p) {
+    bool screen = p->target == SCREEN;
     fputs("const float iSampleRate = 44100.0;\n"
           // Cube maps and 3D textures are not supported. Reading one gives black, so the rest of the shader still works.
           "vec4 texture(sampler2D s, vec3 p) { return vec4(0.0); }\n"
           "vec4 texture(sampler2D s, vec3 p, float bias) { return vec4(0.0); }\n"
           "vec4 textureLod(sampler2D s, vec3 p, float lod) { return vec4(0.0); }\n"
           "vec4 texelFetch(sampler2D s, ivec3 p, int lod) { return vec4(0.0); }\n"
+          // The driver rounds the sum in a real dot() differently in different places; see patch_spirv().
+          "float bm_dot(float a, float b) { return a * b; }\n"
+          "float bm_dot(vec2 a, vec2 b) { a *= b; return a.x + a.y; }\n"
+          "float bm_dot(vec3 a, vec3 b) { a *= b; return a.x + a.y + a.z; }\n"
+          "float bm_dot(vec4 a, vec4 b) { a *= b; return a.x + a.y + a.z + a.w; }\n"
           "vec4 bm_coord;\n", out);
-    if (!defines(user, "HW_PERFORMANCE")) fputs("#define HW_PERFORMANCE 1\n", out);
-    if (!defines(user, "texture2D")) fputs("#define texture2D texture\n", out);
-    for (size_t i = 0; i < sizeof reserved / sizeof *reserved; i++)
-        if (!defines(user, reserved[i])) fprintf(out, "#define %s bm_%s\n", reserved[i], reserved[i]);
+    // It stands here because the user's macros can change every word that follows them.
+    fprintf(out, "vec4 bm_finish(vec4 c) { return bm_mark > 0.0 && bm_loops > %du ? vec4(%d, %d, %d, 255) / 255.0 : %s; }\n",
+            LOOP_LIMIT, MARK_R, MARK_G, MARK_B, screen || p->format == RGBA8 ? "mix(c, vec4(0.0), isnan(c))" : "c");
+    define(out, user, "HW_PERFORMANCE", "1");
+    define(out, user, "samplerCube", "sampler2D");
+    define(out, user, "sampler3D", "sampler2D");
+    define(out, user, "texture2D", "texture");
+    define(out, user, "dot", "bm_dot");
+    for (size_t i = 0; i < sizeof reserved / sizeof *reserved; i++) {
+        char other[32];
+        snprintf(other, sizeof other, "bm_%s", reserved[i]);
+        define(out, user, reserved[i], other);
+    }
     // Buffers are stored with the bottom row first, as in WebGL. Only the screen starts at the top.
-    if (p->target == SCREEN)
-        fputs("#define gl_FragCoord bm_coord\n"
-              "#define dFdy(x) (-dFdy(x))\n#define dFdyFine(x) (-dFdyFine(x))\n#define dFdyCoarse(x) (-dFdyCoarse(x))\n", out);
+    if (!screen) return;
+    define(out, user, "gl_FragCoord", "bm_coord");
+    define(out, user, "dFdy(x)", "(-dFdy(x))");
+    define(out, user, "dFdyFine(x)", "(-dFdyFine(x))");
+    define(out, user, "dFdyCoarse(x)", "(-dFdyCoarse(x))");
 }
 
 static bool assemble(struct job *j, const struct scene_info *info, const struct passes *all, const struct pass *p, char *error, size_t size) {
@@ -160,10 +181,9 @@ static bool assemble(struct job *j, const struct scene_info *info, const struct 
     if (image) {
         bool screen = p->target == SCREEN;
         if (screen) fputs("#undef gl_FragCoord\n", out);
-        fprintf(out, "layout(location = 0) out vec4 bm_color;\nvoid main() {\n    vec4 c = vec4(0.0);\n    bm_coord = gl_FragCoord;\n%s"
-                     "    mainImage(c, bm_coord.xy);\n    bm_color = %s;\n}\n",
-                screen ? "    bm_coord.y = iResolution.y - bm_coord.y;\n" : "",
-                screen || p->format == RGBA8 ? "mix(c, vec4(0.0), isnan(c))" : "c");
+        fprintf(out, "layout(location = 0) out vec4 bm_color;\nvoid main() {\n    bm_coord = gl_FragCoord;\n%s"
+                     "    vec4 bm_image;\n    mainImage(bm_image, bm_coord.xy);\n    bm_color = bm_finish(bm_image);\n}\n",
+                screen ? "    bm_coord.y = iResolution.y - bm_coord.y;\n" : "");
     }
     fclose(out);
     for (int i = 0; i < CHANNELS; i++) j->shader->reads[i] = has_word(user, (char[]){'i', 'C', 'h', 'a', 'n', 'n', 'e', 'l', '0' + i, 0});

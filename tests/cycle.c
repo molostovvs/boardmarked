@@ -5,18 +5,20 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 
-enum { W = 1280, H = 540, GROWTH_KB = 3000 };
+enum { W = 1280, H = 540, GROWTH_KB = 500 };
 
 void die(const char *message) { fprintf(stderr, "%s\n", message); exit(1); }
 
-static long resident_kb(void) {
-    long pages = 0;
-    FILE *f = fopen("/proc/self/statm", "r");
-    if (!f || fscanf(f, "%*d %ld", &pages) != 1) die("no /proc/self/statm");
+// Without the pages of the driver's files, which come and go.
+static long private_kb(void) {
+    char line[256];
+    long kb = -1;
+    FILE *f = fopen("/proc/self/smaps_rollup", "r");
+    while (f && kb < 0 && fgets(line, sizeof line, f)) sscanf(line, "Anonymous: %ld", &kb);
+    if (kb < 0) die("no /proc/self/smaps_rollup");
     fclose(f);
-    return pages * (sysconf(_SC_PAGESIZE) / 1024);
+    return kb;
 }
 
 int main(int argc, char **argv) {
@@ -29,7 +31,7 @@ int main(int argc, char **argv) {
     long before = 0;
     int64_t frame = 0;
     for (int i = 0; i < times; i++) {
-        if (i == times / 4) before = resident_kb();
+        if (i == times / 4) before = private_kb();
         struct scene *s = (strcmp(info.engine, "terrain") ? &shader_scene : &terrain_scene)->open(&info, error, sizeof error);
         if (!s) die(error);
         for (int part = 0; part < 3; part++) {
@@ -47,7 +49,7 @@ int main(int argc, char **argv) {
         }
         s->type->close(s);
     }
-    long growth = resident_kb() - before;
+    long growth = private_kb() - before;
     printf("%s: %ld KB more after %d cycles\n", argv[1], growth, times - times / 4);
     return growth > GROWTH_KB;
 }

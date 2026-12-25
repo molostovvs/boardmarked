@@ -5,5 +5,5 @@ cycle = executable('cycle', 'cycle.c', '../src/compile.c', '../src/library.c', '
   c_args: ['-DDATA_DIR="@0@"'.format(data_dir)], include_directories: ['../src', stb], link_with: stb_image,
   dependencies: [toml, dependency('vulkan'), cc.find_library('m')])
 foreach id : ['terrain'] + shader_scenes
-  test('cycle ' + id, cycle, args: [id, '20'], env: {'BOARDMARKED_DATA': meson.project_build_root()}, timeout: 120, is_parallel: false)
+  test('cycle ' + id, cycle, args: [id, '60'], env: {'BOARDMARKED_DATA': meson.project_build_root()}, timeout: 120, is_parallel: false)
 endforeach

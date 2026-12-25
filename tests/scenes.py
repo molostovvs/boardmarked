@@ -138,6 +138,7 @@ class Scenes(unittest.TestCase):
         path = self.scene(IMAGE, image_frag=GRAY)
         os.makedirs(f"{self.dir}/shipped/scenes")
         shutil.copytree(path, f"{self.dir}/shipped/scenes/other")
+        shutil.copytree(path, f"{self.dir}/shipped/scenes/Test")
         for name, ok in (("test", True), ("other", True), (path, True), (path + "/", True), ("gone", False), ("Test", False), ("../test", False), ("", False)):
             with self.subTest(name):
                 self.assertEqual(self.run_daemon("compile", name, f"{self.dir}/x").returncode == 0, ok)
@@ -195,7 +196,7 @@ class Scenes(unittest.TestCase):
             ("an include changed", lambda: self.scene(two, **{**files, "noise_glsl": "// 2\n"}), 1),
             ("a parameter came", lambda: self.scene(two + '[params.x]\ntype = "bool"\ndefault = true\n', **files), 2),
             ("the first text came back", lambda: self.scene(two, **files), 0),
-            ("another compiler", lambda: self.fake_glslc('# newer\nexec "%s" "$@"' % GLSLC), 2),
+            ("another compiler", lambda: os.utime(f"{self.dir}/bin/glslc", (1, 1)), 2),
         ]:
             with self.subTest(why):
                 change()
@@ -285,13 +286,35 @@ class Scenes(unittest.TestCase):
         at = self.draw("o = texture2D(iChannel0, f) + vec4(1, 0, 0, 1);")
         self.assertEqual(at(5, 5), (255, 0, 0))
 
+    def test_macros_of_the_author(self):
+        self.scene(IMAGE, image_frag="void mainImage(out vec4 o, in vec2 f) { o = vec4(1, 0, 0, 1); }\n#define mix(a) a\n#define isnan 1\n#define c 2\n#define dot(a) a\n")
+        self.assertEqual(self.pixels()(5, 5), (255, 0, 0))
+
     def test_what_is_not_supported_is_black(self):
-        at = self.draw("o = texture(iChannel0, vec3(1)) + textureLod(iChannel1, vec3(1), 0.0) + texelFetch(iChannel2, ivec2(65, 0), 0) + iMouse + vec4(0, 1, 0, 1);")
+        at = self.draw("o = texture(iChannel0, vec3(1)) + textureLod(iChannel1, vec3(1), 0.0) + texelFetch(iChannel2, ivec3(65, 0, 0), 0) + iMouse + vec4(0, 1, 0, 1);")
         self.assertEqual(at(5, 5), (0, 255, 0))
+        self.scene(IMAGE, image_frag="vec4 sky(samplerCube s, vec3 d) { return texture(s, d); }\n"
+                                     "void mainImage(out vec4 o, in vec2 f) { o = sky(iChannel0, vec3(1)) + vec4(0, 1, 0, 1); }")
+        self.assertEqual(self.pixels()(5, 5), (0, 255, 0))
 
     def test_time(self):
         at = self.draw("o = vec4(iTime, iTimeDelta * 10.0, iFrameRate, 255) / 255.0;", toml="fps = 5\nloop = 10\n" + IMAGE, times=("23",))
         self.assertEqual(at(0, 0), (3, 2, 5))
+
+    def test_noise_has_no_seams(self):
+        # Every pixel computes the hash of its own cell and of the cells to the right and above. Neighbours must agree.
+        for name, hash in (("sine", "return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);"),
+                           ("Hoskins", "vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z);"),
+                           ("two dots", "p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3))); return fract(sin(p.x + p.y) * 43758.5453);")):
+            with self.subTest(name):
+                self.scene('[[pass]]\ntarget = "a"\nformat = "rgba32f"\nfrag = "a.frag"\n[[pass]]\nfrag = "image.frag"\nchannels = ["a"]\n',
+                           a_frag="float h(vec2 p) { %s }\nvoid mainImage(out vec4 o, in vec2 f) { vec2 i = floor(f - vec2(50, 30) + iTime);"
+                                  " o = vec4(h(i), h(i + vec2(1, 0)), h(i + vec2(0, 1)), 1); }" % hash,
+                           image_frag="void mainImage(out vec4 o, in vec2 f) { ivec2 p = ivec2(f); vec4 a = texelFetch(iChannel0, p, 0);"
+                                      " o = vec4(p.x < 127 && a.y != texelFetch(iChannel0, p + ivec2(1, 0), 0).x,"
+                                      " p.y < 63 && a.z != texelFetch(iChannel0, p + ivec2(0, 1), 0).x, 0, 1); }")
+                at = self.pixels(times=("1000",), size=(128, 64))
+                self.assertEqual(sum(any(at(x, y)) for y in range(64) for x in range(128)), 0)
 
     # Buffers
 
@@ -388,10 +411,15 @@ void main() {   // covers the upper half, at the left
 
     def test_loop_that_does_not_end(self):
         self.need_gpu()
-        self.scene(IMAGE, image_frag="void mainImage(out vec4 o, in vec2 f) { float x = f.x; while (x > 0.0) x += sin(x) + 2.0; o = vec4(x); }")
-        result = self.check("--size", "3440x1440")
-        self.assertFalse(result["ok"])
-        self.assertRegex(result["errors"][0]["message"], "^too slow: a frame at 3440x1440 would take about [0-9]+ ms")
+        for body, message in [
+            ("float x = f.x; if (f.x < 0.5 * iResolution.x) while (x > 0.0) x += sin(x) + 2.0; o = vec4(x);", "^a loop does not end in (49|50|51)\\.[0-9] % of the pixels$"),
+            ("float x; for (int i = 0; i < 60000; i++) for (int k = 0; k < 60; k++) x += texture(iChannel0, f * x).x + sin(x + f.x); o = vec4(x);", "^(too slow|a loop)"),
+        ]:
+            with self.subTest(body):
+                self.scene(IMAGE, image_frag="void mainImage(out vec4 o, in vec2 f) { %s }" % body)
+                result = self.check()
+                self.assertFalse(result["ok"])
+                self.assertRegex(result["errors"][0]["message"], message)
 
 
 if __name__ == "__main__":

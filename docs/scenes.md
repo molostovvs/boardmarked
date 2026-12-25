@@ -137,7 +137,7 @@ boardmarkedd render orbits /tmp/orbits --size 1720x720 --param count=20 0 2.5 60
 `check` prints one JSON object: `ok`; `gpu_ms`, the GPU time of a frame; `vram_mb`, the memory of the buffers and images;
 `compile_ms`; `scale`, the largest drawing resolution that keeps a frame below about 2 ms; `errors`, a list of objects
 with `file`, `line` and `message`; and `warnings`, such as `the picture is black`. With an error there are only `ok`,
-`errors` and `warnings`. A scene that would need more than 100 ms for a frame is an error.
+`errors` and `warnings`. A scene that is too slow even at the lowest scale is an error.
 
 `render` with `--scale 0.5` writes pictures of half the size: the desktop does the enlarging.
 
