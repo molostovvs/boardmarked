@@ -13,6 +13,7 @@ protocols = dependency('wayland-protocols').get_variable('pkgdatadir')
 
 subdir('src')
 subdir('scenes')
+subdir('tests')
 
 # `meson devenv -C build` runs the uninstalled programs with the scenes of this checkout.
 dev = environment()

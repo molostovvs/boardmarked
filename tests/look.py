@@ -17,7 +17,7 @@ bad = False
 lock = open("/var/tmp/anim-wallpaper/gpu.lock", "w")
 fcntl.flock(lock, fcntl.LOCK_EX)      # do not disturb a measurement of another worktree
 with tempfile.TemporaryDirectory(dir="/var/tmp") as d:
-    subprocess.run(["build/src/boardmarkedd", "render", f"{d}/f", *TIMES], check=True)
+    subprocess.run(["build/src/boardmarkedd", "render", "terrain", f"{d}/f", *TIMES], check=True)
     for t in TIMES:
         a = np.asarray(Image.open(f"{gold}/f-{t}.png").convert("RGB")).astype(np.int16)
         b = np.asarray(Image.open(f"{d}/f-{t}.ppm")).astype(np.int16)

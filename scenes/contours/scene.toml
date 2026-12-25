@@ -1,0 +1,25 @@
+name = "Contours"
+description = "A map of hills that rise and sink over minutes"
+author = "boardmarked"
+license = "AGPL-3.0-or-later"
+tags = ["lines", "map", "calm"]
+loop = 1200
+
+[params.color]
+type = "color"
+default = "#e6e9ee"
+label = "Line color"
+
+[params.levels]
+type = "int"
+default = 48
+min = 10
+max = 100
+label = "Number of heights with a line"
+
+[[pass]]
+vert = "map.vert"
+frag = "map.frag"
+topology = "triangle-strip"
+vertices = 578           # a row of 288 cells
+instances = 120

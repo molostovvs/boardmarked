@@ -119,7 +119,9 @@ static int render(int w, int h, const char *prefix, char **times, int count) {
     int64_t frame = 0;
     for (double last = 0, t; count--; last = t, times++) {
         t = atof(*times);
-        for (int64_t n = scene->remembers ? lround(fmin(t > last ? t - last : t, HISTORY) * fps) : 0; n > 0; n--) draw(frame++, t - n / fps);
+        // The frames since the last moment, or since the start.
+        int64_t n = scene->remembers ? lround(fmin(t > last ? t - last : t, HISTORY) * fps) - (frame && t > last) : 0;
+        for (; n > 0; n--) draw(frame++, t - n / fps);
         draw(frame++, t);
         read_pixels(&r);
         char name[PATH_MAX];

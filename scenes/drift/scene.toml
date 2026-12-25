@@ -1,0 +1,26 @@
+name = "Drift"
+description = "Dust in a slow current that folds into bright threads"
+author = "boardmarked"
+license = "AGPL-3.0-or-later"
+tags = ["particles", "calm"]
+loop = 1200
+
+[params.color]
+type = "color"
+default = "#9db9e6"
+label = "Color"
+
+[params.count]
+type = "int"
+default = 36000
+min = 1000
+max = 80000
+label = "Number of particles"
+
+[[pass]]
+vert = "particles.vert"
+frag = "particles.frag"
+topology = "triangle-strip"
+vertices = 4
+instances = "count"
+blend = "add"

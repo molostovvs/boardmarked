@@ -1,0 +1,377 @@
+#!/usr/bin/env python3
+"""Scenes made of shaders: scene.toml, compiling, the cache, and pixels with known values.
+
+usage: scenes.py BOARDMARKEDD [TEST...]   (meson test runs it)
+Tests that draw are skipped on a machine without a Vulkan 1.3 device.
+"""
+import functools, json, os, re, shutil, struct, subprocess, sys, tempfile, unittest, zlib
+
+DAEMON = os.path.abspath(sys.argv.pop(1))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+GLSLC = shutil.which("glslc")
+IMAGE = 'frag = "image.frag"\n'
+GRAY = "void mainImage(out vec4 o, in vec2 f) { o = vec4(f.x / iResolution.x); }\n"
+
+
+def png(rows):
+    """An RGB PNG file from rows of (r, g, b), the top row first."""
+    chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    raw = b"".join(b"\0" + bytes(v for pixel in row for v in pixel) for row in rows)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", len(rows[0]), len(rows), 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+@functools.cache
+def has_gpu():
+    out = subprocess.run([DAEMON, "check", f"{ROOT}/scenes/contours", "--size", "16x16"], capture_output=True, text=True).stdout
+    return "no Vulkan driver" not in out and "no device with" not in out
+
+
+class Scenes(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="boardmarked-test-")
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.env = {"PATH": os.environ["PATH"], "HOME": self.dir, "XDG_DATA_HOME": f"{self.dir}/data", "XDG_CACHE_HOME": f"{self.dir}/cache",
+                    "BOARDMARKED_DATA": f"{self.dir}/shipped"}
+        for name in ("VK_INSTANCE_LAYERS", "VK_LAYER_PATH", "VK_DRIVER_FILES", "VK_ICD_FILENAMES", "XDG_RUNTIME_DIR"):
+            if name in os.environ:
+                self.env[name] = os.environ[name]
+
+    def scene(self, toml, **files):
+        """Writes the scene "test". File names use _ for the dot: image_frag."""
+        path = f"{self.dir}/data/boardmarked/scenes/test"
+        os.makedirs(path, exist_ok=True)
+        for name, text in {"scene_toml": toml, **files}.items():
+            with open(f"{path}/{'.'.join(name.rsplit('_', 1))}", "wb") as f:
+                f.write(text if isinstance(text, bytes) else text.encode())
+        return path
+
+    def run_daemon(self, *args):
+        return subprocess.run([DAEMON, *args], env=self.env, capture_output=True, text=True, timeout=100)
+
+    def check(self, *args):
+        return json.loads(self.run_daemon("check", "test", *args).stdout)
+
+    def errors(self, toml, **files):
+        self.scene(toml, **files)
+        return [f"{e['file']}:{e['line']}: {e['message']}" for e in self.check()["errors"]]
+
+    def need_gpu(self):
+        if not has_gpu():
+            self.skipTest("no Vulkan 1.3 device")
+
+    def pixels(self, *args, times=("0",), size=(16, 8)):
+        """Renders the scene "test" and returns for each time a function (x, y from the top) -> (r, g, b)."""
+        self.need_gpu()
+        out = self.run_daemon("render", "test", f"{self.dir}/out", "--size", "%dx%d" % size, *args, *times)
+        self.assertEqual((out.returncode, out.stderr), (0, ""), out.stdout)
+        frames = []
+        for t in times:
+            with open(f"{self.dir}/out-{t}.ppm", "rb") as f:
+                w, h = map(int, f.readline().split()[1:3])
+                frames.append(lambda x, y, d=f.read(), w=w: tuple(d[(y * w + x) * 3:][:3]))
+        return frames if len(times) > 1 else frames[0]
+
+    def draw(self, body, toml=IMAGE, **more):
+        """Pixels of a scene with one shader, whose mainImage(o, f) has this body."""
+        files = {k: more.pop(k) for k in list(more) if "_" in k}
+        self.scene(toml, image_frag="void mainImage(out vec4 o, in vec2 f) { %s }" % body, **files)
+        return self.pixels(**more)
+
+    # scene.toml
+
+    def test_example_of_the_document_is_valid(self):
+        with open(f"{ROOT}/docs/scenes.md") as f:
+            text = f.read()
+        blocks = re.findall(r"```toml\n(.*?)```", text, re.S)
+        example = next(b for b in blocks if 'name = "Orbits"' in b) + next(b for b in blocks if "vert =" in b).replace("instances = 2000", 'instances = "count"')
+        empty = "void main() {}"
+        self.scene(example, **{"common_glsl": "", "buffer-a_frag": GRAY, "image_frag": GRAY, "noise_png": "", "lines_vert": empty, "lines_frag": empty})
+        out = self.run_daemon("compile", "test", f"{self.dir}/x")
+        self.assertEqual((out.returncode, out.stderr), (0, ""))
+
+    def test_mistakes_in_scene_toml(self):
+        one = "[[pass]]\n" + IMAGE
+        shapes = one + 'vert = "image.frag"\n'
+        for toml, message in [
+            ("sceen = 1\n" + IMAGE, '1: unknown key "sceen"'),
+            ("\n\nname = 3\n" + IMAGE, "3: name must be a string"),
+            ("name = [\n", None),
+            (IMAGE + IMAGE, "2: duplicate key"),
+            ("fps = 1000\n" + IMAGE, "1: fps must be a number from 0 to 240"),
+            ("scale = 0\n" + IMAGE, "1: scale must be a number from 0.1 to 1"),
+            ('engine = "warp"\n', '1: engine must be one of "terrain"'),
+            ('engine = "terrain"\n' + IMAGE, "2: a scene with an engine has no shaders"),
+            ('name = "x"\n', "1: the scene has no frag, no [[pass]] and no engine"),
+            ('frag = "gone.frag"\n', '1: there is no file "gone.frag"'),
+            ('frag = "../test/image.frag"\n', '1: "../test/image.frag" must be a file inside of the scene directory'),
+            ('frag = "/etc/passwd"\n', '1: "/etc/passwd" must be a file inside of the scene directory'),
+            (IMAGE + '[params.n]\ntype = "int"\ndefault = 5\nmax = 4\n', "4: default must be a number from -16777216 to 4"),
+            (IMAGE + '[params.n]\ntype = "int"\ndefault = 0.5\n', "4: an int needs whole numbers"),
+            (IMAGE + '[params.n]\ntype = "color"\ndefault = "red"\n', '4: default must be a color as "#7aa2f7"'),
+            (IMAGE + '[params.n]\ntype = "bool"\ndefault = true\nmin = 1\n', "5: a bool has no min and max"),
+            (IMAGE + '[params.n]\ndefault = 1\n', "2: params.n has no type"),
+            (IMAGE + '[params.N]\ntype = "bool"\n', '2: the parameter name "N" must have at most 31 lowercase letters, digits and single "_"'),
+            (one + 'target = "e"\n', '3: target must be one of "a", "b", "c", "d"'),
+            (one + 'target = "a"\n', "1: no pass draws to the screen: leave out the target of the last one"),
+            (one + "scale = 0.5\n", "3: format and scale of a pass are for buffers; the scale of the whole scene is a key at the top"),
+            (one + 'channels = ["b"]\n', '3: no pass draws to buffer "b"'),
+            (one + 'channels = ["", "", "", "", ""]\n', "3: channels must be a list of at most 4"),
+            (one + 'channels = [{ source = "", filter = "soft" }]\n', '3: filter must be one of "linear", "nearest", "mipmap"'),
+            (one + "vertices = 3\n", "3: vertices needs a pass with vert"),
+            (one + 'target = "a"\n' + one + one + 'target = "a"\n', "6: passes with the same target must follow each other"),
+            (one + 'target = "a"\n' + one + 'target = "a"\nscale = 0.5\n' + one, "4: passes with the same target must have the same format and scale"),
+            (shapes, "1: a pass with vert needs vertices"),
+            (shapes + "vertices = 0\n", "4: vertices must be a whole number from 1 to 16777216"),
+            (shapes + "vertices = 1000000\ninstances = 1000\n", "1: more than 16777216 vertices"),
+            (shapes + 'vertices = 4\ninstances = "n"\n', '5: there is no int parameter "n"'),
+            (shapes + 'vertices = 4\ninstances = "n"\n[params.n]\ntype = "int"\ndefault = 4\nmin = 0\n',
+             '5: the parameter "n" needs a min of at least 0, and its max times the vertices may not exceed 16777216'),
+        ]:
+            with self.subTest(toml):
+                errors = self.errors(toml, image_frag=GRAY)
+                self.assertEqual(len(errors), 1)
+                if message:
+                    self.assertEqual(errors[0], "test/scene.toml:" + message)
+
+    def test_scene_names(self):
+        path = self.scene(IMAGE, image_frag=GRAY)
+        os.makedirs(f"{self.dir}/shipped/scenes")
+        shutil.copytree(path, f"{self.dir}/shipped/scenes/other")
+        for name, ok in (("test", True), ("other", True), (path, True), (path + "/", True), ("gone", False), ("Test", False), ("../test", False), ("", False)):
+            with self.subTest(name):
+                self.assertEqual(self.run_daemon("compile", name, f"{self.dir}/x").returncode == 0, ok)
+
+    def test_own_scene_wins_over_the_shipped_one(self):
+        shutil.copytree(self.scene(IMAGE, image_frag="broken"), f"{self.dir}/shipped/scenes/test")
+        self.scene(IMAGE, image_frag=GRAY)
+        self.assertEqual(self.run_daemon("compile", "test", f"{self.dir}/x").returncode, 0)
+
+    # Compiling
+
+    def test_error_lines_are_those_of_the_author(self):
+        toml = IMAGE + 'common = "common.glsl"\n'
+        good = {"common_glsl": '#version 460\n#include "noise.glsl"\nfloat two() { return 2.0; }\n', "noise_glsl": "float one() { return 1.0; }\n"}
+        for changed, expected in [
+            ({"image_frag": "\n\nvoid mainImage(out vec4 o, in vec2 f) {\n o = vec4(foo);\n o.x = bar();\n}\n"},
+             ["test/image.frag:4: 'foo' : undeclared identifier", "test/image.frag:5: 'bar' : no matching overloaded function found"]),
+            ({"common_glsl": good["common_glsl"] + "\nfloat x = y;\n"}, ["test/common.glsl:5: 'y' : undeclared identifier"]),
+            ({"noise_glsl": "\nfloat x = y;\n"}, ["test/noise.glsl:2: 'y' : undeclared identifier"]),
+            ({"common_glsl": '\n#include "gone.glsl"\n'}, ['test/common.glsl:2: there is no file "gone.glsl"']),
+            ({"common_glsl": '#include "../test/noise.glsl"\n'}, ["test/common.glsl:1: an include must be a file inside of the scene directory"]),
+            ({"noise_glsl": '#include "noise.glsl"\n'}, ["test/noise.glsl:1: too many files include each other"]),
+        ]:
+            with self.subTest(expected):
+                self.need_gpu()
+                errors = self.errors(toml, **{**good, "image_frag": GRAY, **changed})
+                self.assertEqual(errors[:len(expected)], expected)
+
+    def fake_glslc(self, text='exec "%s" "$@"' % GLSLC):
+        """Puts a glslc into PATH that counts its starts."""
+        os.makedirs(f"{self.dir}/bin", exist_ok=True)
+        with open(f"{self.dir}/bin/glslc", "w") as f:
+            f.write(f'#!/bin/sh\necho start >> "{self.dir}/starts"\n{text}\n')
+        os.chmod(f"{self.dir}/bin/glslc", 0o755)
+        self.env["PATH"] = f"{self.dir}/bin:/usr/bin:/bin"
+
+    def starts(self):
+        """How often glslc started since the last call."""
+        try:
+            with open(f"{self.dir}/starts") as f:
+                n = len(f.readlines())
+            os.remove(f"{self.dir}/starts")
+            return n
+        except FileNotFoundError:
+            return 0
+
+    def test_cache(self):
+        self.need_gpu()
+        two = '[[pass]]\ntarget = "a"\nfrag = "a.frag"\n[[pass]]\n' + IMAGE
+        files = {"a_frag": '#include "noise.glsl"\n' + GRAY, "image_frag": GRAY, "noise_glsl": "// 1\n"}
+        self.fake_glslc()
+        for why, change, expected in [
+            ("nothing is cached", lambda: self.scene(two, **files), 2),
+            ("everything is cached", lambda: None, 0),
+            ("an include changed", lambda: self.scene(two, **{**files, "noise_glsl": "// 2\n"}), 1),
+            ("a parameter came", lambda: self.scene(two + '[params.x]\ntype = "bool"\ndefault = true\n', **files), 2),
+            ("the first text came back", lambda: self.scene(two, **files), 0),
+            ("another compiler", lambda: self.fake_glslc('# newer\nexec "%s" "$@"' % GLSLC), 2),
+        ]:
+            with self.subTest(why):
+                change()
+                self.pixels()
+                self.assertEqual(self.starts(), expected)
+
+    def test_cache_ignores_a_damaged_file(self):
+        self.need_gpu()
+        self.scene(IMAGE, image_frag=GRAY)
+        self.fake_glslc()
+        self.pixels()
+        for damage in (b"", b"\0" * 400):
+            for f in os.listdir(f"{self.dir}/cache/boardmarked"):
+                with open(f"{self.dir}/cache/boardmarked/{f}", "wb") as out:
+                    out.write(damage)
+            self.starts()
+            self.assertEqual(self.pixels()(8, 0)[0], 135)
+            self.assertEqual(self.starts(), 1)
+
+    def test_cache_has_a_bound(self):
+        self.need_gpu()
+        cache = f"{self.dir}/cache/boardmarked"
+        os.makedirs(cache)
+        for i in range(40):
+            with open(f"{cache}/{i}.spv", "wb") as f:
+                f.truncate(1 << 20)
+            os.utime(f"{cache}/{i}.spv", (i + 1, i + 1))
+        self.scene(IMAGE, image_frag=GRAY)
+        self.pixels()
+        left = sorted(os.listdir(cache))
+        self.assertLessEqual(sum(os.path.getsize(f"{cache}/{f}") for f in left), 32 << 20)
+        self.assertIn("39.spv", left)
+        self.assertNotIn("0.spv", left)
+        self.assertEqual(len(left), 32)
+
+    def test_without_glslc(self):
+        self.need_gpu()
+        path = self.scene(IMAGE, image_frag=GRAY)
+        self.assertEqual(self.run_daemon("compile", "test", f"{path}/shaders.bin").returncode, 0)
+        self.env["PATH"] = "/nowhere"
+        self.assertEqual(self.pixels()(8, 0)[0], 135)
+        self.scene(IMAGE, image_frag=GRAY + "// changed\n")
+        self.assertEqual(self.check()["errors"], [{"file": "test/image.frag", "line": None, "message":
+            "the program glslc is missing. Install the package shaderc (Arch, openSUSE) or glslc (Debian, Ubuntu, Fedora)"}])
+
+    # Shadertoy rules
+
+    def test_coordinates_start_at_the_bottom_left(self):
+        for body in ("o = vec4(floor(f) / 255.0, 0, 1);", "o = vec4(floor(gl_FragCoord.xy) / 255.0, 0, 1);"):
+            at = self.draw(body)
+            self.assertEqual([at(0, 7), at(3, 7), at(3, 0)], [(0, 0, 0), (3, 0, 0), (3, 7, 0)])
+
+    def test_derivatives(self):
+        self.assertEqual(self.draw("o = vec4(dFdx(f.x), dFdy(f.y), -dFdy(f.y), 1);")(5, 5), (255, 255, 0))
+
+    def test_numbers_that_are_not_colors(self):
+        self.assertEqual(self.draw("float z = iTime; o = vec4(z / z, 1.0 / z, -1.0 / z, 0);")(5, 5), (0, 255, 0))
+
+    def test_everything_starts_at_zero(self):
+        self.assertEqual(self.draw("o.x += 1.0;")(5, 5), (255, 0, 0))
+        self.assertEqual(self.draw("float i, sum; vec3 v; for (; i < 3.0; i++) sum += 0.2; o = vec4(sum, v.x, float(iFrame), 1);")(5, 5), (153, 0, 0))
+
+    def test_names_that_only_vulkan_reserves(self):
+        at = self.draw("float sampler = 1.0, buffer = 0.2, sample = 0.4; vec3 input = vec3(sampler, buffer, sample), output = input; o = vec4(output, 1);")
+        self.assertEqual(at(5, 5), (255, 51, 102))
+        at = self.draw("o = texture2D(iChannel0, f) + vec4(1, 0, 0, 1);")
+        self.assertEqual(at(5, 5), (255, 0, 0))
+
+    def test_what_is_not_supported_is_black(self):
+        at = self.draw("o = texture(iChannel0, vec3(1)) + textureLod(iChannel1, vec3(1), 0.0) + texelFetch(iChannel2, ivec2(65, 0), 0) + iMouse + vec4(0, 1, 0, 1);")
+        self.assertEqual(at(5, 5), (0, 255, 0))
+
+    def test_time(self):
+        at = self.draw("o = vec4(iTime, iTimeDelta * 10.0, iFrameRate, 255) / 255.0;", toml="fps = 5\nloop = 10\n" + IMAGE, times=("23",))
+        self.assertEqual(at(0, 0), (3, 2, 5))
+
+    # Buffers
+
+    COUNTER = ('fps = 10\n[[pass]]\ntarget = "a"\nformat = "%s"\nfrag = "a.frag"\nchannels = ["a"]\n'
+               '[[pass]]\nfrag = "image.frag"\nchannels = [{ source = "a", filter = "nearest" }]\n')
+    ADD = "void mainImage(out vec4 o, in vec2 f) { o = texelFetch(iChannel0, ivec2(f), 0) + vec4(1, iFrame, 0, 0) / 255.0; }"
+    SHOW = "void mainImage(out vec4 o, in vec2 f) { o = texture(iChannel0, f / iResolution.xy); }"
+
+    def test_feedback(self):
+        for kind in ("rgba8", "rgba16f", "rgba32f"):
+            with self.subTest(kind):
+                self.scene(self.COUNTER % kind, a_frag=self.ADD, image_frag=self.SHOW)
+                first, later = self.pixels(times=("0", "1"))
+                self.assertEqual((first(3, 3), later(3, 3)), ((1, 0, 0), (11, 55, 0)))
+
+    def test_buffer_that_a_later_pass_draws(self):
+        self.scene('fps = 10\n[[pass]]\nfrag = "image.frag"\nchannels = ["a"]\n[[pass]]\ntarget = "a"\nfrag = "a.frag"\n',
+                   a_frag="void mainImage(out vec4 o, in vec2 f) { o = vec4(iFrame + 1) / 255.0; }", image_frag=self.SHOW)
+        first, later = self.pixels(times=("0", "1"))
+        self.assertEqual((first(3, 3), later(3, 3)), ((0, 0, 0), (10, 10, 10)))
+
+    def test_buffer_orientation_and_scale(self):
+        self.scene('[[pass]]\ntarget = "a"\nfrag = "a.frag"\nscale = 0.5\n[[pass]]\nfrag = "image.frag"\nchannels = [{ source = "a", filter = "nearest" }]\n',
+                   a_frag="void mainImage(out vec4 o, in vec2 f) { o = vec4(floor(f), iResolution.x, 255) / 255.0; }", image_frag=self.SHOW)
+        at = self.pixels()
+        self.assertEqual([at(0, 7), at(15, 7), at(15, 0)], [(0, 0, 8), (7, 0, 8), (7, 3, 8)])
+
+    def test_mipmap_of_a_buffer(self):
+        self.scene('[[pass]]\ntarget = "a"\nfrag = "a.frag"\n[[pass]]\nfrag = "image.frag"\nchannels = [{ source = "a", filter = "mipmap" }]\n',
+                   a_frag="void mainImage(out vec4 o, in vec2 f) { o = vec4(step(f.x, 8.0)); }",
+                   image_frag="void mainImage(out vec4 o, in vec2 f) { o = textureLod(iChannel0, vec2(0.5), 9.0); }")
+        self.assertIn(self.pixels()(3, 3)[0], (127, 128))
+
+    def test_picture(self):
+        red, green, blue, white = (255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 255)
+        at = self.draw("o = f.x < 8.0 ? texture(iChannel0, f / vec2(8, 8)) : vec4(iChannelResolution[0].xy / 255.0, 0, 1);",
+                       toml='[[pass]]\nfrag = "image.frag"\nchannels = [{ source = "p.png", filter = "nearest" }]\n', p_png=png([[red, green], [blue, white]]))
+        self.assertEqual([at(0, 0), at(7, 0), at(0, 7), at(7, 7), at(9, 0)], [red, green, blue, white, (2, 2, 0)])
+        errors = self.errors('[[pass]]\nfrag = "image.frag"\nchannels = ["p.png"]\n', p_png=png([[red]])[:50], image_frag=self.SHOW)
+        self.assertRegex(errors[0], "^test/p.png:None: cannot read this image: ")
+
+    # Geometry and parameters
+
+    BAR = """layout(location = 0) out vec3 tone;
+void main() {   // covers the upper half, at the left
+    gl_Position = vec4(gl_VertexIndex & 1, gl_VertexIndex >> 1, 0, 1) - vec4(1, 0, 0, 0);
+    tone = param_color * float(gl_InstanceIndex + 1);
+}"""
+    TONE = "layout(location = 0) in vec3 tone;\nlayout(location = 0) out vec4 o;\nvoid main() { o = vec4(tone, 0.5); }"
+    PARAMS = '[params.color]\ntype = "color"\ndefault = "#0a0000"\n[params.count]\ntype = "int"\ndefault = 2\nmin = 0\nmax = 5\n'
+
+    def bars(self, blend, target=""):
+        return (f'[[pass]]\n{target}vert = "bar.vert"\nfrag = "bar.frag"\nvertices = 4\ninstances = "count"\nblend = "{blend}"\n'
+                + ('[[pass]]\nfrag = "image.frag"\nchannels = ["a"]\n' if target else ""))
+
+    def test_geometry(self):
+        for target in ("", 'target = "a"\n'):
+            for blend, tone in (("none", 20), ("add", 30), ("alpha", 12)):
+                with self.subTest(target=target, blend=blend):
+                    self.scene(self.bars(blend, target) + self.PARAMS, bar_vert=self.BAR, bar_frag=self.TONE, image_frag=self.SHOW)
+                    at = self.pixels()
+                    self.assertLessEqual(abs(at(2, 1)[0] - tone), 1)
+                    self.assertEqual([at(2, 1)[1], at(2, 6), at(12, 1)], [0, (0, 0, 0), (0, 0, 0)])
+
+    def test_parameters(self):
+        self.scene(self.bars("add") + self.PARAMS, bar_vert=self.BAR, bar_frag=self.TONE)
+        self.assertEqual(self.pixels("--param", "color=#000102", "--param", "count=3")(2, 1), (0, 6, 12))
+        self.assertEqual(self.pixels("--param", "count=0")(2, 1), (0, 0, 0))
+        self.assertEqual(self.pixels("--param", "count=99")(2, 1), (150, 0, 0))
+
+    def test_points(self):
+        self.scene('[[pass]]\nvert = "p.vert"\nfrag = "p.frag"\ntopology = "points"\nvertices = 1\n',
+                   p_vert="void main() { gl_Position = vec4(-1.0 + 5.0 / 16.0, 1.0 - 5.0 / 8.0, 0, 1); }",
+                   p_frag="layout(location = 0) out vec4 o;\nvoid main() { o = vec4(1); }")
+        at = self.pixels()
+        self.assertEqual([(x, y) for y in range(8) for x in range(16) if any(at(x, y))], [(2, 2)])
+
+    # check
+
+    def test_check(self):
+        self.need_gpu()
+        size = ("--size", "640x360")
+        for body, warnings in [
+            ("o = vec4(0.5 + 0.5 * sin(f.x + iTime));", []),
+            ("o = vec4(0);", ["the picture is black"]),
+            ("o = vec4(0.5);", ["the whole picture has one color"]),
+            ("o = vec4(f.x / iResolution.x);", ["the picture does not move"]),
+        ]:
+            with self.subTest(body):
+                self.scene(IMAGE, image_frag="void mainImage(out vec4 o, in vec2 f) { %s }" % body)
+                result = self.check(*size)
+                self.assertEqual((result["ok"], result["warnings"], result["errors"], result["scale"]), (True, warnings, [], 1))
+                self.assertGreater(result["gpu_ms"], 0)
+
+    def test_loop_that_does_not_end(self):
+        self.need_gpu()
+        self.scene(IMAGE, image_frag="void mainImage(out vec4 o, in vec2 f) { float x = f.x; while (x > 0.0) x += sin(x) + 2.0; o = vec4(x); }")
+        result = self.check("--size", "3440x1440")
+        self.assertFalse(result["ok"])
+        self.assertRegex(result["errors"][0]["message"], "^too slow: a frame at 3440x1440 would take about [0-9]+ ms")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=1)

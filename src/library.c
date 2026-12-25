@@ -132,6 +132,9 @@ static bool read_channel(struct reader *r, toml_datum_t v, struct channel *c) {
     toml_datum_t source = v.type == TOML_TABLE ? toml_get(v, "source") : v;
     if (v.type == TOML_TABLE && !only_keys(r, v, keys)) return false;
     if (source.type != TOML_STRING) return fail(r, v.lineno, "a channel must be a buffer from \"a\" to \"d\", an image file or \"\"");
+    int filter = LINEAR, wrap = -1;
+    if (v.type == TOML_TABLE && (!get_choice(r, v, "filter", filters, &filter) || !get_choice(r, v, "wrap", wraps, &wrap))) return false;
+    c->filter = filter;
     const char *s = source.u.s;
     if (!*s) return true;
     if (s[1] == 0 && *s >= 'a' && *s < 'a' + BUFFERS) {
@@ -144,11 +147,7 @@ static bool read_channel(struct reader *r, toml_datum_t v, struct channel *c) {
         strcpy(c->file, s);
         if (!check_file(r, source.lineno, s)) return false;
     }
-    if (v.type != TOML_TABLE) return true;
-    int filter = c->filter, wrap = c->wrap;
-    if (!get_choice(r, v, "filter", filters, &filter) || !get_choice(r, v, "wrap", wraps, &wrap)) return false;
-    c->filter = filter;
-    c->wrap = wrap;
+    if (wrap >= 0) c->wrap = wrap;
     return true;
 }
 
