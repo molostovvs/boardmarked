@@ -7,11 +7,7 @@
 #include <string.h>
 
 enum { TEX = 1024, SMOOTH = 64, SPOT_W = 82, SPOT_H = 35 };
-// terrain.bin: heights, their mip levels 4 and 5, light spots
-enum { HEIGHT_BYTES = TEX * TEX * 8, SMOOTH_BYTES = SMOOTH * SMOOTH * 8, SPOT_BYTES = SPOT_W * SPOT_H,
-       FILE_BYTES = HEIGHT_BYTES + SMOOTH_BYTES * 5 / 4 + SPOT_BYTES };
 enum { ROW_INDICES = (BAND + 1) * 2 + 1, INDICES = (ROWS - 1) * ROW_INDICES, BANDS = (COLS - 2) / BAND + 1 };
-#define INDEX_OFFSET ((FILE_BYTES + 3) & ~3)
 
 static const uint32_t scene_vert[] = {
 #include "scene.vert.inc"
@@ -26,9 +22,9 @@ static const uint32_t scene_vert[] = {
 };
 
 // The terrain is drawn into the output image, which the composite then replaces in place.
-enum { OUTPUT = -1, QUARTER, BLUR, GLOW, WIDE, WIDE_BLUR, TARGETS };
-static const int divisor[TARGETS] = {4, 4, 4, 16, 16};
-static struct image target[TARGETS];
+// The images before FILES come from terrain.bin, in this order: heights, their mip levels 4 and 5, light spots.
+enum { OUTPUT = -1, HEIGHT, SMOOTHED, SPOTS, FILES, QUARTER = FILES, BLUR, GLOW, WIDE, WIDE_BLUR, IMAGES };
+static struct image images[IMAGES];
 
 // The first four members are the constants of post.frag, in the order of its constant_id.
 enum { SHRINK_SCENE, SHRINK, GAUSS, COMBINE };
@@ -46,57 +42,74 @@ enum { PASSES = sizeof passes / sizeof *passes };
 
 struct frame { float offset[4][2]; };       // layer drift, in texture units, wrapped to 0..1
 
-static struct image height = {VK_FORMAT_R16G16B16A16_SFLOAT, TEX, TEX, 1, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, 0, 0},
-                    smooth = {VK_FORMAT_R16G16B16A16_SFLOAT, SMOOTH, SMOOTH, 2, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, 0, 0},
-                    spots = {VK_FORMAT_R8_UNORM, SPOT_W, SPOT_H, 1, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, 0, 0};
 static VkBuffer indices, frames;
 static char *frame_data;
 static VkDeviceSize frame_stride;
-static VkDeviceMemory target_memory;
+static VkDeviceMemory memory;
 static VkSampler repeat, clamp;
 static VkPipelineLayout layout;
 static VkDescriptorSet set, pass_set[MAX_OUTPUTS][PASSES];
 static VkPipeline scene, post[PASSES];
 
+// The staging buffer is small because the kernel clears all of it on every start.
+enum { STAGING = 1 << 20 };
+static VkBuffer staging;
+static char *staging_data;
+static uint32_t staged;
+static VkCommandBuffer copies;
+
+static uint32_t stage(uint32_t bytes) {
+    if (staged + bytes > STAGING) {
+        vk_end_once(copies);
+        copies = vk_begin_once();
+        staged = 0;
+    }
+    uint32_t at = staged;
+    staged += (bytes + 7) & ~7u;            // copies start at a multiple of the texel size
+    return at;
+}
+
+// Fills the images that come from terrain.bin and the index buffer.
 static void upload(void) {
-    VkBuffer staging = vk_buffer(INDEX_OFFSET + INDICES * 2, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
-    char *data;
-    VkDeviceMemory memory = vk_map(staging, (void **)&data);
+    staging = vk_buffer(STAGING, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+    VkDeviceMemory staging_memory = vk_map(staging, (void **)&staging_data);
+    staged = 0;
+    copies = vk_begin_once();
     FILE *f = fopen("terrain.bin", "rb");
     if (!f) die("terrain.bin");
-    if (fread(data, 1, FILE_BYTES + 1, f) != FILE_BYTES) die("bad terrain.bin");
+    setbuf(f, NULL);
+    for (int i = 0; i < FILES; i++) {
+        struct image *im = &images[i];
+        vk_barrier(copies, im->image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        for (uint32_t l = 0; l < im->levels; l++) {
+            uint32_t w = im->w >> l, h = im->h >> l, row = w * (i == SPOTS ? 1 : 8), rows = STAGING / row;
+            for (uint32_t y = 0; y < h; y += rows) {
+                if (rows > h - y) rows = h - y;
+                uint32_t at = stage(rows * row);
+                if (fread(staging_data + at, row, rows, f) != rows) die("bad terrain.bin");
+                VkBufferImageCopy copy = {.bufferOffset = at, .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, l, 0, 1},
+                                          .imageOffset = {0, y, 0}, .imageExtent = {w, rows, 1}};
+                vkCmdCopyBufferToImage(copies, staging, im->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
+            }
+        }
+        vk_barrier(copies, im->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    }
+    if (fgetc(f) != EOF) die("bad terrain.bin");
     fclose(f);
 
     // One strip per row of a band. Each screen column has a fixed x, so painting far rows first hides what nearer
     // terrain covers without a depth buffer. A cell can fold over itself: right to left from the far vertex, its
     // nearer triangle comes last.
-    uint16_t *q = (uint16_t *)(data + INDEX_OFFSET);
+    uint32_t at = stage(INDICES * 2);
+    uint16_t *q = (uint16_t *)(staging_data + at);
     for (int r = ROWS - 2; r >= 0; r--) {
         for (int c = BAND; c >= 0; c--) { *q++ = (r + 1) * (BAND + 1) + c; *q++ = r * (BAND + 1) + c; }
         *q++ = 0xffff;
     }
-
-    struct image images[] = {height, smooth, spots};
-    indices = vk_buffer(INDICES * 2, VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
-    vk_allocate(images, 3, indices);
-    height = images[0]; smooth = images[1]; spots = images[2];
-    VkCommandBuffer c = vk_begin_once();
-    VkDeviceSize at = 0;
-    for (int i = 0; i < 3; i++) {
-        struct image *im = &images[i];
-        vk_barrier(c, im->image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-        for (uint32_t l = 0; l < im->levels; l++) {
-            uint32_t w = im->w >> l, h = im->h >> l;
-            VkBufferImageCopy copy = {.bufferOffset = at, .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, l, 0, 1}, .imageExtent = {w, h, 1}};
-            vkCmdCopyBufferToImage(c, staging, im->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
-            at += (VkDeviceSize)w * h * (im->format == VK_FORMAT_R8_UNORM ? 1 : 8);
-        }
-        vk_barrier(c, im->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    }
-    vkCmdCopyBuffer(c, staging, indices, 1, &(VkBufferCopy){INDEX_OFFSET, 0, INDICES * 2});
-    vk_end_once(c);
+    vkCmdCopyBuffer(copies, staging, indices, 1, &(VkBufferCopy){at, 0, INDICES * 2});
+    vk_end_once(copies);
     vkDestroyBuffer(vk.dev, staging, NULL);
-    vkFreeMemory(vk.dev, memory, NULL);
+    vkFreeMemory(vk.dev, staging_memory, NULL);
 }
 
 static VkSampler sampler(VkSamplerAddressMode mode) {
@@ -152,16 +165,16 @@ static void create_descriptors(void) {
     vkUpdateDescriptorSets(vk.dev, 1, &w, 0, NULL);
     repeat = sampler(VK_SAMPLER_ADDRESS_MODE_REPEAT);
     clamp = sampler(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
-    write_image(set, 1, repeat, &height);
-    write_image(set, 2, repeat, &smooth);
-    write_image(set, 3, clamp, &spots);
 }
 
-static VkFormat target_format(int i) { return i == OUTPUT ? VK_FORMAT_B8G8R8A8_UNORM : i == GLOW ? VK_FORMAT_R16G16_SFLOAT : VK_FORMAT_R16_SFLOAT; }
+static VkFormat format(int i) {
+    return i == OUTPUT ? VK_FORMAT_B8G8R8A8_UNORM : i == HEIGHT || i == SMOOTHED ? VK_FORMAT_R16G16B16A16_SFLOAT
+         : i == SPOTS ? VK_FORMAT_R8_UNORM : i == GLOW ? VK_FORMAT_R16G16_SFLOAT : VK_FORMAT_R16_SFLOAT;
+}
 
 static void create_pipelines(void) {
     scene = vk_pipeline(&(struct pipeline){.vert = scene_vert, .vert_size = sizeof scene_vert, .frag = scene_frag, .frag_size = sizeof scene_frag,
-        .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, .format = target_format(OUTPUT), .layout = layout});
+        .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, .format = format(OUTPUT), .layout = layout});
     static const VkSpecializationMapEntry e[] = {{0, offsetof(struct pass, mode), 4}, {1, offsetof(struct pass, dx), 4},
         {2, offsetof(struct pass, dy), 4}, {3, offsetof(struct pass, sigma), 4}};
     for (int i = 0; i < PASSES; i++)
@@ -169,11 +182,10 @@ static void create_pipelines(void) {
             .frag = passes[i].target == OUTPUT ? composite_frag : post_frag,
             .frag_size = passes[i].target == OUTPUT ? sizeof composite_frag : sizeof post_frag,
             .constants = {passes[i].target == OUTPUT ? 0 : 4, e, sizeof *passes, &passes[i]},
-            .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, .format = target_format(passes[i].target), .layout = layout});
+            .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, .format = format(passes[i].target), .layout = layout});
 }
 
 void terrain_open(void) {
-    upload();
     create_descriptors();
     create_pipelines();
 }
@@ -203,29 +215,39 @@ static void record(uint32_t output) {
             vk_barrier(c, out->image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ_KHR);
             vk_begin_rendering(c, out, VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ_KHR, VK_ATTACHMENT_LOAD_OP_LOAD);
         } else {
-            vk_barrier(c, target[passes[i].target].image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-            vk_begin_rendering(c, &target[passes[i].target], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_ATTACHMENT_LOAD_OP_DONT_CARE);
+            vk_barrier(c, images[passes[i].target].image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            vk_begin_rendering(c, &images[passes[i].target], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_ATTACHMENT_LOAD_OP_DONT_CARE);
         }
         vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, post[i]);
         vkCmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 1, 1, &pass_set[output][i], 0, NULL);
         vkCmdDraw(c, 3, 1, 0, 0);
         vkCmdEndRendering(c);
-        if (passes[i].target != OUTPUT) vk_barrier(c, target[passes[i].target].image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        if (passes[i].target != OUTPUT) vk_barrier(c, images[passes[i].target].image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
     vk_label(c, NULL);
     vk_end(output, VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ_KHR);
 }
 
-void terrain_open_outputs(uint32_t w, uint32_t h) {
+void terrain_start(uint32_t w, uint32_t h) {
+    static const struct { uint32_t w, h, levels; } file[FILES] = {{TEX, TEX, 1}, {SMOOTH, SMOOTH, 2}, {SPOT_W, SPOT_H, 1}};
+    static const int divisor[IMAGES] = {[QUARTER] = 4, 4, 4, 16, 16};
+    for (int i = 0; i < IMAGES; i++)
+        images[i] = i < FILES
+            ? (struct image){format(i), file[i].w, file[i].h, file[i].levels, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, 0, 0}
+            : (struct image){format(i), w / divisor[i], h / divisor[i], 1, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, 0, 0};
+    indices = vk_buffer(INDICES * 2, VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+    memory = vk_allocate(images, IMAGES, indices);
+    upload();
+    write_image(set, 1, repeat, &images[HEIGHT]);
+    write_image(set, 2, repeat, &images[SMOOTHED]);
+    write_image(set, 3, clamp, &images[SPOTS]);
+
     vk_open_outputs(w, h, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT);
-    for (int i = 0; i < TARGETS; i++)
-        target[i] = (struct image){target_format(i), w / divisor[i], h / divisor[i], 1, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, 0, 0};
-    target_memory = vk_allocate(target, TARGETS, NULL);
     for (uint32_t o = 0; o < vk.count; o++) {
         for (int i = 0; i < PASSES; i++) {
             for (int k = 0; k < SOURCES; k++) {
                 int from = passes[i].source[k];
-                write_image(pass_set[o][i], k, clamp, from == OUTPUT ? &vk.out[o] : &target[from]);
+                write_image(pass_set[o][i], k, clamp, from == OUTPUT ? &vk.out[o] : &images[from]);
             }
             write_image(pass_set[o][i], SOURCES, NULL, &vk.out[o]);
         }
@@ -233,10 +255,11 @@ void terrain_open_outputs(uint32_t w, uint32_t h) {
     }
 }
 
-void terrain_close_outputs(void) {
+void terrain_stop(void) {
     vk_close_outputs();
-    vk_destroy_images(target, TARGETS);
-    vkFreeMemory(vk.dev, target_memory, NULL);
+    vk_destroy_images(images, IMAGES);
+    vkDestroyBuffer(vk.dev, indices, NULL);
+    vkFreeMemory(vk.dev, memory, NULL);
 }
 
 void terrain_set_time(uint32_t output, double t) {

@@ -217,10 +217,6 @@ void vk_open_outputs(uint32_t w, uint32_t h, VkImageUsageFlags usage) {
 
 void vk_close_outputs(void) {
     VK(vkDeviceWaitIdle(vk.dev));
-    vkFreeCommandBuffers(vk.dev, pool, vk.count, cmd);
-    for (uint32_t i = 0; i < vk.count; i++) vkDestroyFence(vk.dev, done[i], NULL);
-    for (uint32_t i = 0; surface && i < vk.count; i++) vkDestroySemaphore(vk.dev, rendered[i], NULL);
-    for (uint32_t i = 0; surface && i <= vk.count; i++) vkDestroySemaphore(vk.dev, acquired[i], NULL);
     if (surface) {
         for (uint32_t i = 0; i < vk.count; i++) vkDestroyImageView(vk.dev, vk.out[i].view, NULL);
         vkDestroySwapchainKHR(vk.dev, swapchain, NULL);
@@ -228,6 +224,10 @@ void vk_close_outputs(void) {
         vk_destroy_images(vk.out, 1);
         vkFreeMemory(vk.dev, offscreen, NULL);
     }
+    vkFreeCommandBuffers(vk.dev, pool, vk.count, cmd);
+    for (uint32_t i = 0; i < vk.count; i++) vkDestroyFence(vk.dev, done[i], NULL);
+    for (uint32_t i = 0; surface && i < vk.count; i++) vkDestroySemaphore(vk.dev, rendered[i], NULL);
+    for (uint32_t i = 0; surface && i <= vk.count; i++) vkDestroySemaphore(vk.dev, acquired[i], NULL);
     vk.count = 0;
 }
 
@@ -274,6 +274,10 @@ VkCommandBuffer vk_begin_once(void) {
 }
 
 void vk_end_once(VkCommandBuffer c) {
+    VkMemoryBarrier2 b = {VK_STRUCTURE_TYPE_MEMORY_BARRIER_2, NULL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                          VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT | VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_HOST_READ_BIT};
+    VkDependencyInfo d = {VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .memoryBarrierCount = 1, .pMemoryBarriers = &b};
+    vkCmdPipelineBarrier2(c, &d);
     VK(vkEndCommandBuffer(c));
     VkCommandBufferSubmitInfo ci = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, .commandBuffer = c};
     VkSubmitInfo2 si = {VK_STRUCTURE_TYPE_SUBMIT_INFO_2, .commandBufferInfoCount = 1, .pCommandBufferInfos = &ci};
@@ -383,8 +387,4 @@ double vk_wait(uint32_t i) {
 void vk_read_output(VkCommandBuffer c, VkBuffer to) {
     VkBufferImageCopy copy = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .imageExtent = {vk.out[0].w, vk.out[0].h, 1}};
     vkCmdCopyImageToBuffer(c, vk.out[0].image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, to, 1, &copy);
-    VkMemoryBarrier2 b = {VK_STRUCTURE_TYPE_MEMORY_BARRIER_2, NULL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                          VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_READ_BIT};
-    VkDependencyInfo d = {VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .memoryBarrierCount = 1, .pMemoryBarriers = &b};
-    vkCmdPipelineBarrier2(c, &d);
 }

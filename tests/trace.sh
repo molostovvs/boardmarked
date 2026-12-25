@@ -1,7 +1,7 @@
 #!/bin/bash
 # Nsight GPU Trace: hardware counters per pass at locked base clocks, for this process only.
 # usage: tests/trace.sh OUT_DIR [extra ngfx options, e.g. --multi-pass-metrics]
-# Passes are the glPushDebugGroup labels; summarize.py --group matches them.
+# Passes are the vk_label() groups; summarize.py --group matches them.
 out=$(realpath -m "${1:?usage: tests/trace.sh OUT_DIR}"); shift
 mkdir -p "$out"; exec 9> /var/tmp/anim-wallpaper/gpu.lock; flock 9
 timeout 150 ngfx --activity "GPU Trace Profiler" --exe "$(realpath "${BIN:-terrain-waves}")" --dir "$PWD" --args "${ARGS:-run 30 100}" \

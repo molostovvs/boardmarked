@@ -49,7 +49,7 @@ VkDeviceMemory vk_map(VkBuffer buffer, void **data);
 VkPipeline vk_pipeline(const struct pipeline *p);
 
 VkCommandBuffer vk_begin_once(void);
-void vk_end_once(VkCommandBuffer c);     // submits and waits
+void vk_end_once(VkCommandBuffer c);     // submits, waits, and makes the copies visible
 VkCommandBuffer vk_begin(uint32_t output);   // the commands that draw this output, recorded once
 void vk_end(uint32_t output, VkImageLayout from);
 void vk_label(VkCommandBuffer c, const char *name);   // starts a named group for debugging tools, NULL ends it

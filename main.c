@@ -49,7 +49,7 @@ static void write_ppm(const char *name, const uint8_t *bgra) {
 static int offscreen(int argc, char **argv) {
     vk_open(NULL, NULL);
     terrain_open();
-    terrain_open_outputs(W, H);
+    terrain_start(W, H);
     if (!strcmp(argv[1], "render")) {
         uint8_t *px;
         VkBuffer b = vk_buffer((VkDeviceSize)W * H * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
@@ -192,13 +192,15 @@ static int run(double fps, double seconds) {
     vk_open(wl, surf);
     terrain_open();
     int w = W, h = H;
-    terrain_open_outputs(w, h);
+    terrain_start(w, h);
 
     if (!getenv("NO_PAUSE")) find_hyprland(wl);
     update_hidden();
     struct pollfd pfd[2] = {{wl_display_get_fd(wl), POLLIN, 0}, {events, POLLIN, 0}};
     double period = 1 / fps, next = now() + period;
-    draw(vk_acquire(), 0);              // a first frame even when hidden, so the layer is never empty
+    int first = vk_acquire();
+    if (first >= 0) draw(first, 0);     // a first frame even when hidden, so the layer is never empty
+    if (hidden) terrain_stop();
     double start = now(), report = start, t = 0;
     int frames = 0, skipped = 0;
     while (seconds <= 0 || now() - start < seconds) {
@@ -221,13 +223,18 @@ static int run(double fps, double seconds) {
             int was = hidden;
             update_hidden();
             pfd[1].fd = events;
-            if (was && !hidden) next = woke + period;
+            if (!was && hidden) terrain_stop();    // Hyprland keeps showing the last frame
+            if (was && !hidden) {
+                terrain_start(w = W, h = H);
+                waiting = 0;
+                next = woke;
+            }
         }
         if (!hidden && woke >= next) {
             next += period * (1 + floor((woke - next) / period));
             if (vk.stale || w != W || h != H) {
-                terrain_close_outputs();
-                terrain_open_outputs(w = W, h = H);
+                terrain_stop();
+                terrain_start(w = W, h = H);
                 waiting = 0;            // a failed present never commits, so its frame callback never comes
             }
             int output = waiting ? -1 : vk_acquire();
