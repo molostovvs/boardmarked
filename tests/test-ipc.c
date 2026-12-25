@@ -1,6 +1,7 @@
 // The socket of docs/ipc.md below the requests: lines, lazy clients, and only one daemon.
 #include "check.h"
 #include "ipc.h"
+#include <errno.h>
 #include <math.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
@@ -38,7 +39,7 @@ static const char *hear(int fd) {
     ssize_t n;
     while ((n = recv(fd, text + length, sizeof text - 1 - length, MSG_DONTWAIT)) > 0) length += n;
     text[length] = 0;
-    if (n < 0) strcpy(text, "still open");
+    if (n < 0 && errno == EAGAIN) strcpy(text, "still open");
     close(fd);
     return text;
 }
