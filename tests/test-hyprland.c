@@ -24,18 +24,25 @@ static const char answer[] =
     "    \"id\": 3,\n    \"name\": \"3\",\n    \"monitor\": \"DP-3\",\n    \"windows\": 1,\n    \"hasfullscreen\": true\n}]";
 
 static void covers(void) {
-    CHECK(hypr_cover(answer, "DP-1") == COVER_WINDOW);            // only the special workspace has windows
-    CHECK(hypr_cover(answer, "HDMI-A-1") == COVER_NONE);          // its windows are on a workspace that is not shown
-    CHECK(hypr_cover(answer, "DP-3") == COVER_FULLSCREEN);
-    CHECK(hypr_cover(answer, "DP-2") == COVER_UNKNOWN);
-    CHECK(hypr_cover("unknown request", "DP-1") == COVER_UNKNOWN);
-    CHECK(hypr_cover("[]\n\n\n[]", "DP-1") == COVER_UNKNOWN);
+    CHECK(hypr_cover(answer, "DP-1", false) == COVER_WINDOW);            // only the special workspace has windows
+    CHECK(hypr_cover(answer, "HDMI-A-1", false) == COVER_NONE);          // its windows are on a workspace that is not shown
+    CHECK(hypr_cover(answer, "DP-3", false) == COVER_FULLSCREEN);
+    CHECK(hypr_cover(answer, "DP-2", false) == COVER_UNKNOWN);
+    CHECK(hypr_cover("unknown request", "DP-1", false) == COVER_UNKNOWN);
+    CHECK(hypr_cover("[]\n\n\n[]", "DP-1", false) == COVER_UNKNOWN);
+    // The settings window, alone and beside another one.
+    char window[] = "[{\"name\": \"DP-1\", \"activeWorkspace\": {\"name\": \"1\"}, \"specialWorkspace\": {\"name\": \"\"}}]"
+                    "[{\"name\": \"1\", \"windows\": 1, \"hasfullscreen\": false, \"lastwindowtitle\": \"boardmarked\"}]";
+    CHECK(hypr_cover(window, "DP-1", true) == COVER_NONE);
+    CHECK(hypr_cover(window, "DP-1", false) == COVER_WINDOW);      // a terminal with this title, or a window that hangs
+    strstr(window, ": 1,")[2] = '2';
+    CHECK(hypr_cover(window, "DP-1", true) == COVER_WINDOW);
     // A connection that breaks must not look like a free workspace.
     char part[sizeof answer];
     for (size_t n = 0; n < sizeof answer - 1; n++) {
         memcpy(part, answer, n);
         part[n] = 0;
-        CHECK(hypr_cover(part, "DP-1") == COVER_UNKNOWN);
+        CHECK(hypr_cover(part, "DP-1", false) == COVER_UNKNOWN);
     }
 }
 

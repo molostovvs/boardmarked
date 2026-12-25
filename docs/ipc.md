@@ -12,11 +12,14 @@ answer is one line of JSON, then the daemon closes the connection. Settings are 
 | `pause`, `resume` | stops and starts drawing until the next `resume` or restart |
 | `reload` | reads the config and the scenes again |
 | `quit` | ends the daemon |
-| `watch` | nothing, but the connection stays open and every change of the status sends it again |
+| `watch` | the connection stays open and every change of the status sends it again |
 
 Every request answers with the status after the request, or with `{"error": "unknown request: foo"}`. `next`,
 `previous`, `show` and `reload` answer when the new scene is on the screen or has failed, but after 4 seconds at the
 latest. A client has 5 seconds to send its request.
+
+While a program watches, its window with the title `boardmarked` does not cover the wallpaper when it is alone on a
+workspace of Hyprland, so that the user sees what the settings do. That ends with the connection.
 
 ```json
 {

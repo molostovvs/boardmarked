@@ -18,4 +18,5 @@ bool hypr_connect(struct hypr *h);
 bool hypr_read(struct hypr *h);
 // The answer with the state of all monitors, for hypr_cover. NULL when Hyprland does not answer. The caller frees it.
 char *hypr_ask(const struct hypr *h);
-enum cover hypr_cover(const char *answer, const char *monitor);
+// With `settings`, the window of boardmarked does not count while it is alone on its workspace.
+enum cover hypr_cover(const char *answer, const char *monitor, bool settings);

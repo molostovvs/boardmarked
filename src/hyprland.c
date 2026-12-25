@@ -122,7 +122,7 @@ static bool same(const char *a, const char *b) {
     return end && !strncmp(a, b, end - a);
 }
 
-enum cover hypr_cover(const char *answer, const char *monitor) {
+enum cover hypr_cover(const char *answer, const char *monitor, bool settings) {
     char name[256];
     snprintf(name, sizeof name, "\"%s\"", monitor);
     const char *monitors = strchr(answer, '['), *workspaces = monitors ? skip(monitors) : NULL;
@@ -139,9 +139,8 @@ enum cover hypr_cover(const char *answer, const char *monitor) {
         const char *windows = member(w, "windows"), *full = member(w, "hasfullscreen");
         if (!windows || !full) return COVER_UNKNOWN;
         if (!same(member(w, "name"), shown[0]) && !same(member(w, "name"), shown[1])) continue;
-        // The settings window alone does not count: whoever has it open wants to see what the settings do.
-        bool settings = atoi(windows) == 1 && same("\"boardmarked\"", member(w, "lastwindowtitle"));
-        if (atoi(windows) > 0 && !settings && cover < COVER_WINDOW) cover = COVER_WINDOW;
+        bool only_settings = settings && atoi(windows) == 1 && same("\"boardmarked\"", member(w, "lastwindowtitle"));
+        if (atoi(windows) > 0 && !only_settings && cover < COVER_WINDOW) cover = COVER_WINDOW;
         if (*full == 't') cover = COVER_FULLSCREEN;
     }
     return cover;

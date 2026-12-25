@@ -100,11 +100,13 @@ static void reload(bool reopen) {
 
 // ---- Hyprland
 
+static bool settings_open;                  // a program watches: whoever has the window open wants to see what it does
+
 static void ask_hyprland(void) {
     char *answer = hypr.events >= 0 ? hypr_ask(&hypr) : NULL;
     bool known = !monitors;
     for (struct monitor *m = monitors; m; m = m->next_monitor) {
-        m->cover = answer ? hypr_cover(answer, m->name) : COVER_UNKNOWN;
+        m->cover = answer ? hypr_cover(answer, m->name, settings_open) : COVER_UNKNOWN;
         known |= m->cover != COVER_UNKNOWN;      // one that comes or goes may be unknown for a moment
     }
     free(answer);
@@ -364,6 +366,12 @@ static int run(void) {
             watch_files();
         }
         for (struct client *c; (c = ipc_read(&ipc, fds + IPC, now));) handle(c, now);
+        bool watched = false;               // the connection ends with the window, also when that crashes
+        for (int i = 0; i < IPC_CLIENTS; i++) watched |= ipc.client[i].watching;
+        if (watched != settings_open) {
+            settings_open = watched;
+            if (*hypr.dir) ask_hyprland();
+        }
     }
     answer_clients(&ipc, INFINITY);
     ipc_close(&ipc);
