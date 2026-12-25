@@ -10,7 +10,6 @@ mod image;
 pub mod ipc;
 pub mod render;
 pub mod scenes;
-pub mod shadertoy;
 
 pub use config::Config;
 pub use dirs::Dirs;

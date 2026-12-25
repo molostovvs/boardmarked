@@ -5,10 +5,9 @@ use std::process::{Command, Output, Stdio};
 use std::{env, fs, process};
 
 use serde::{Deserialize, Serialize};
-use toml_edit::{DocumentMut, Value};
+use toml_edit::Value;
 
 use crate::error::{Error, Result, err};
-use crate::files;
 use crate::image::Image;
 use crate::scenes::{ParamValue, Scene};
 
@@ -56,19 +55,6 @@ pub fn check(scene: &Scene, size: Option<(u32, u32)>) -> Result<Check> {
     let mut check: Check = serde_json::from_slice(&output.stdout).map_err(|_| failure("check", &output))?;
     // The daemon recommends a part of the scale at which it measured.
     check.scale = check.scale.map(|part| (part * scene.scale * 100.0).round().max(10.0) / 100.0);
-    Ok(check)
-}
-
-/// Checks a scene of the user and writes the recommended scale into its `scene.toml`.
-pub fn tune(scene: &Scene, size: Option<(u32, u32)>) -> Result<Check> {
-    let check = check(scene, size)?;
-    if let Some(scale) = check.scale.filter(|scale| *scale < scene.scale) {
-        let path = scene.dir.join("scene.toml");
-        let text = fs::read_to_string(&path).map_err(|error| Error::new(format!("{}: {error}", path.display())))?;
-        let mut document: DocumentMut = text.parse().expect("the scene was read before");
-        document["scale"] = scale.into();
-        files::write(&path, document.to_string().as_bytes())?;
-    }
     Ok(check)
 }
 
@@ -147,5 +133,5 @@ fn read_ppm(data: &[u8]) -> Result<Image> {
     if pixels.is_empty() || pixels.len() != width as usize * height as usize * 3 {
         return err!("boardmarkedd wrote only a part of the picture");
     }
-    Ok(Image { width, height, channels: 3, pixels })
+    Ok(Image { width, height, pixels })
 }

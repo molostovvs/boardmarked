@@ -18,7 +18,6 @@ impl Home {
             user_scenes: root.join("user"),
             system_scenes: root.join("system"),
             socket: root.join("socket"),
-            shadertoy_key: root.join("shadertoy-key"),
         };
         let home = Home { root, dirs };
         home.write("system/terrain/scene.toml", "name = \"Terrain\"\nengine = \"terrain\"\n");

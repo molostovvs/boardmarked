@@ -2,14 +2,14 @@ mod actions;
 mod cli;
 mod mcp;
 
-use std::io::{self, IsTerminal, Read, Write};
+use std::io::{self, Write};
 use std::process::ExitCode;
 use std::{fs, process};
 
 use boardmarked::ipc::{self, Status};
 use boardmarked::render::Check;
 use boardmarked::scenes::{self, Param, ParamValue};
-use boardmarked::{Config, Dirs, Error, Result, Scene, Value, files, shadertoy};
+use boardmarked::{Config, Dirs, Error, Result, Scene, Value, files};
 use clap::Parser;
 use cli::{Cli, Command};
 use serde::Serialize;
@@ -151,75 +151,9 @@ fn run(dirs: &Dirs, command: Command) -> Result<ExitCode> {
             files::write(&output, &picture)?;
             print(&format!("{}\n", output.display()));
         }
-        Command::Import(options) => return import(dirs, options),
         Command::Mcp => mcp::serve(dirs.clone())?,
     }
     Ok(ExitCode::SUCCESS)
-}
-
-fn import(dirs: &Dirs, options: cli::Import) -> Result<ExitCode> {
-    if options.bookmarklet {
-        print(&format!("{}\n", shadertoy::bookmarklet()));
-        eprintln!(
-            "Save this line as the address of a bookmark; `boardmarked import --bookmarklet | wl-copy` copies it.\n\
-             Then open a shader on shadertoy.com, click the bookmark and run `boardmarked import --clipboard --use`."
-        );
-        return Ok(ExitCode::SUCCESS);
-    }
-    let text = match options.source.as_deref() {
-        None => clipboard()?,
-        Some("-") => {
-            if io::stdin().is_terminal() {
-                eprintln!("Paste the shader and end it with Ctrl+D.");
-            }
-            let mut text = String::new();
-            io::stdin().read_to_string(&mut text).map_err(|error| Error::new(format!("cannot read stdin: {error}")))?;
-            text
-        }
-        Some(source) => source.to_owned(),
-    };
-    let imports = actions::import(dirs, &text, options.name.as_deref(), options.replace)?;
-    let works = imports.iter().all(|import| import.check.as_ref().is_none_or(|check| check.ok));
-    if options.json.json {
-        print_json(&imports);
-    } else {
-        for import in &imports {
-            let scene = &import.scene;
-            print(&format!("{}  {}\n", scene.id, scene.dir.display()));
-            if scene.existing {
-                print("already imported, nothing changed; --replace gets it again and drops your changes\n");
-                continue;
-            }
-            print(&format!("license: {}\n", license(scene.license.as_deref())));
-            for note in &scene.notes {
-                print(&format!("note: {note}\n"));
-            }
-            match (&import.check, &import.check_failed) {
-                (Some(check), _) => print_check(check),
-                (None, error) => eprintln!("not checked: {}", error.as_deref().unwrap_or_default()),
-            }
-        }
-    }
-    if options.show && works {
-        let ids: Vec<_> = imports.iter().map(|import| import.scene.id.clone()).collect();
-        return run(dirs, Command::Use { scenes: ids, output: None });
-    }
-    if !works {
-        eprintln!("The scene is saved but does not work yet; correct its files and run `boardmarked check` on it.");
-        return Ok(ExitCode::FAILURE);
-    }
-    Ok(ExitCode::SUCCESS)
-}
-
-fn clipboard() -> Result<String> {
-    let output = process::Command::new("wl-paste")
-        .args(["--no-newline", "--type", "text"])
-        .output()
-        .map_err(|error| Error::new(format!("cannot start wl-paste ({error}); install wl-clipboard")))?;
-    match output.status.success() {
-        true => Ok(String::from_utf8_lossy(&output.stdout).into_owned()),
-        false => Err(Error::new("there is no text in the clipboard; click the bookmark on the shader page first")),
-    }
 }
 
 fn control(dirs: &Dirs, action: &str, output: Option<String>) -> Result<ExitCode> {
