@@ -8,6 +8,7 @@
 struct output;
 
 enum { MAX_PARAMS = 16 };
+enum { MARK_R = 253, MARK_G = 3, MARK_B = 251 };      // hardly a color that a shader draws by itself
 enum param_type { PARAM_FLOAT, PARAM_INT, PARAM_BOOL, PARAM_COLOR };
 struct param {
     char name[32];
@@ -21,6 +22,7 @@ struct scene_info {
     double fps, scale, loop;
     int param_count;
     struct param params[MAX_PARAMS];   // the defaults, until the daemon writes the values from the config into them
+    bool mark_loops;                   // paint pixels whose loops had to be ended in MARK_R, G, B, for `check`
 };
 
 // Finds a scene by id or absolute path and reads its scene.toml. On an error returns false and fills `error`.

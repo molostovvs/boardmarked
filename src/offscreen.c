@@ -19,7 +19,7 @@
 
 enum { HISTORY = 60 };              // seconds that `render` draws before a moment, for buffers that remember
 enum { CHECK_SECONDS = 90 };        // a check that takes longer ends
-static const double BUDGET_MS = 2, SLOWEST_MS = 100;
+static const double BUDGET_MS = 2, SAFE_MS = 50, LOWEST_SCALE = 0.1;
 
 static struct output out;
 static struct scene *scene;
@@ -119,7 +119,9 @@ static int render(int w, int h, const char *prefix, char **times, int count) {
     int64_t frame = 0;
     for (double last = 0, t; count--; last = t, times++) {
         t = atof(*times);
-        for (int64_t n = scene->remembers ? lround(fmin(t > last ? t - last : t, HISTORY) * fps) : 0; n > 0; n--) draw(frame++, t - n / fps);
+        // The frames since the last moment, or since the start.
+        int64_t n = scene->remembers ? lround(fmin(t > last ? t - last : t, HISTORY) * fps) - (frame && t > last) : 0;
+        for (; n > 0; n--) draw(frame++, t - n / fps);
         draw(frame++, t);
         read_pixels(&r);
         char name[PATH_MAX];
@@ -180,7 +182,8 @@ static double measure(double seconds) {
     return ms[n / 2];
 }
 
-static void look_at_picture(FILE *warnings, int w, int h) {
+// Writes warnings about the picture, and returns how many of 1000 pixels have a loop that had to be ended.
+static int look_at_picture(FILE *warnings, int w, int h) {
     enum { FRAMES = 300, EARLY = 30, SAME = 2, DARK = 8 };
     double fps = info.fps ? info.fps : 30, begun = now();
     struct reader r = open_reader();
@@ -194,8 +197,10 @@ static void look_at_picture(FILE *warnings, int w, int h) {
         memcpy(early, r.pixels, n);
     }
     read_pixels(&r);
+    size_t endless = 0;
     for (size_t i = 0; i < n; i++) {
         int v = r.pixels[i], k = i % 4;
+        if (!k) endless += v == MARK_B && r.pixels[i + 1] == MARK_G && r.pixels[i + 2] == MARK_R;
         if (k == 3) continue;
         if (v < low[k]) low[k] = v;
         if (v > high[k]) high[k] = v;
@@ -211,48 +216,75 @@ static void look_at_picture(FILE *warnings, int w, int h) {
     else if (moved <= SAME) fputs("the picture does not move\n", warnings);
     free(early);
     close_reader(&r);
+    return endless * 4000 / n;
 }
 
-static int measure_scene(FILE *to, int w, int h) {
+static void size_at(double scale, int w, int h, int *sw, int *sh) {
+    *sw = fmax(1, round(w * scale));
+    *sh = fmax(1, round(h * scale));
+}
+
+static double measure_at(int w, int h, double seconds) {
+    start(w, h);
+    double ms = draw(0, 1);
+    if (ms < SAFE_MS) ms = measure(seconds);
+    stop();
+    return ms;
+}
+
+static int measure_scene(FILE *to, int full_w, int full_h) {
     vk_open(NULL);
     double begun = now();
+    info.mark_loops = true;
     if (!open_scene()) return failed(to, error);
     double compile_ms = (now() - begun) * 1e3;
     char *text = NULL;
     size_t length;
     FILE *warnings = open_memstream(&text, &length);
-
-    // Nobody knows how slow this shader is, and a long draw stops the whole desktop. So start with a few pixels.
-    const int widths[] = {64, 480};
-    double ms = 0, full = (double)w * h;
-    bool fits = true;
-    for (int i = 0; i < 2 && fits; i++) {
-        int sw = widths[i] < w ? widths[i] : w, sh = fmax(1, round((double)h * sw / w));
-        start(sw, sh);
-        ms = draw(0, 1);
-        if (ms < 50) ms = measure(0.1);
-        double next = i ? full : 480.0 * 480 * h / w;
-        fits = ms * next / (sw * sh) < SLOWEST_MS;
-        ms *= full / (sw * sh);
-        if (i && fits) look_at_picture(warnings, sw, sh);
-        stop();
-    }
-    uint64_t rest = vk.allocated;
-    vk_open_output(&out, w, h);
-    uint64_t output = vk.allocated - rest;
-    scene->type->start(scene, &out);
-    double vram_mb = (vk.allocated - rest - output) / 1048576.0;
-    if (fits) ms = measure(1);
-    stop();
-    scene->type->close(scene);
-
     bool scales = strcmp(info.engine, "terrain");
-    double scale = ms <= BUDGET_MS || !scales ? 1 : fmax(0.1, floor(sqrt(BUDGET_MS / ms) * 20) / 20);
-    if (!fits) {
-        char message[256];
-        snprintf(message, sizeof message, "too slow: a frame at %dx%d would take about %.0f ms. Is there a loop that does not end?", w, h, ms);
+    int w, h, sw, sh;
+    size_at(scales ? info.scale : 1, full_w, full_h, &w, &h);
+    vk_open_output(&out, w, h);
+    uint64_t before = vk.allocated;
+    scene->type->start(scene, &out);
+    double vram_mb = (vk.allocated - before) / 1048576.0;
+    stop();
+
+    // Nobody knows how slow this shader is, and a long draw stops the whole desktop. So the picture grows as long as the
+    // next size looks harmless. Few pixels do not fill the GPU, so an estimate from a small size is too high.
+    const int widths[] = {64, 240, 720, 1720, w};
+    double ms = 0, pixels = 0;
+    for (size_t i = 0; i < sizeof widths / sizeof *widths && pixels < (double)w * h; i++) {
+        size_at(fmin(1, (double)widths[i] / w), w, h, &sw, &sh);
+        if (ms * sw * sh / fmax(pixels, 1) > SAFE_MS) break;
+        pixels = (double)sw * sh;
+        ms = measure_at(sw, sh, pixels < (double)w * h ? 0.1 : 1);
+    }
+    bool measured = pixels == (double)w * h;
+    ms *= (double)w * h / pixels;
+
+    // The largest scale within the budget, first from the number of pixels, then from a measurement.
+    double scale = 1, there = ms * full_w * full_h / ((double)w * h);
+    while (scales && there > BUDGET_MS && scale > LOWEST_SCALE) {
+        scale = fmax(LOWEST_SCALE, fmin(scale - 0.05, floor(scale * sqrt(BUDGET_MS / there) * 20 + 0.01) / 20));
+        size_at(scale, full_w, full_h, &sw, &sh);
+        there = measure_at(sw, sh, 0.2);
+    }
+    char message[256];
+    if (scales && there > BUDGET_MS * 2) {
+        snprintf(message, sizeof message, "too slow: a frame at %dx%d would take about %.0f ms, and one at scale %.1f takes %.0f ms", w, h, ms, scale, there);
         return failed(to, message);
     }
+    size_at(fmin(1, 720.0 / full_w) * fmin(1, scale * 2), full_w, full_h, &sw, &sh);
+    start(sw, sh);
+    int endless = look_at_picture(warnings, sw, sh);
+    stop();
+    if (endless) {
+        snprintf(message, sizeof message, "a loop does not end in %.1f %% of the pixels", endless / 10.0);
+        return failed(to, message);
+    }
+    scene->type->close(scene);
+    if (!measured) fprintf(warnings, "gpu_ms is an estimate from a smaller size\n");
     fclose(warnings);
     fprintf(to, "{\"ok\": true, \"gpu_ms\": %.3f, \"vram_mb\": %.1f, \"compile_ms\": %.0f, \"scale\": %.2f, \"errors\": [], \"warnings\": [", ms, vram_mb, compile_ms, scale);
     char *line, *left = text;
@@ -318,9 +350,11 @@ int offscreen(int argc, char **argv) {
         die(error);
     }
     if (scale) info.scale = scale;
-    if (strcmp(info.engine, "terrain")) { w = fmax(1, round(w * info.scale)); h = fmax(1, round(h * info.scale)); }
     for (int i = 0; i < param_count; i++) set_param(params[i]);
-    if (rendering) return render(w, h, words[1], words + 2, count - 2);
+    if (rendering) {
+        if (strcmp(info.engine, "terrain")) size_at(info.scale, w, h, &w, &h);
+        return render(w, h, words[1], words + 2, count - 2);
+    }
     if (checking) return check(w, h);
 
     struct passes passes;

@@ -25,7 +25,7 @@ BOARDMARKED_DATA=$PWD/build build/src/boardmarkedd
 cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
 ```
 
-`tests/look.py` and `tests/cover.py` need a GPU and a desktop: run them by hand.
+Some of these tests need a GPU. `tests/look.py` and `tests/cover.py` need a desktop too: run them by hand.
 
 ## Rules
 
