@@ -27,8 +27,7 @@ class Scenes(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.dir)
         self.env = {"PATH": os.environ["PATH"], "HOME": self.dir, "XDG_DATA_HOME": f"{self.dir}/data", "XDG_CACHE_HOME": f"{self.dir}/cache",
                     "BOARDMARKED_DATA": f"{self.dir}/shipped"}
-        for name in ("VK_INSTANCE_LAYERS", "VK_LAYER_PATH", "VK_DRIVER_FILES", "VK_ICD_FILENAMES", "XDG_RUNTIME_DIR",
-                     "ASAN_OPTIONS", "UBSAN_OPTIONS"):
+        for name in ("VK_INSTANCE_LAYERS", "VK_LAYER_PATH", "VK_DRIVER_FILES", "VK_ICD_FILENAMES", "XDG_RUNTIME_DIR", "LP_NUM_THREADS", "ASAN_OPTIONS", "UBSAN_OPTIONS"):
             if name in os.environ:
                 self.env[name] = os.environ[name]
 
