@@ -1,6 +1,6 @@
 // boardmarkedd, the wallpaper daemon.
 //   boardmarkedd run [FPS] [SECONDS]     layer-shell background
-//   boardmarkedd render | bench          see offscreen.c
+//   boardmarkedd render | check | compile   see offscreen.c
 #define _GNU_SOURCE
 #include <glob.h>
 #include <poll.h>
@@ -231,8 +231,7 @@ static int run(double fps, double seconds) {
 }
 
 int main(int argc, char **argv) {
-    if (argc > 3 && !strcmp(argv[1], "render")) return offscreen(argc, argv);
-    if (argc > 1 && !strcmp(argv[1], "bench")) return offscreen(argc, argv);
+    if (argc > 1 && (!strcmp(argv[1], "render") || !strcmp(argv[1], "check") || !strcmp(argv[1], "compile"))) return offscreen(argc, argv);
     if (argc > 1 && !strcmp(argv[1], "run")) return run(argc > 2 ? atof(argv[2]) : 30, argc > 3 ? atof(argv[3]) : 0);
-    die("usage: boardmarkedd render PREFIX T... | bench | run [FPS] [SECONDS]");
+    die("usage: boardmarkedd run [FPS] [SECONDS] | render ... | check ... | compile ...");
 }
