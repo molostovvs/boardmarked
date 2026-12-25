@@ -72,6 +72,8 @@ channels = ["a", "noise.png"]   # iChannel0 to iChannel3: a buffer or an image f
 A channel can also be a table: `{ source = "a", filter = "nearest", wrap = "repeat" }`. `filter` is `linear`
 (default), `nearest` or `mipmap`; `wrap` is `clamp` (default for buffers) or `repeat` (default for images).
 
+An image is a PNG or JPEG file and stands upright: (0, 0) is its bottom left corner, as with VFlip on Shadertoy.
+
 A buffer that reads itself, or a buffer that a later pass writes, gets the content of the previous frame.
 
 ## Geometry

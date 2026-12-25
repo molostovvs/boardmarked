@@ -1,0 +1,37 @@
+{
+ "Shader": {
+  "ver": "0.1",
+  "info": {
+   "id": "tSt001",
+   "date": "1700000000",
+   "viewed": 1,
+   "name": "Rings & Things!",
+   "username": "boardmarked",
+   "description": "Five rings.\nSecond line",
+   "likes": 0,
+   "published": 3,
+   "flags": 0,
+   "usePreview": 0,
+   "tags": [
+    "rings",
+    "2d"
+   ],
+   "hasliked": 0
+  },
+  "renderpass": [
+   {
+    "inputs": [],
+    "outputs": [
+     {
+      "id": 37,
+      "channel": 0
+     }
+    ],
+    "code": "// Written for the tests of boardmarked. MIT License.\r\n#define R iResolution\r\n#define T(s)sin(iTime*s)\r\n#define S(a,b,x)smoothstep(a,b,x)\r\n#define mix(a,b,t)((a)+((b)-(a))*(t))\r\n#ifdef GL_ES\r\nprecision mediump float;\r\n#endif\r\n\r\nfloat ring(vec2 p,float r){return abs(length(p)-r);}\r\n\r\nvoid mainImage(out vec4 O,vec2 U)\r\n{\r\n    vec2 p=(U+U-R.xy)/R.y;\r\n    vec3 c;                         // golfers know that WebGL starts with 0\r\n    for(int i;i<5;i++)\r\n        c+=S(.03,.0,ring(p-.3*vec2(T(.7+.1*float(i)),T(.9)),.2+.1*float(i)))*vec3(.2,.4,.9);\r\n    float sample1=gl_FragCoord.y/R.y;\r\n    O=vec4(mix(c,vec3(1.,.5,.2)*sample1,.3),1.);\r\n}\r\n\r\nvoid mainVR(out vec4 O,in vec2 U,in vec3 ro,in vec3 rd){mainImage(O,U);}\r\n",
+    "name": "Image",
+    "description": "",
+    "type": "image"
+   }
+  ]
+ }
+}
