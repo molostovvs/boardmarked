@@ -1,5 +1,6 @@
 #!/bin/bash
-# Cost of the wallpaper on the live desktop, next to a baseline taken just before each run.
+# Cost of the wallpaper on the live desktop, next to a baseline before and after each run.
+# Rounds with a busy desktop (baseline above QUIET=24 W) are thrown away and retried.
 # usage: tests/live.sh [ROUNDS] [draw|covered]   (BIN=./terrain-waves, FPS=30, SECS=12)
 # Holds the GPU lock: only one measurement on this machine at a time.
 exec 9> /var/tmp/anim-wallpaper/gpu.lock; flock 9
@@ -14,16 +15,22 @@ sample() {  # sets W U GC MC HC (Hyprland CPU %)
     read -r W U GC MC < <(awk -F, '{a+=$1;b+=$2;c+=$3;d+=$4}END{printf "%.1f %.0f %.0f %.0f\n",a/NR,b/NR,c/NR,d/NR}' $f); rm $f
     HC=$(bc -l <<< "scale=2;($h1-$h0)/$SECS/10000")
 }
-for ((i = 0; i < ${1:-3}; i++)); do
-    sleep 6; sample; w0=$W; h=$HC
-    printf 'baseline  %5s W  util %2s%%  gfx %4s MHz  mem %4s MHz  Hyprland CPU %s%%\n' $W $U $GC $MC $HC
+quiet() { (( $(bc -l <<< "$W < ${QUIET:-24}") )); }
+ok=0
+for ((try = 0; ok < ${1:-3} && try < 5 * ${1:-3}; try++)); do
+    sleep 6; sample; w0=$W; h0_=$HC
+    quiet || { echo "baseline $W W: the desktop is busy, retrying"; sleep 10; continue; }
     if [ $MODE = draw ]; then export NO_PAUSE=1; else unset NO_PAUSE; fi
     $BIN run $FPS $((SECS + 6)) 2> /dev/null & p=$!
     sleep 4; c0=$(busy $p); s0=$(switches $p); sample
     cpu=$(bc -l <<< "scale=3;($(busy $p)-$c0)/$SECS/10000")
     mem=$(awk '/^(Rss|Pss|Pss_Anon|Private_Dirty):/{printf "%s%.1f ",$1,$2/1024}' /proc/$p/smaps_rollup)
     vram=$(nvidia-smi | awk -v p=$p '$0~" "p" "{print $(NF-1)}')
-    printf '%-9s %5s W (%+.1f)  util %2s%%  gfx %4s MHz  mem %4s MHz  Hyprland CPU %s%% (%+.2f)  own CPU %s%%  wakeups/s %d  MB: %s VRAM %s\n' \
-        $MODE $W $(bc -l <<< "$W-$w0") $U $GC $MC $HC $(bc -l <<< "$HC-$h") $cpu $((($(switches $p) - s0) / SECS)) "$mem" $vram
-    wait $p
+    wk=$((($(switches $p) - s0) / SECS)); w=$W; u=$U; gc=$GC; mc=$MC; hc=$HC
+    wait $p; sleep 6; sample
+    quiet || { echo "baseline after the run $W W: the desktop is busy, retrying"; continue; }
+    ok=$((ok + 1))
+    printf '%s: %s W (baseline %s / %s, extra %+.1f)  util %s%%  gfx %s MHz  mem %s MHz  own CPU %s%%  Hyprland CPU %+.2f%%  wakeups/s %d  MB: %s VRAM %s\n' \
+        $MODE $w $w0 $W $(bc -l <<< "$w-($w0+$W)/2") $u $gc $mc $cpu $(bc -l <<< "$hc-($h0_+$HC)/2") $wk "$mem" $vram
 done
+[ $ok -gt 0 ]

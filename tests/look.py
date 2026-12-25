@@ -4,7 +4,7 @@
 Renders the reference moments with ./terrain-waves and compares them with $GOLDEN
 (default /var/tmp/anim-wallpaper/golden). Exits 1 when a frame leaves the limits.
 """
-import os, subprocess, sys, tempfile
+import fcntl, os, subprocess, sys, tempfile
 import numpy as np
 from PIL import Image
 
@@ -13,6 +13,8 @@ MEAN, FAR = 0.30, 0.10       # mean abs difference in 8-bit levels; % of pixels 
 gold = os.environ.get("GOLDEN", "/var/tmp/anim-wallpaper/golden")
 crops = sys.argv[sys.argv.index("--crops") + 1] if "--crops" in sys.argv else None
 bad = False
+lock = open("/var/tmp/anim-wallpaper/gpu.lock", "w")
+fcntl.flock(lock, fcntl.LOCK_EX)      # do not disturb a measurement of another worktree
 with tempfile.TemporaryDirectory(dir="/var/tmp") as d:
     subprocess.run(["./terrain-waves", "render", f"{d}/f", *TIMES], check=True)
     for t in TIMES:
