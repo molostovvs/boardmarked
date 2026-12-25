@@ -12,7 +12,9 @@ answer is one line of JSON, then the daemon closes the connection. Settings are 
 | `reload` | reads the config and the scenes again |
 | `quit` | ends the daemon |
 
-Every request answers with the status after the request, or with `{"error": "unknown request: foo"}`.
+Every request answers with the status after the request, or with `{"error": "unknown request: foo"}`. `next`,
+`previous` and `reload` answer when the new scene is on the screen or has failed, but after 4 seconds at the latest.
+A client has 5 seconds to send its request.
 
 ```json
 {
@@ -36,6 +38,16 @@ Every request answers with the status after the request, or with `{"error": "unk
 ```
 
 `error` at the top is the error of the config file, as `line 3: unknown key "sceen"`. An output's `error` is the
-error of its scene, as `orbits/image.frag:12: 'foo' : undeclared identifier`.
+error of the scene that it should show, as `orbits/image.frag:12: 'foo' : undeclared identifier`, with a line for each
+error; `scene` is the one that it shows.
+`width` and `height` are pixels, after the rotation of the monitor.
 `state` is `running`, `covered`, `paused` (by request), `still` (`fps = 0`) or `disabled`.
-`gpu_ms` is the GPU time of a recent frame, `null` before the first one.
+`gpu_ms` is the GPU time of a recent frame, `null` before the first one. At low rates the GPU lowers its clock, so the
+same scene takes longer than at full load.
+`scene`, `fps`, `scale` and `gpu_ms` are `null` while no scene is on the output.
+
+## After a crash
+
+When the daemon or the graphics driver crashes, the scenes that were on the screen are not opened again until a file of
+the scene changes or a `reload` arrives, as after every change with the `boardmarked` command. `error` says so, and
+`terrain` takes their place.

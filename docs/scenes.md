@@ -40,7 +40,7 @@ source = "https://www.shadertoy.com/view/XXXXXX" # where they come from
 tags = ["geometric", "calm"]
 
 fps = 30            # the rate the scene was made for
-scale = 1.0         # drawing resolution, 0.1 to 1
+scale = 1.0         # drawing resolution, 0.1 to 1; the desktop enlarges the picture
 loop = 3600         # seconds until iTime starts again at 0; make the motion end where it began. Default: 14400
 
 common = "common.glsl"   # goes in front of every shader
@@ -59,7 +59,7 @@ max = 64
 [[pass]]                 # passes run in this order
 target = "a"             # buffer a, b, c or d; without a target the pass draws to the screen
 frag = "buffer-a.frag"
-format = "rgba16f"       # or "rgba32f", "rgba8"
+format = "rgba16f"       # the default, or "rgba32f" as on Shadertoy, or "rgba8"
 scale = 0.5              # of the drawing resolution, for buffers
 
 [[pass]]
@@ -74,7 +74,11 @@ A channel can also be a table: `{ source = "a", filter = "nearest", wrap = "repe
 
 An image is a PNG or JPEG file and stands upright: (0, 0) is its bottom left corner, as with VFlip on Shadertoy.
 
-A buffer that reads itself, or a buffer that a later pass writes, gets the content of the previous frame.
+A buffer that reads itself, or a buffer that a later pass writes, gets the content of the previous frame. Buffers start
+at 0, and start again when the size of the monitor changes; `iFrame` is 0 then.
+
+A parameter needs `type` and `default`. `min`, `max` and `label` are optional, a color and a bool have no `min` and
+`max`. All files are in the directory of the scene or below it. A key that is not in this document is an error.
 
 ## Geometry
 
@@ -87,15 +91,20 @@ vert = "lines.vert"
 frag = "lines.frag"
 topology = "triangle-strip"   # or "triangles", "lines", "points"
 vertices = 4                  # of one instance
-instances = 2000              # a number, or the name of an int parameter
+instances = 2000              # a number (default 1), or the name of an int parameter with a min and a max
 blend = "add"                 # or "alpha", "none" (default)
 ```
 
-Passes with the same target draw on top of each other; the first one starts from black.
+`gl_Position` is as in OpenGL: -1 to 1, and y points up. There is no depth buffer, later shapes cover earlier ones. A
+pass draws at most 16777216 vertices.
+
+Passes with the same target follow each other and draw on top of each other; the first one starts from black. `blend`
+also works for a pass without a vertex shader.
 
 ## In the shaders
 
 GLSL 4.60 for Vulkan. A fragment shader has either `mainImage`, or its own `main` and `layout(location = 0) out vec4`.
+`#include "file.glsl"` works; a `#version` line is not needed and is ignored.
 
 | Name | Meaning |
 |---|---|
@@ -103,11 +112,41 @@ GLSL 4.60 for Vulkan. A fragment shader has either `mainImage`, or its own `main
 | `iTime`, `iTimeDelta`, `iFrame`, `iFrameRate` | animation time in seconds, step, number and rate of frames |
 | `iChannel0` … `iChannel3` | the channels, `sampler2D` |
 | `iChannelResolution[4]`, `iChannelTime[4]` | as on Shadertoy |
-| `iDate` | year, month, day, seconds of the day |
+| `iDate` | year, month from 0, day, seconds of the day |
 | `iMouse` | always 0: a wallpaper gets no input |
 | `param_<name>` | a parameter from `scene.toml` |
 
 `fragCoord` starts at the bottom left, as on Shadertoy. Animation time stands still while the wallpaper is hidden.
+
+A shader with `mainImage` follows the rules of Shadertoy: variables without a value are 0, alpha is ignored, NaN is black,
+and names such as `sample`, `buffer` or `texture2D` are free to use. Cube maps, 3D textures, sound, video and the
+keyboard are not supported: reading them gives black. In a shader with its own `main`, `gl_FragCoord` starts at the top
+left on the screen and at the bottom left in a buffer.
+
+One pixel or vertex goes through loops at most about 65536 times in total, then its loops end. So a loop without an end
+is slow, but it does not stop the desktop.
+
+## Trying a scene
+
+`boardmarkedd` can draw a scene without a desktop:
+
+```sh
+boardmarkedd check orbits --size 3440x1440
+boardmarkedd render orbits /tmp/orbits --size 1720x720 --param count=20 0 2.5 60   # /tmp/orbits-0.ppm and so on
+```
+
+`check` prints one JSON object: `ok`; `gpu_ms`, the GPU time of a frame; `vram_mb`, the memory of the buffers and images;
+`compile_ms`; `scale`, the largest drawing resolution that keeps a frame below about 2 ms; `errors`, a list of objects
+with `file`, `line` and `message`; and `warnings`, such as `the picture is black`. With an error there are only `ok`,
+`errors` and `warnings`. A scene that is too slow even at the lowest scale is an error.
+
+`render` with `--scale 0.5` writes pictures of half the size: the desktop does the enlarging.
+
+## Compiling
+
+boardmarked compiles shaders with the program `glslc` when a scene opens, and keeps the result in
+`$XDG_CACHE_HOME/boardmarked`, at most 32 MiB. The scenes that come with boardmarked have a file `shaders.bin` with the
+compiled shaders and need no `glslc`; `boardmarkedd compile SCENE FILE` writes such a file.
 
 ## Engines
 

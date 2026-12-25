@@ -53,10 +53,7 @@ pub fn check(scene: &Scene, size: Option<(u32, u32)>) -> Result<Check> {
         command.arg("--size").arg(format!("{width}x{height}"));
     }
     let output = run(&mut command)?;
-    let mut check: Check = serde_json::from_slice(&output.stdout).map_err(|_| failure("check", &output))?;
-    // The daemon recommends a part of the scale at which it measured.
-    check.scale = check.scale.map(|part| (part * scene.scale * 100.0).round().max(10.0) / 100.0);
-    Ok(check)
+    serde_json::from_slice(&output.stdout).map_err(|_| failure("check", &output))
 }
 
 /// Checks a scene of the user and writes the recommended scale into its `scene.toml`.

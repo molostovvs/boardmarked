@@ -16,6 +16,8 @@ fps = 30               # frames per second, 0 for a still picture
 pause = "covered"      # stop drawing when: "covered" any window is on the workspace, "fullscreen", or "never"
 ```
 
+boardmarked follows symlinks, so the file can live in a dotfiles repository.
+
 `fps` is optional here in a second way: when it is not set, each scene uses the rate its author chose.
 
 ## One scene
@@ -43,6 +45,16 @@ scene = "orbits"       # also: every, shuffle, fps, pause
 enabled = false        # leave this monitor to another wallpaper program
 ```
 
+## When it stops
+
+A stopped wallpaper keeps its last picture, uses no GPU time and frees its images. Animation time and `every` stand
+still. On Hyprland, `"covered"` looks at the workspace that the monitor shows and at an open special workspace, for each
+monitor on its own, and `"fullscreen"` also counts a maximized window. Other compositors do not tell what covers a
+wallpaper. There it stops when the compositor stops asking for frames, whatever `pause` says, and many compositors do
+that when a window hides the wallpaper completely. The same holds for a monitor that is off, on every compositor.
+
+A change of a setting draws one frame also on a stopped wallpaper, so that you see it between the windows.
+
 ## Which setting wins
 
 For `fps`: the monitor, then the scene's table, then the top level, then the scene's author, then 30.
@@ -53,10 +65,11 @@ For the other keys: the monitor, then the top level, then the default.
 | Key | Values |
 |---|---|
 | `scene` | a scene id, a list of ids, `"all"`, or an absolute path to a scene directory |
-| `every` | a number with `s`, `m` or `h`, for example `"90s"`; `"0"` |
+| `every` | a whole number with `s`, `m` or `h`, for example `"90s"`; `"0"` |
 | `fps` | 0 to 240, and never more than the monitor shows |
 | `speed` | 0 to 10 |
 | `scale` | 0.1 to 1 |
 | `params` | numbers, `true`/`false`, or a color as `"#rrggbb"`, in the ranges that the scene declares |
 
-A key or a value that is not in this document is an error.
+A key or a value that is not in this document is an error. A scene that is missing or broken is not: the monitor keeps
+the scene it shows, a list goes on with the next scene, and `boardmarked status` shows the error with the monitor.
