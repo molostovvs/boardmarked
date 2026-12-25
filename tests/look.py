@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare rendered frames with the reference look.  usage: look.py [--crops DIR]  (run in the repo root)
 
-Renders the reference moments with ./terrain-waves and compares them with $GOLDEN
+Renders the reference moments with build/src/boardmarkedd and compares them with $GOLDEN
 (default /var/tmp/anim-wallpaper/golden). Exits 1 when a frame leaves the limits.
 """
 import fcntl, os, subprocess, sys, tempfile
@@ -17,7 +17,7 @@ bad = False
 lock = open("/var/tmp/anim-wallpaper/gpu.lock", "w")
 fcntl.flock(lock, fcntl.LOCK_EX)      # do not disturb a measurement of another worktree
 with tempfile.TemporaryDirectory(dir="/var/tmp") as d:
-    subprocess.run(["./terrain-waves", "render", f"{d}/f", *TIMES], check=True)
+    subprocess.run(["build/src/boardmarkedd", "render", f"{d}/f", *TIMES], check=True)
     for t in TIMES:
         a = np.asarray(Image.open(f"{gold}/f-{t}.png").convert("RGB")).astype(np.int16)
         b = np.asarray(Image.open(f"{d}/f-{t}.ppm")).astype(np.int16)

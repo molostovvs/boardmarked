@@ -1,0 +1,23 @@
+wayland_scanner = find_program(scanner.get_variable('wayland_scanner'))
+protocol_sources = []
+foreach xml : [meson.project_source_root() / 'protocol/wlr-layer-shell-unstable-v1.xml', protocols / 'stable/xdg-shell/xdg-shell.xml']
+  name = fs.stem(xml)
+  protocol_sources += custom_target(name + '-protocol.c', input: xml, output: name + '-protocol.c',
+    command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+  protocol_sources += custom_target(name + '-client-protocol.h', input: xml, output: name + '-client-protocol.h',
+    command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+endforeach
+
+shaders = []
+foreach s : ['terrain.vert', 'terrain.frag', 'terrain_small.frag', 'terrain_post.frag', 'full.vert']
+  shaders += custom_target(s, input: 'shaders' / s, output: s + '.inc', depfile: s + '.d',
+    command: [glslc, '-O', '--target-env=vulkan1.3', '-mfmt=num', '-MD', '-MF', '@DEPFILE@', '-o', '@OUTPUT@', '@INPUT@'])
+endforeach
+
+tomlc17 = static_library('tomlc17', '../third_party/tomlc17/tomlc17.c', c_args: '-w')
+toml = declare_dependency(link_with: tomlc17, include_directories: include_directories('../third_party/tomlc17'))
+
+boardmarkedd = executable('boardmarkedd', 'main.c', 'terrain.c', 'vk.c', protocol_sources, shaders,
+  c_args: ['-DDATA_DIR="@0@"'.format(data_dir)],
+  dependencies: [toml, dependency('wayland-client'), dependency('vulkan'), cc.find_library('m')],
+  install: true)

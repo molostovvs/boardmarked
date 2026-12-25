@@ -1,7 +1,7 @@
-// Prototype: animated terrain wallpaper.
-//   terrain-waves render OUT_PREFIX T...  render frames offscreen to PPM files
-//   terrain-waves bench                   GPU and CPU time per offscreen frame
-//   terrain-waves run [FPS] [SECONDS]     layer-shell background
+// boardmarkedd, the wallpaper daemon.
+//   boardmarkedd render OUT_PREFIX T...  render frames offscreen to PPM files
+//   boardmarkedd bench                   GPU and CPU time per offscreen frame
+//   boardmarkedd run [FPS] [SECONDS]     layer-shell background
 #define _GNU_SOURCE
 #include <glob.h>
 #include <poll.h>
@@ -13,10 +13,10 @@
 #include <time.h>
 #include <unistd.h>
 #include <wayland-client.h>
-#include "terrain.h"
+#include "scene.h"
 #include "vk.h"
 #define namespace namespace_
-#include "layer-shell.h"
+#include "wlr-layer-shell-unstable-v1-client-protocol.h"
 #undef namespace
 
 static int W = 3440, H = 1440;
@@ -27,9 +27,30 @@ static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
 
 static int by_value(const void *a, const void *b) { double d = *(double *)a - *(double *)b; return (d > 0) - (d < 0); }
 
-static void draw(int output, double t) {
-    terrain_set_time(output, t);
-    vk_submit(output);
+static struct output out;
+static struct scene *scene;
+
+static void open_scene(void) {
+    static struct scene_info info;
+    char error[1024];
+    const char *data = getenv("BOARDMARKED_DATA");
+    snprintf(info.dir, sizeof info.dir, "%s/scenes/terrain", data ? data : DATA_DIR);
+    if (!(scene = terrain_scene.open(&info, error, sizeof error))) die(error);
+}
+
+static void start(void) {
+    vk_open_output(&out, W, H);
+    scene->type->start(scene, &out);
+}
+
+static void stop(void) {
+    vk_close_output(&out);
+    scene->type->stop(scene);
+}
+
+static void draw(int image, double t) {
+    scene->type->frame(scene, image, &(struct moment){.seconds = t});
+    vk_submit(&out, image);
 }
 
 static void write_ppm(const char *name, const uint8_t *bgra) {
@@ -47,18 +68,18 @@ static void write_ppm(const char *name, const uint8_t *bgra) {
 }
 
 static int offscreen(int argc, char **argv) {
-    vk_open(NULL, NULL);
-    terrain_open();
-    terrain_start(W, H);
+    vk_open(NULL);
+    open_scene();
+    start();
     if (!strcmp(argv[1], "render")) {
         uint8_t *px;
         VkBuffer b = vk_buffer((VkDeviceSize)W * H * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
         vk_map(b, (void **)&px);
         for (int i = 3; i < argc; i++) {
             char name[512];
-            draw(vk_acquire(), atof(argv[i]));
+            draw(vk_acquire(&out), atof(argv[i]));
             VkCommandBuffer c = vk_begin_once();
-            vk_read_output(c, b);
+            vk_read(&out, c, b);
             vk_end_once(c);
             snprintf(name, sizeof name, "%s-%s.ppm", argv[2], argv[i]);
             write_ppm(name, px);
@@ -69,8 +90,8 @@ static int offscreen(int argc, char **argv) {
     static double gpu[N], cpu[N];
     for (int i = -WARM; i < N; i++) {
         double a = now();
-        draw(vk_acquire(), (i + WARM) / 30.0);
-        double b = now(), ms = vk_wait(0);
+        draw(vk_acquire(&out), (i + WARM) / 30.0);
+        double b = now(), ms = vk_wait(&out, 0);
         if (i >= 0) { gpu[i] = ms; cpu[i] = (b - a) * 1e3; }
     }
     qsort(gpu, N, sizeof *gpu, by_value);
@@ -189,25 +210,26 @@ static int run(double fps, double seconds) {
     wl_surface_commit(surf);
     while (!configured) wl_display_roundtrip(wl);
 
-    vk_open(wl, surf);
-    terrain_open();
+    vk_open(wl);
+    out.surface = vk_surface(wl, surf);
+    open_scene();
     int w = W, h = H;
-    terrain_start(w, h);
+    start();
 
     if (!getenv("NO_PAUSE")) find_hyprland(wl);
     update_hidden();
     struct pollfd pfd[2] = {{wl_display_get_fd(wl), POLLIN, 0}, {events, POLLIN, 0}};
     double period = 1 / fps, next = now() + period;
-    int first = vk_acquire();
+    int first = vk_acquire(&out);
     if (first >= 0) draw(first, 0);     // a first frame even when hidden, so the layer is never empty
-    if (hidden) terrain_stop();
-    double start = now(), report = start, t = 0;
+    if (hidden) stop();
+    double begun = now(), report = begun, t = 0;
     int frames = 0, skipped = 0;
-    while (seconds <= 0 || now() - start < seconds) {
+    while (seconds <= 0 || now() - begun < seconds) {
         while (wl_display_prepare_read(wl)) wl_display_dispatch_pending(wl);
         wl_display_flush(wl);
         double wait = hidden ? 3600 : next - now();
-        if (seconds > 0) wait = fmin(wait, start + seconds - now());
+        if (seconds > 0) wait = fmin(wait, begun + seconds - now());
         wait = fmax(wait, 0);
         pfd[0].events = hidden ? POLLIN : 0;    // while drawing, Wayland events wait for the next frame
         ppoll(pfd, 2, &(struct timespec){wait, fmod(wait, 1) * 1e9}, NULL);
@@ -223,26 +245,28 @@ static int run(double fps, double seconds) {
             int was = hidden;
             update_hidden();
             pfd[1].fd = events;
-            if (!was && hidden) terrain_stop();    // Hyprland keeps showing the last frame
+            if (!was && hidden) stop();    // Hyprland keeps showing the last frame
             if (was && !hidden) {
-                terrain_start(w = W, h = H);
+                w = W, h = H;
+                start();
                 waiting = 0;
                 next = woke;
             }
         }
         if (!hidden && woke >= next) {
             next += period * (1 + floor((woke - next) / period));
-            if (vk.stale || w != W || h != H) {
-                terrain_stop();
-                terrain_start(w = W, h = H);
+            if (out.stale || w != W || h != H) {
+                stop();
+                w = W, h = H;
+                start();
                 waiting = 0;            // a failed present never commits, so its frame callback never comes
             }
-            int output = waiting ? -1 : vk_acquire();
-            if (output < 0) skipped++;
+            int image = waiting ? -1 : vk_acquire(&out);
+            if (image < 0) skipped++;
             else {
                 waiting = 1;
                 wl_callback_add_listener(wl_surface_frame(surf), &cb_l, NULL);
-                draw(output, t);
+                draw(image, t);
                 t += period;            // a hidden wallpaper resumes where it stopped
                 frames++;
             }
@@ -259,5 +283,5 @@ int main(int argc, char **argv) {
     if (argc > 3 && !strcmp(argv[1], "render")) return offscreen(argc, argv);
     if (argc > 1 && !strcmp(argv[1], "bench")) return offscreen(argc, argv);
     if (argc > 1 && !strcmp(argv[1], "run")) return run(argc > 2 ? atof(argv[2]) : 30, argc > 3 ? atof(argv[3]) : 0);
-    die("usage: terrain-waves render PREFIX T... | bench | run [FPS] [SECONDS]");
+    die("usage: boardmarkedd render PREFIX T... | bench | run [FPS] [SECONDS]");
 }

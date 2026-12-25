@@ -1,6 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
-#include "line.glsl"
+#include "terrain_line.glsl"
 // The full-size terrain and the final picture in one pass.
 layout(set = 1, binding = 0) uniform sampler2D glow;   // r: out of focus terrain, g: light around bright terrain
 layout(location = 0) out vec4 o;

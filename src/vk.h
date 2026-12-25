@@ -6,7 +6,7 @@
 struct wl_display;
 struct wl_surface;
 
-enum { MAX_OUTPUTS = 8 };
+enum { MAX_IMAGES = 8 };
 
 struct image {
     VkFormat format;
@@ -28,18 +28,32 @@ struct pipeline {
 extern struct vk {
     VkDevice dev;
     VkQueue queue;
-    uint32_t count;                // output images: a swapchain, or one offscreen image without a surface
-    struct image out[MAX_OUTPUTS];
-    int stale;                     // the swapchain no longer fits the surface, open the outputs again
 } vk;
+
+// What a scene draws to: the swapchain of one monitor, or one offscreen image.
+struct output {
+    VkSurfaceKHR surface;          // NULL: offscreen
+    uint32_t count;
+    struct image image[MAX_IMAGES];
+    int stale;                     // the swapchain no longer fits the surface, open the output again
+
+    // private to vk.c
+    VkSwapchainKHR swapchain;
+    VkDeviceMemory memory;
+    VkCommandBuffer cmd[MAX_IMAGES];
+    VkFence done[MAX_IMAGES];      // the GPU finished the last submission of this image
+    VkSemaphore acquired[MAX_IMAGES + 1], rendered[MAX_IMAGES];
+    VkQueryPool stamps;
+};
 
 _Noreturn void die(const char *message);
 #define VK(call) vk_check(call, #call)
 void vk_check(VkResult result, const char *call);
 
-void vk_open(struct wl_display *display, struct wl_surface *surface);   // both NULL: offscreen
-void vk_open_outputs(uint32_t w, uint32_t h);
-void vk_close_outputs(void);       // the compositor keeps showing the last frame
+void vk_open(struct wl_display *display);   // NULL: only offscreen outputs
+VkSurfaceKHR vk_surface(struct wl_display *display, struct wl_surface *surface);
+void vk_open_output(struct output *o, uint32_t w, uint32_t h);
+void vk_close_output(struct output *o);     // waits for the GPU; the compositor keeps showing the last frame
 
 VkBuffer vk_buffer(VkDeviceSize size, VkBufferUsageFlags usage);
 // One block for all of them, because the NVIDIA driver rounds every block up to 2 MiB. The buffer may be NULL.
@@ -50,13 +64,13 @@ VkPipeline vk_pipeline(const struct pipeline *p);
 
 VkCommandBuffer vk_begin_once(void);
 void vk_end_once(VkCommandBuffer c);     // submits, waits, and makes the copies visible
-VkCommandBuffer vk_begin(uint32_t output);   // the commands that draw this output, recorded once
-void vk_end(uint32_t output);
+VkCommandBuffer vk_begin(struct output *o, uint32_t image);   // the commands that draw this image, recorded once
+void vk_end(struct output *o, uint32_t image);
 void vk_label(VkCommandBuffer c, const char *name);   // starts a named group for debugging tools, NULL ends it
 void vk_barrier(VkCommandBuffer c, VkImage image, VkImageLayout from, VkImageLayout to);
 void vk_begin_rendering(VkCommandBuffer c, const struct image *target, VkAttachmentLoadOp load);   // clears to 0
 
-int vk_acquire(void);              // an output that the GPU and the compositor no longer use, or -1
-void vk_submit(uint32_t output);
-double vk_wait(uint32_t output);   // waits for an offscreen output, returns its GPU time in ms
-void vk_read_output(VkCommandBuffer c, VkBuffer to);   // copies the drawn offscreen output
+int vk_acquire(struct output *o);  // an image that the GPU and the compositor no longer use, or -1
+void vk_submit(struct output *o, uint32_t image);
+double vk_wait(struct output *o, uint32_t image);          // waits for an offscreen image, returns its GPU time in ms
+void vk_read(struct output *o, VkCommandBuffer c, VkBuffer to);   // copies the drawn offscreen image

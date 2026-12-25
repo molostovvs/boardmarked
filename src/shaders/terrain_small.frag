@@ -1,6 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
-#include "line.glsl"
+#include "terrain_line.glsl"
 // The light of the terrain, averaged over a pixel of the 1/4 size image. The glow starts from it.
 layout(location = 0) out vec4 o;
 

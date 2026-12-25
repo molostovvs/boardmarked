@@ -1,6 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
-#include "grid.h"
+#include "terrain_grid.h"
 // One vertex per (screen column, depth step); the wave is just 4 texture layers sliding over each other.
 layout(binding = 0) uniform Frame { vec4 off[2]; };   // layer drift, in texture units, already wrapped to 0..1
 layout(binding = 1) uniform sampler2D layers;

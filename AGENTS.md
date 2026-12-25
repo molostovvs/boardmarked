@@ -1,0 +1,30 @@
+# boardmarked
+
+Animated wallpaper for Wayland compositors with wlr-layer-shell. The point of the project is a low cost: every
+change has to keep GPU time, video memory, RAM, CPU and wakeups at or below what they were.
+
+- `src/` — `boardmarkedd`, the daemon, in C: Vulkan 1.3, Wayland, nothing else. `vk.h` is the only file that knows
+  swapchains, `scene.h` is the interface of an engine, `terrain.c` is one.
+- `scenes/` — the scenes that come with boardmarked.
+- `crates/` — Rust: `boardmarked` (library), `boardmarked-cli` (the `boardmarked` command and its MCP server),
+  `boardmarked-gui`.
+- `docs/config.md`, `docs/scenes.md`, `docs/ipc.md` — the formats. They are the contract between the parts: change
+  the document and every reader of the format in the same commit.
+
+The config file is the only state. Programs write settings there; the daemon only reads it.
+
+## Build and test
+
+```sh
+meson setup build
+ninja -C build
+BOARDMARKED_DATA=$PWD/build build/src/boardmarkedd run
+```
+
+## Rules
+
+- A covered wallpaper submits no frames and frees its images. A visible one never wakes up more than once per frame.
+- Animation time comes from the frames drawn, not from the clock, so a hidden scene continues where it stopped.
+- `terrain` has an approved look. `tests/look.py` compares it with reference frames.
+- Ship only shaders written for this project, or under a license that allows it. The default license on Shadertoy
+  (CC BY-NC-SA 3.0) does not.

@@ -1,0 +1,6 @@
+name = "Terrain"
+description = "Thin lines over slow hills"
+author = "boardmarked"
+license = "AGPL-3.0-or-later"
+engine = "terrain"
+tags = ["lines", "calm"]
