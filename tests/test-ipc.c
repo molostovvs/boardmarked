@@ -148,7 +148,7 @@ static void watching(void) {
 static void one_daemon(void) {
     struct ipc second;
     CHECK(!ipc_open(&second, dir, error, sizeof error));
-    CHECK_STR(error, "boardmarkedd is already running; `boardmarked quit` ends it");
+    CHECK_STR(error, "boardmarkedd is already running; `pkill -x boardmarkedd` ends it");
     int fd = dial();                               // the first one still has its socket
     close(fd);
     CHECK(!turn());

@@ -55,4 +55,5 @@ quarter, at most once in three seconds.
 ## After a crash
 
 When the daemon or the graphics driver crashes, the scenes that were on the screen are not opened again until a file of
-the scene changes or a `reload` arrives. `error` says so, and `terrain` takes their place.
+the scene changes or a `reload` arrives, as after every change with the `boardmarked` command. `error` says so, and
+`terrain` takes their place.

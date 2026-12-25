@@ -5,6 +5,8 @@
 #include <string.h>
 #include <vulkan/vulkan_wayland.h>
 
+enum { TIMED_EVERY = 64 };      // frames
+
 struct vk vk;
 void (*vk_lost)(void);
 
@@ -206,12 +208,21 @@ void vk_open_output(struct output *o, uint32_t w, uint32_t h) {
         o->image[0] = (struct image){VK_FORMAT_B8G8R8A8_UNORM, w, h, 1, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, NULL, NULL};
         o->memory = vk_allocate(o->image, 1, NULL);
     }
-    VkQueryPoolCreateInfo qp = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = 2 * o->count};
+    VkQueryPoolCreateInfo qp = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = 2};
     VK(vkCreateQueryPool(vk.dev, &qp, NULL, &o->stamps));
-    o->drawn = 0;
+    o->frames = 0;
     VkCommandBufferAllocateInfo ai = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, .commandPool = pool, .commandBufferCount = o->count};
     for (int i = 0; i < 2; i++) VK(vkAllocateCommandBuffers(vk.dev, &ai, o->cmd[i]));
     o->variant = 0;
+    ai.commandBufferCount = 2;
+    VK(vkAllocateCommandBuffers(vk.dev, &ai, o->clock));
+    for (int i = 0; i < 2; i++) {
+        VkCommandBufferBeginInfo bi = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_SIMULTANEOUS_USE_BIT};
+        VK(vkBeginCommandBuffer(o->clock[i], &bi));
+        if (!i) vkCmdResetQueryPool(o->clock[i], o->stamps, 0, 2);
+        vkCmdWriteTimestamp2(o->clock[i], i ? VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT : VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, o->stamps, i);
+        VK(vkEndCommandBuffer(o->clock[i]));
+    }
     VkFenceCreateInfo fi = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, .flags = VK_FENCE_CREATE_SIGNALED_BIT};
     VkSemaphoreCreateInfo si = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
     for (uint32_t i = 0; i < o->count; i++) VK(vkCreateFence(vk.dev, &fi, NULL, &o->done[i]));
@@ -230,6 +241,7 @@ void vk_close_output(struct output *o) {
     }
     vkDestroyQueryPool(vk.dev, o->stamps, NULL);
     for (int i = 0; i < 2; i++) vkFreeCommandBuffers(vk.dev, pool, o->count, o->cmd[i]);
+    vkFreeCommandBuffers(vk.dev, pool, 2, o->clock);
     for (uint32_t i = 0; i < o->count; i++) vkDestroyFence(vk.dev, o->done[i], NULL);
     for (uint32_t i = 0; o->surface && i < o->count; i++) vkDestroySemaphore(vk.dev, o->rendered[i], NULL);
     for (uint32_t i = 0; o->surface && i <= o->count; i++) vkDestroySemaphore(vk.dev, o->acquired[i], NULL);
@@ -297,8 +309,6 @@ VkCommandBuffer vk_begin(struct output *o, uint32_t i) {
     VkCommandBufferBeginInfo bi = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     VkCommandBuffer c = o->cmd[o->variant][i];
     VK(vkBeginCommandBuffer(c, &bi));
-    vkCmdResetQueryPool(c, o->stamps, 2 * i, 2);
-    vkCmdWriteTimestamp2(c, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, o->stamps, 2 * i);
     return c;
 }
 
@@ -306,7 +316,6 @@ void vk_end(struct output *o, uint32_t i) {
     VkCommandBuffer c = o->cmd[o->variant][i];
     vk_barrier(c, o->image[i].image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                o->surface ? VK_IMAGE_LAYOUT_PRESENT_SRC_KHR : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-    vkCmdWriteTimestamp2(c, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, o->stamps, 2 * i + 1);
     VK(vkEndCommandBuffer(c));
 }
 
@@ -372,13 +381,17 @@ void vk_submit(struct output *o, uint32_t i) {
     VK(vkResetFences(vk.dev, 1, &o->done[i]));
     VkSemaphoreSubmitInfo wait = {VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO, .semaphore = o->acquired[i], .stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT};
     VkSemaphoreSubmitInfo signal = {VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO, .semaphore = o->rendered[i], .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT};
-    VkCommandBufferSubmitInfo ci = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, .commandBuffer = o->cmd[o->variant][i]};
+    // Timestamps make a frame about 2 % longer, so on a monitor only a few frames have them.
+    int timed = !o->surface || o->frames % TIMED_EVERY == 0;
+    o->frames++;
+    VkCommandBufferSubmitInfo ci[] = {{VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, .commandBuffer = o->clock[0]},
+                                      {VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, .commandBuffer = o->cmd[o->variant][i]},
+                                      {VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, .commandBuffer = o->clock[1]}};
     uint32_t semaphores = o->surface ? 1 : 0;
     VkSubmitInfo2 si = {VK_STRUCTURE_TYPE_SUBMIT_INFO_2, .waitSemaphoreInfoCount = semaphores, .pWaitSemaphoreInfos = &wait,
-                        .commandBufferInfoCount = 1, .pCommandBufferInfos = &ci, .signalSemaphoreInfoCount = semaphores, .pSignalSemaphoreInfos = &signal};
+                        .commandBufferInfoCount = timed ? 3 : 1, .pCommandBufferInfos = timed ? ci : ci + 1,
+                        .signalSemaphoreInfoCount = semaphores, .pSignalSemaphoreInfos = &signal};
     VK(vkQueueSubmit2(queue, 1, &si, o->done[i]));
-    o->drawn |= 1u << i;
-    o->last = i;
     if (!o->surface) return;
     VkPresentInfoKHR pi = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .waitSemaphoreCount = 1, .pWaitSemaphores = &o->rendered[i],
                            .swapchainCount = 1, .pSwapchains = &o->swapchain, .pImageIndices = &i};
@@ -392,14 +405,9 @@ double vk_wait(struct output *o, uint32_t i) {
 }
 
 double vk_gpu_ms(struct output *o) {
-    for (uint32_t k = 0; k < o->count; k++) {
-        uint32_t i = (o->last + k) % o->count;
-        uint64_t t[2];
-        if (o->drawn >> i & 1 && vkGetFenceStatus(vk.dev, o->done[i]) == VK_SUCCESS &&
-            vkGetQueryPoolResults(vk.dev, o->stamps, 2 * i, 2, sizeof t, t, sizeof *t, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS)
-            return (t[1] - t[0]) * ns_per_stamp * 1e-6;
-    }
-    return -1;
+    uint64_t t[2];
+    if (!o->frames || vkGetQueryPoolResults(vk.dev, o->stamps, 0, 2, sizeof t, t, sizeof *t, VK_QUERY_RESULT_64_BIT) != VK_SUCCESS) return -1;
+    return (t[1] - t[0]) * ns_per_stamp * 1e-6;
 }
 
 void vk_read(struct output *o, VkCommandBuffer c, VkBuffer to) {

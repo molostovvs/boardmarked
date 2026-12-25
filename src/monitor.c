@@ -213,7 +213,7 @@ static bool begin(struct monitor *m, const char *name) {
         ok = false;
     }
     if (ok && crash_blames(name)) {
-        snprintf(o->error, sizeof o->error, "%s: the daemon or the graphics driver crashed with this scene; `boardmarked reload` tries it again", name);
+        snprintf(o->error, sizeof o->error, "%s: the daemon or the graphics driver crashed with this scene; `boardmarked use %s` tries it again", name, name);
         ok = false;
     }
     pthread_t thread;

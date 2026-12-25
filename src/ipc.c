@@ -28,7 +28,7 @@ bool ipc_open(struct ipc *s, const char *runtime_dir, char *error, size_t size) 
         return false;
     }
     if (flock(fd, LOCK_EX | LOCK_NB)) {
-        snprintf(error, size, "boardmarkedd is already running; `boardmarked quit` ends it");
+        snprintf(error, size, "boardmarkedd is already running; `pkill -x boardmarkedd` ends it");
         close(fd);
         return false;
     }
