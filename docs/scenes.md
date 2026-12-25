@@ -2,7 +2,7 @@
 
 A scene is a directory with a `scene.toml` and its shaders. boardmarked looks for scene `orbits` in this order:
 
-1. `$XDG_DATA_HOME/boardmarked/scenes/orbits` — your scenes and imports
+1. `$XDG_DATA_HOME/boardmarked/scenes/orbits` — your scenes
 2. `<install prefix>/share/boardmarked/scenes/orbits` — the scenes that come with boardmarked
 
 The id is the directory name: lowercase letters, digits and `-`. Saving a file of the scene on screen reloads it. A

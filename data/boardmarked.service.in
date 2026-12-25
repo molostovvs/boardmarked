@@ -1,0 +1,27 @@
+[Unit]
+Description=Animated wallpaper
+Documentation=man:boardmarkedd(1) man:boardmarked(5)
+PartOf=graphical-session.target
+After=graphical-session.target
+AssertEnvironment=WAYLAND_DISPLAY
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+ExecStart=@bindir@/boardmarkedd
+Restart=on-failure
+RestartSec=2
+Slice=background.slice
+
+NoNewPrivileges=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=graphical-session.target

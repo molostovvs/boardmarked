@@ -16,6 +16,8 @@ fps = 30               # frames per second, 0 for a still picture
 pause = "covered"      # stop drawing when: "covered" any window is on the workspace, "fullscreen", or "never"
 ```
 
+The window of boardmarked itself does not count as `"covered"` while it is the only one on its workspace.
+
 boardmarked follows symlinks, so the file can live in a dotfiles repository.
 
 `fps` is optional here in a second way: when it is not set, each scene uses the rate its author chose.

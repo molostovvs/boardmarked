@@ -2,14 +2,14 @@ mod actions;
 mod cli;
 mod mcp;
 
-use std::io::{self, IsTerminal, Read, Write};
+use std::io::{self, Write};
 use std::process::ExitCode;
 use std::{fs, process};
 
 use boardmarked::ipc::{self, Status};
 use boardmarked::render::Check;
 use boardmarked::scenes::{self, Param, ParamValue};
-use boardmarked::{Config, Dirs, Error, Result, Scene, Value, files, shadertoy};
+use boardmarked::{Config, Dirs, Error, Result, Scene, Value, files};
 use clap::Parser;
 use cli::{Cli, Command};
 use serde::Serialize;
@@ -44,8 +44,9 @@ fn run(dirs: &Dirs, command: Command) -> Result<ExitCode> {
             let width = list.scenes.iter().map(|scene| scene.id.len()).max().unwrap_or(0);
             for scene in &list.scenes {
                 let about = scene.description.as_ref().unwrap_or(&scene.name);
-                let own = if scene.user { "  (yours)" } else { "" };
-                print(&format!("{:width$}  {about}{own}\n", scene.id));
+                let own = if scene.user { "yours, " } else { "" };
+                let license = license(scene.license.as_deref());
+                print(&format!("{:width$}  {about}  ({own}license: {license})\n", scene.id));
             }
             for broken in &list.broken {
                 eprintln!("error: {}: {}", broken.id, broken.error);
@@ -61,7 +62,7 @@ fn run(dirs: &Dirs, command: Command) -> Result<ExitCode> {
             print_scene(&scene, &settings);
         }
         Command::Use { scenes, output } => {
-            let scenes = scenes.iter().map(|name| absolute(name)).collect::<Result<Vec<_>>>()?;
+            let scenes = scenes.iter().map(|name| absolute_unless_id(name)).collect::<Result<Vec<_>>>()?;
             let value = match scenes.as_slice() {
                 [one] => Value::from(one.clone()),
                 many => Value::from_iter(many.iter().cloned()),
@@ -71,7 +72,7 @@ fn run(dirs: &Dirs, command: Command) -> Result<ExitCode> {
                 None => "scene".into(),
             };
             let status = actions::change(dirs, |config| config.set(&key, value))?;
-            let code = after_change(status.as_ref());
+            let code = report_change(status.as_ref());
             if let (None, Some(status)) = (output, &status) {
                 let config = Config::load(dirs)?;
                 for output in &status.outputs {
@@ -85,7 +86,7 @@ fn run(dirs: &Dirs, command: Command) -> Result<ExitCode> {
         }
         Command::Set { key, value } => {
             let status = actions::change(dirs, |config| config.set(&key, value))?;
-            return Ok(after_change(status.as_ref()));
+            return Ok(report_change(status.as_ref()));
         }
         Command::Unset { key } => {
             let mut was_set = false;
@@ -96,7 +97,7 @@ fn run(dirs: &Dirs, command: Command) -> Result<ExitCode> {
             if !was_set {
                 eprintln!("{key} was not set");
             }
-            return Ok(after_change(status.as_ref()));
+            return Ok(report_change(status.as_ref()));
         }
         Command::Get { key: None, json } => {
             let config = Config::load(dirs)?;
@@ -115,7 +116,7 @@ fn run(dirs: &Dirs, command: Command) -> Result<ExitCode> {
                 return Ok(ExitCode::SUCCESS);
             }
             match value {
-                Some(value) => print(&format!("{}\n", plain(&value))),
+                Some(value) => print(&format!("{}\n", without_quotes(&value))),
                 None => return Err(Error::new(format!("{key} is not set: each scene uses its own rate"))),
             }
         }
@@ -142,79 +143,20 @@ fn run(dirs: &Dirs, command: Command) -> Result<ExitCode> {
             }
             return Ok(if check.ok { ExitCode::SUCCESS } else { ExitCode::FAILURE });
         }
-        Command::Preview { scene, output, size, at, param } => {
+        Command::Preview { scene, output, size, at, compare, param } => {
             let scene = find(dirs, &scene)?;
+            let other = compare.map(|name| find(dirs, &name)).transpose()?;
+            let scenes: Vec<_> = std::iter::once(&scene).chain(&other).collect();
             let params: Vec<_> = param.into_iter().map(|(name, value)| (name, Value::from(value))).collect();
-            let picture = actions::preview(dirs, &scene, size, at, &params)?;
+            let picture = actions::preview(dirs, &scenes, size, &at, &params)?;
             let output = output.unwrap_or_else(|| format!("{}.png", scene.id).into());
             files::write(&output, &picture)?;
             print(&format!("{}\n", output.display()));
         }
-        Command::Import(options) => return import(dirs, options),
+        Command::Guide => print(&actions::guide()),
         Command::Mcp => mcp::serve(dirs.clone())?,
     }
     Ok(ExitCode::SUCCESS)
-}
-
-fn import(dirs: &Dirs, options: cli::Import) -> Result<ExitCode> {
-    if options.bookmarklet {
-        print(&format!("{}\n", shadertoy::bookmarklet()));
-        eprintln!(
-            "Save this line as the address of a bookmark; `boardmarked import --bookmarklet | wl-copy` copies it.\n\
-             Then open a shader on shadertoy.com, click the bookmark and run `boardmarked import --clipboard --use`."
-        );
-        return Ok(ExitCode::SUCCESS);
-    }
-    let name = options.name.as_deref();
-    let shaders = match options.source.as_deref() {
-        None => shadertoy::load(dirs, &clipboard()?, name)?,
-        Some("-") => {
-            if io::stdin().is_terminal() {
-                eprintln!("Paste the shader and end it with Ctrl+D.");
-            }
-            let mut text = String::new();
-            io::stdin().read_to_string(&mut text).map_err(|error| Error::new(format!("cannot read stdin: {error}")))?;
-            shadertoy::load(dirs, &text, name)?
-        }
-        Some(source) => shadertoy::load(dirs, source, name)?,
-    };
-    let imports = actions::import(dirs, &shaders)?;
-    let works = imports.iter().all(|import| import.check.as_ref().is_none_or(|check| check.ok));
-    if options.json.json {
-        print_json(&imports);
-    } else {
-        for import in &imports {
-            let scene = &import.scene;
-            print(&format!("{}  {}\nlicense: {}\n", scene.id, scene.dir.display(), scene.license));
-            for note in &scene.notes {
-                print(&format!("note: {note}\n"));
-            }
-            match (&import.check, &import.check_failed) {
-                (Some(check), _) => print_check(check),
-                (None, error) => eprintln!("not checked: {}", error.as_deref().unwrap_or_default()),
-            }
-        }
-    }
-    if options.show && works {
-        let ids: Vec<_> = imports.iter().map(|import| import.scene.id.clone()).collect();
-        return run(dirs, Command::Use { scenes: ids, output: None });
-    }
-    if !works {
-        eprintln!("The scene is saved but does not work yet; correct its files and run `boardmarked check` on it.");
-        return Ok(ExitCode::FAILURE);
-    }
-    Ok(ExitCode::SUCCESS)
-}
-
-fn clipboard() -> Result<String> {
-    let output = process::Command::new("wl-paste")
-        .args(["--no-newline", "--type", "text"])
-        .output()
-        .map_err(|error| Error::new(format!("cannot start wl-paste ({error}); install wl-clipboard")))?;
-    match output.status.success() {
-        true => Ok(String::from_utf8_lossy(&output.stdout).into_owned()),
-        false => Err(Error::new("there is no text in the clipboard; click the bookmark on the shader page first")),
-    }
 }
 
 fn control(dirs: &Dirs, action: &str, output: Option<String>) -> Result<ExitCode> {
@@ -222,8 +164,7 @@ fn control(dirs: &Dirs, action: &str, output: Option<String>) -> Result<ExitCode
     print_status(&ipc::request(dirs, &request)?)
 }
 
-/// Says what became of a change that is saved.
-fn after_change(status: Option<&Status>) -> ExitCode {
+fn report_change(status: Option<&Status>) -> ExitCode {
     let Some(status) = status else {
         eprintln!("Saved. boardmarked is not running; start it with `boardmarkedd`.");
         return ExitCode::SUCCESS;
@@ -236,11 +177,10 @@ fn after_change(status: Option<&Status>) -> ExitCode {
 }
 
 fn find(dirs: &Dirs, name: &str) -> Result<Scene> {
-    scenes::find(dirs, &absolute(name)?)
+    scenes::find(dirs, &absolute_unless_id(name)?)
 }
 
-/// The config and the daemon only know absolute paths. A name without a slash is an id.
-fn absolute(name: &str) -> Result<String> {
+fn absolute_unless_id(name: &str) -> Result<String> {
     if !name.contains('/') {
         return Ok(name.into());
     }
@@ -253,8 +193,7 @@ fn toml_key(name: &str) -> String {
     if bare { name.into() } else { Value::from(name).to_string() }
 }
 
-/// A string without its quotes, as a shell script wants it.
-fn plain(value: &Value) -> String {
+fn without_quotes(value: &Value) -> String {
     match value.as_str() {
         Some(text) => text.to_owned(),
         None => value.to_string().trim().to_owned(),
@@ -282,12 +221,11 @@ fn print_status(status: &Status) -> Result<ExitCode> {
 
 fn print_scene(scene: &Scene, settings: &boardmarked::config::SceneSettings) {
     let mut text = format!("{}  {}\n", scene.id, scene.name);
-    let source = scene.source.as_ref();
     for (label, value) in [
-        ("", scene.description.as_ref()),
-        ("author: ", scene.author.as_ref()),
-        ("license: ", scene.license.as_ref()),
-        ("source: ", source),
+        ("", scene.description.as_deref()),
+        ("author: ", scene.author.as_deref()),
+        ("license: ", Some(license(scene.license.as_deref()))),
+        ("source: ", scene.source.as_deref()),
     ] {
         if let Some(value) = value {
             text += &format!("{label}{value}\n");
@@ -307,6 +245,10 @@ fn print_scene(scene: &Scene, settings: &boardmarked::config::SceneSettings) {
         text += &format!("{prefix}.params.{} = {value}  # {}\n", param.name, about(param));
     }
     print(&text);
+}
+
+fn license(license: Option<&str>) -> &str {
+    license.filter(|license| !license.trim().is_empty()).unwrap_or("unknown")
 }
 
 fn about(param: &Param) -> String {
@@ -348,7 +290,6 @@ fn print_json(value: &impl Serialize) {
     print(&format!("{}\n", serde_json::to_string_pretty(value).expect("plain data")));
 }
 
-/// `println!` panics when the reader of a pipe, for example `head`, ends first.
 fn print(text: &str) {
     if io::stdout().write_all(text.as_bytes()).is_err() {
         process::exit(0);

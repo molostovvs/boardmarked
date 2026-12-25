@@ -59,7 +59,9 @@ void vk_open(struct wl_display *display) {
     const char *ie[] = {VK_EXT_DEBUG_UTILS_EXTENSION_NAME, VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME};
     VkInstanceCreateInfo ici = {VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo = &app,
                                 .enabledExtensionCount = display ? 3 : 1, .ppEnabledExtensionNames = ie};
-    if (vkCreateInstance(&ici, NULL, &instance) != VK_SUCCESS) die("no Vulkan driver that can draw to Wayland");
+    if (vkCreateInstance(&ici, NULL, &instance) != VK_SUCCESS)
+        die("no Vulkan driver that can draw to Wayland. Install the one for your graphics card: vulkan-radeon, vulkan-intel or "
+            "nvidia-utils on Arch, mesa-vulkan-drivers on Fedora, Debian and Ubuntu");
     VkPhysicalDevice d[16];
     uint32_t n = 16;
     if (vkEnumeratePhysicalDevices(instance, &n, d) < 0) n = 0;    // an error when a driver finds none of its devices

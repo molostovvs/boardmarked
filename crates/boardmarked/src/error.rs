@@ -4,10 +4,8 @@ use std::path::Path;
 
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// What is wrong and what to do about it, ready for the user.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Error {
-    /// No daemon listens on the socket.
     NotRunning,
     Message(String),
 }
@@ -29,15 +27,13 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// `config.toml, line 3: message`
 pub(crate) fn toml_error(path: &Path, text: &str, message: &str, span: Option<Range<usize>>) -> Error {
     let line = span.and_then(|span| text.get(..span.start)).map(|before| before.matches('\n').count() + 1);
     let line = line.map(|line| format!(", line {line}")).unwrap_or_default();
-    // The parser puts what it expected on a second line.
-    Error::new(format!("{}{line}: {}", path.display(), message.replace('\n', ", ")))
+    let message_on_one_line = message.replace('\n', ", ");
+    Error::new(format!("{}{line}: {message_on_one_line}", path.display()))
 }
 
-/// `return err!("no scene {id}")`
 macro_rules! err {
     ($($arg:tt)*) => { Err($crate::Error::Message(format!($($arg)*))) };
 }

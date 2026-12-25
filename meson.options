@@ -1,0 +1,1 @@
+option('gui', type: 'boolean', value: true, description: 'Build boardmarked-gui, the window for scenes and settings')
