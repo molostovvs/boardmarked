@@ -80,7 +80,7 @@ list that the user made: note its old value first, and tell the user.
 
 | The picture has | Build it as |
 |---|---|
-| lines, curves, dots, stars, particles, polygons | shapes. A curve is one instance: a strip of 100 to 300 segments, a bit higher than its bright part |
+| lines, curves, dots, stars, particles, polygons | shapes. A curve is one instance: a strip of 200 to 900 segments, a bit higher than its bright part |
 | shapes with a wide glow | the bright part as shapes, the rest of the light per pixel in a buffer with `scale = 0.1`: see below |
 | a height field, waves, a smooth warped pattern | a grid of cells about 12 pixels wide: the expensive function in the vertex shader, the sharp part per pixel |
 | fog, clouds, glow, anything soft | per pixel into a buffer with `scale = 0.25` to `0.5`, enlarged by a last pass |
