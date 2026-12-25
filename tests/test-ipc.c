@@ -117,6 +117,36 @@ static void lazy_clients(void) {
     CHECK(!turn() && wake() == INFINITY);
 }
 
+static void a_watcher_stays_without_wakeups_until_it_leaves(void) {
+    int fd = dial();
+    say(fd, "watch\n");
+    struct client *c = turn();
+    CHECK(c != NULL);
+    if (!c) return;
+    c->watching = true;
+    char text[16] = "";
+    for (int i = 0; i < 2; i++) {
+        ipc_tell(c, "{}\n");
+        CHECK(recv(fd, text, sizeof text, MSG_DONTWAIT) == 3);
+        now += 10;
+        CHECK(!turn() && wake() == INFINITY);
+    }
+    close(fd);
+    CHECK(!turn() && c->fd < 0);
+}
+
+static void a_watcher_that_does_not_read_is_dropped(void) {
+    int fd = dial();
+    say(fd, "watch\n");
+    struct client *c = turn();
+    CHECK(c != NULL);
+    if (!c) return;
+    c->watching = true;
+    for (int i = 0; i < 1000000 && c->fd >= 0; i++) ipc_tell(c, "{}\n");
+    CHECK(c->fd < 0);
+    close(fd);
+}
+
 static void one_daemon(void) {
     struct ipc second;
     CHECK(!ipc_open(&second, dir, error, sizeof error));
@@ -148,6 +178,8 @@ int main(void) {
     CHECK(ipc_open(&ipc, dir, error, sizeof error));
     requests();
     lazy_clients();
+    a_watcher_stays_without_wakeups_until_it_leaves();
+    a_watcher_that_does_not_read_is_dropped();
     one_daemon();
     return failures != 0;
 }

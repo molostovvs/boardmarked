@@ -1,5 +1,3 @@
-//! Runs the program itself, with a home directory of its own and stand-ins for the daemon.
-
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
@@ -32,8 +30,7 @@ impl Home {
         fs::read_to_string(self.0.join("config/boardmarked/config.toml")).unwrap_or_default()
     }
 
-    /// A `boardmarkedd` that finds every scene good and draws one red pixel.
-    fn with_renderer(self) -> Self {
+    fn with_daemon_that_draws_one_red_pixel(self) -> Self {
         let script = r#"#!/bin/sh
 case $1 in
 check) echo '{"ok": true, "gpu_ms": 9.5, "vram_mb": 2.0, "compile_ms": 80, "scale": 0.5, "errors": [], "warnings": []}' ;;
@@ -55,8 +52,7 @@ esac
             .env("XDG_CONFIG_HOME", self.0.join("config"))
             .env("XDG_DATA_HOME", self.0.join("data"))
             .env("XDG_RUNTIME_DIR", self.0.join("run"))
-            .env("BOARDMARKED_DATA", self.0.join("system"))
-            .env_remove("SHADERTOY_KEY");
+            .env("BOARDMARKED_DATA", self.0.join("system"));
         command
     }
 
@@ -86,6 +82,15 @@ fn a_change_is_saved_without_a_daemon() {
 }
 
 #[test]
+fn a_relative_xdg_directory_is_ignored() {
+    let home = Home::new("cli_relative_xdg");
+    let mut command = home.command(&["set", "fps", "20"]);
+    let output = command.env("XDG_CONFIG_HOME", "relative").env("HOME", &home.0).output().unwrap();
+    assert!(output.status.success());
+    assert_eq!(fs::read_to_string(home.0.join(".config/boardmarked/config.toml")).unwrap(), "fps = 20\n");
+}
+
+#[test]
 fn a_change_reports_what_the_daemon_says() {
     let home = Home::new("cli_daemon");
     let listener = UnixListener::bind(home.0.join("run/boardmarked.sock")).unwrap();
@@ -105,33 +110,6 @@ fn a_change_reports_what_the_daemon_says() {
     assert_eq!(home.config(), "scene = \"terrain\"\n");
 }
 
-#[test]
-fn an_import_measures_the_scene_and_shows_it() {
-    let home = Home::new("cli_import").with_renderer();
-    home.write("Slow Glow.frag", "void mainImage(out vec4 c, in vec2 p) { c = vec4(1.0); }\n");
-    let (output, text) = home.run(&["import", "Slow Glow.frag", "--use"]);
-    assert!(output.status.success() && text.contains("9.50 ms"), "{text}");
-    let scene = fs::read_to_string(home.0.join("data/boardmarked/scenes/slow-glow/scene.toml")).unwrap();
-    assert!(scene.contains("scale = 0.5\n"), "{scene}");
-    assert_eq!(home.config(), "scene = \"slow-glow\"\n");
-    let (_, text) = home.run(&["check", "slow-glow"]);
-    assert!(!text.contains("set scenes.slow-glow.scale"), "{text}");
-    home.write("data/boardmarked/scenes/slow-glow/scene.toml", &scene.replace("scale = 0.5\n", ""));
-    let (_, text) = home.run(&["check", "slow-glow"]);
-    assert!(text.contains("set scenes.slow-glow.scale 0.5"), "{text}");
-}
-
-#[test]
-fn a_link_without_a_key_leads_to_the_bookmark() {
-    let home = Home::new("cli_link");
-    let (output, text) = home.run(&["import", "https://www.shadertoy.com/view/XsXXDn"]);
-    assert!(output.status.code() == Some(1) && text.contains("import --bookmarklet"), "{text}");
-    let (output, _) = home.run(&["import", "--bookmarklet"]);
-    let address = String::from_utf8(output.stdout).unwrap();
-    assert!(address.starts_with("javascript:(async%20()") && address.trim_end().lines().count() == 1, "{address}");
-}
-
-/// Sends the requests one after another and returns the results, or the errors, in the same order.
 fn mcp(home: &Home, requests: &[(&str, Value)]) -> Vec<Value> {
     let mut server = home.command(&["mcp"]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
     let mut input = server.stdin.take().unwrap();
@@ -154,13 +132,48 @@ fn mcp(home: &Home, requests: &[(&str, Value)]) -> Vec<Value> {
     answers
 }
 
+#[test]
+fn a_preview_can_show_two_scenes_at_several_times() {
+    let home = Home::new("cli_grid").with_daemon_that_draws_one_red_pixel();
+    home.run(&["new", "glow"]);
+    let (output, text) =
+        home.run(&["preview", "glow", "--compare", "terrain", "--at", "1", "--at", "2.5", "--at", "3", "-o", "x.png"]);
+    assert!(output.status.success(), "{text}");
+    let png = fs::read(home.0.join("x.png")).unwrap();
+    let side = |at: usize| u32::from_be_bytes(png[at..at + 4].try_into().unwrap());
+    let (pixel, line) = (1, 4);
+    assert_eq!((side(16), side(20)), (2 * pixel + line, 3 * pixel + 2 * line));
+    let (output, text) = home.run(&["preview", "glow", "--compare", "no-such-scene"]);
+    assert!(output.status.code() == Some(1) && text.contains("no scene"), "{text}");
+}
+
+#[test]
+fn the_guide_has_the_skill_and_the_format() {
+    let home = Home::new("cli_guide");
+    let (_, text) = home.run(&["guide"]);
+    assert!(text.starts_with("# ") && text.contains("## The loop") && text.contains("## scene.toml"), "{text}");
+    let answers = mcp(&home, &[call("guide", json!({}))]);
+    assert_eq!(answers[1]["content"][0]["text"], text);
+    assert!(answers[0]["instructions"].as_str().unwrap().contains("call guide"));
+}
+
+#[test]
+fn a_scene_without_a_license_says_so() {
+    let home = Home::new("cli_license");
+    home.run(&["new", "glow"]);
+    let (_, text) = home.run(&["list"]);
+    assert!(text.contains("glow     Glow  (yours, license: unknown)"), "{text}");
+    let (_, text) = home.run(&["show", "glow"]);
+    assert!(text.contains("license: unknown"), "{text}");
+}
+
 fn call(tool: &str, arguments: Value) -> (&'static str, Value) {
     ("tools/call", json!({ "name": tool, "arguments": arguments }))
 }
 
 #[test]
 fn an_agent_can_make_a_scene_look_at_it_and_show_it() {
-    let home = Home::new("mcp_scene").with_renderer();
+    let home = Home::new("mcp_scene").with_daemon_that_draws_one_red_pixel();
     let files = json!({ "scene.toml": "name = \"Glow\"\nfrag = \"image.frag\"\n[params.size]\ntype = \"float\"\ndefault = 0.5\nmin = 0.0\nmax = 1.0\n",
         "image.frag": "void mainImage(out vec4 c, in vec2 p) { c = vec4(param_size); }\n" });
     let answers = mcp(
@@ -175,8 +188,7 @@ fn an_agent_can_make_a_scene_look_at_it_and_show_it() {
     );
     assert!(answers[0]["instructions"].as_str().unwrap().contains("wallpaper"));
     let tools: Vec<_> = answers[1]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    let expected =
-        "change_settings check_scene control import_shader list_scenes preview show_scene status write_scene";
+    let expected = "change_settings check_scene control guide list_scenes preview show_scene status write_scene";
     assert_eq!(tools.join(" "), expected);
     let text = |i: usize| answers[i]["content"][0]["text"].as_str().unwrap();
     assert!(text(2).contains("\"gpu_ms\":9.5"), "{}", text(2));
@@ -192,7 +204,7 @@ fn an_agent_can_make_a_scene_look_at_it_and_show_it() {
 
 #[test]
 fn an_agent_changes_all_settings_or_none_and_only_scene_files() {
-    let home = Home::new("mcp_refused").with_renderer();
+    let home = Home::new("mcp_refused").with_daemon_that_draws_one_red_pixel();
     let answers = mcp(
         &home,
         &[

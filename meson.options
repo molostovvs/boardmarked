@@ -1,1 +1,2 @@
 option('software_vulkan', type: 'string', value: '', description: 'ICD file of the software driver lavapipe for the tests; empty: look for the installed one')
+option('gui', type: 'boolean', value: true, description: 'Build boardmarked-gui, the window for scenes and settings')

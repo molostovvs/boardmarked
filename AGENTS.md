@@ -5,11 +5,13 @@ change has to keep GPU time, video memory, RAM, CPU and wakeups at or below what
 
 - `src/` — `boardmarkedd`, the daemon, in C: Vulkan 1.3, Wayland, nothing else. `vk.h` is the only file that knows
   swapchains, `scene.h` is the interface of an engine, `terrain.c` and `shader.c` are engines. `main.c` is the event
-  loop, `monitor.c` decides for one monitor what to draw and when.
+  loop, `monitor.c` decides for one monitor what to draw and when. `compile.c` turns the GLSL files of a scene into
+  SPIR-V with `glslc` and a cache, `spirv.c` makes the result safe to run.
 - `scenes/` — the scenes that come with boardmarked.
 - `crates/` — Rust: `boardmarked` (library), `boardmarked-cli` (the `boardmarked` command and its MCP server),
-  `boardmarked-gui`. `cargo run --example generate -- DIR` writes the shell completions and the man pages.
-- `skills/` — for agents of the users, not of this project.
+  `boardmarked-gui`. `generate.rs` writes the shell completions and the man pages; `boardmarked.5` comes from
+  `docs/config.md`, so write there only the Markdown it knows.
+- `skills/` — for agents of the users, not of this project. `boardmarked guide` and the MCP tool `guide` print it.
 - `docs/internals.md` — why the code does what looks pointless: driver and compositor traps.
 - `docs/config.md`, `docs/scenes.md`, `docs/ipc.md` — the formats. They are the contract between the parts: change
   the document and every reader of the format in the same commit.
@@ -24,9 +26,13 @@ ninja -C build
 meson test -C build
 BOARDMARKED_DATA=$PWD/build build/src/boardmarkedd
 cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
+tools/lint-comments.py
 ```
 
+`ninja` also builds the Rust programs, with a target directory of its own; `-Dgui=false` leaves out the window.
+
 Some of these tests need a GPU. `tests/look.py` and `tests/cover.py` need a desktop too: run them by hand.
+`SNAPSHOTS=DIR cargo test -p boardmarked-gui -- --ignored draws` draws the window in many states, without a desktop.
 
 ## Rules
 

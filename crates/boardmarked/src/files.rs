@@ -1,14 +1,13 @@
-//! Writing files so that no reader ever sees half of one.
-
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use crate::error::{Error, Result, err};
 
-/// Replaces the content of `path` in one step and creates its directory. A symlink stays: its target gets the content.
+const MAX_LINKS: usize = 40;
+
 pub fn write(path: &Path, content: &[u8]) -> Result<()> {
-    let target = follow(path)?;
+    let target = follow_links(path)?;
     let failed = |error: std::io::Error| Error::new(format!("cannot write {}: {error}", target.display()));
     let (Some(dir), Some(name)) = (target.parent(), target.file_name()) else {
         return err!("cannot write {}: not a file path", target.display());
@@ -30,10 +29,9 @@ pub fn write(path: &Path, content: &[u8]) -> Result<()> {
     })
 }
 
-/// Also follows a link to a file that does not exist yet, which `fs::canonicalize` cannot do.
-fn follow(path: &Path) -> Result<PathBuf> {
+fn follow_links(path: &Path) -> Result<PathBuf> {
     let mut path = path.to_path_buf();
-    for _ in 0..40 {
+    for _ in 0..MAX_LINKS {
         match fs::read_link(&path) {
             Ok(link) => path = path.parent().unwrap_or(Path::new("/")).join(link),
             Err(_) => return Ok(path),

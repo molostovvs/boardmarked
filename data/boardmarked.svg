@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <rect width="128" height="128" fill="#060707"/>
+  <g id="hills" fill="#060707" stroke-width="5">
+    <path stroke="#6d7673" d="M-8 44C38 44 52 18 76 18S104 44 136 44V140H-8Z"/>
+    <path stroke="#98a19d" d="M-8 66C32 66 46 30 70 30S102 66 136 66V140H-8Z"/>
+    <path id="chosen" stroke="#e3b061" stroke-width="7" d="M-8 90C28 90 40 50 64 50S98 90 136 90V140H-8Z"/>
+    <path stroke="#dfe4e1" d="M-8 112C24 112 36 78 58 78S94 112 136 112V140H-8Z"/>
+  </g>
+</svg>

@@ -1,6 +1,5 @@
 subdir('terrain')
-# Each of these has its shaders compiled into shaders.bin, so a user needs no glslc for them.
-shader_scenes = ['contours', 'drift', 'polyhedra']
-foreach id : shader_scenes
+scenes_with_shaders_bin = ['contours', 'drift', 'globe', 'harmonograph', 'knot', 'polyhedra']
+foreach id : scenes_with_shaders_bin
   subdir(id)
 endforeach

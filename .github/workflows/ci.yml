@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PACKAGES: >-
+    cargo clippy gcc glslc libasan libubsan mesa-vulkan-drivers meson python3-scipy rustfmt tar vulkan-loader-devel
+    wayland-devel wayland-protocols-devel zstd
+
+jobs:
+  comments:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out (actions/checkout v7.0.1)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get install -y --no-install-recommends python3-pygments
+      - run: /usr/bin/python3 tools/lint-comments.py
+
+  test:
+    needs: comments
+    runs-on: ubuntu-24.04
+    container: registry.fedoraproject.org/fedora:45
+    timeout-minutes: 30
+    env:
+      CARGO_TARGET_DIR: build/target
+    steps:
+      - run: dnf install -y --setopt=install_weak_deps=False $PACKAGES
+      - name: Check out (actions/checkout v7.0.1)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: echo "RUSTC=$(rustc --version | tr -c 'a-zA-Z0-9.\n' -)" >> "$GITHUB_ENV"
+      - name: Restore the compiled crates (actions/cache v6.1.0)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            build/target
+          key: ${{ env.RUSTC }}-${{ hashFiles('Cargo.lock') }}
+      - run: cargo fmt --all --check
+      - run: meson setup build --prefix=/usr --werror
+      - run: meson compile -C build
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace
+      - name: Test, without the one that takes minutes on a software driver
+        run: >-
+          meson test -C build --list | grep -v 'cycle terrain'
+          | xargs -d '\n' meson test -C build --print-errorlogs --timeout-multiplier 5
+      - run: meson install -C build --no-rebuild --destdir "$PWD/install"
+
+  sanitizers:
+    needs: comments
+    runs-on: ubuntu-24.04
+    container: registry.fedoraproject.org/fedora:45
+    timeout-minutes: 30
+    env:
+      ASAN_OPTIONS: detect_leaks=0:abort_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - run: dnf install -y --setopt=install_weak_deps=False $PACKAGES
+      - name: Check out (actions/checkout v7.0.1)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: meson setup build -Db_sanitize=address,undefined
+      - name: Build the scenes for the tests, and no Rust
+        run: ninja -C build $(ninja -C build -t targets all | grep -o '^scenes/[^:]*')
+      - name: Test, without those that measure memory
+        run: >-
+          meson test -C build --list | grep -v ':cycle '
+          | xargs -d '\n' meson test -C build --print-errorlogs --timeout-multiplier 10

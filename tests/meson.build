@@ -94,7 +94,7 @@ test('scenes on the GPU', python, args: [files('scenes.py'), boardmarkedd], env:
 cycle = executable('cycle', 'cycle.c', '../src/compile.c', '../src/library.c', '../src/shader.c', '../src/spirv.c', '../src/terrain.c', '../src/vk.c', shaders,
   c_args: ['-DDATA_DIR="@0@"'.format(data_dir)], include_directories: ['../src', stb], link_with: stb_image,
   dependencies: [toml, dependency('vulkan'), cc.find_library('m')])
-foreach id : ['terrain'] + shader_scenes
+foreach id : ['terrain'] + scenes_with_shaders_bin
   test('memory of ' + id + ' on the GPU', cycle, args: [id, '60'], env: gpu, suite: 'gpu', timeout: 120, is_parallel: false)
 endforeach
 test('memory of polyhedra', cycle, args: ['polyhedra', '60'], env: software, timeout: 120)
