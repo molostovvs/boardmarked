@@ -479,7 +479,7 @@ fn texture(src: &str, upright: bool, download: &impl Fn(&str) -> Result<Vec<u8>>
 }
 
 /// Random colors, built like the noise textures of the site: the green value of a pixel is the red one 37 pixels to
-/// the left and 17 below. Many shaders read two slices of 3D noise at once this way.
+/// the left and 17 above. Many shaders read two slices of 3D noise at once this way.
 fn noise(upright: bool, content: &mut BTreeMap<String, Vec<u8>>) -> String {
     let hash = |x: u32, y: u32, seed: u32| {
         let mut n = (x & 255) | (y & 255) << 8 | seed << 16;
@@ -489,7 +489,7 @@ fn noise(upright: bool, content: &mut BTreeMap<String, Vec<u8>>) -> String {
         (n >> 24) as u8
     };
     let mut image = Image::draw(256, 256, |x, y| {
-        let (back_x, back_y) = (x.wrapping_sub(37), y.wrapping_sub(17));
+        let (back_x, back_y) = (x.wrapping_sub(37), y + 17);
         [hash(x, y, 1), hash(back_x, back_y, 1), hash(x, y, 2), hash(back_x, back_y, 2)]
     });
     let file = if upright { "noise.png" } else { "noise-flipped.png" };
@@ -539,8 +539,8 @@ vec4 standin_sky(vec3 d) {{
 vec4 standin_volume(sampler2D s, vec3 p) {{
     p = 32.0 * p - 0.5;
     float slice = floor(p.z);
-    vec2 at = p.xy + 0.5 + vec2(37.0, 17.0) * slice;
-    return mix(textureLod(s, at / 256.0, 0.0), textureLod(s, (at + vec2(37.0, 17.0)) / 256.0, 0.0), p.z - slice);
+    vec2 at = p.xy + 0.5 + vec2(37.0, 239.0) * slice;
+    return mix(textureLod(s, at / 256.0, 0.0), textureLod(s, (at + vec2(37.0, 239.0)) / 256.0, 0.0), p.z - slice);
 }}
 vec4 standin_texture(sampler2D s, vec2 p) {{ return texture(s, p); }}
 vec4 standin_texture(sampler2D s, vec2 p, float bias) {{ return texture(s, p, bias); }}

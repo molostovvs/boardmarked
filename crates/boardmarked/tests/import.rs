@@ -127,7 +127,7 @@ fn the_noise_continues_from_the_green_to_the_red_channel() {
     let data = pixels(&fs::read(home.root.join("user/inputs/noise.png")).unwrap());
     let at = |x: usize, y: usize, channel: usize| data[((255 - y) * 256 + x) * 4 + channel];
     for (x, y) in [(0, 0), (100, 7), (200, 200)] {
-        assert_eq!(at(x, y, 0), at((x + 37) % 256, (y + 17) % 256, 1));
+        assert_eq!(at(x, y, 0), at((x + 37) % 256, (y + 239) % 256, 1));
     }
 }
 
