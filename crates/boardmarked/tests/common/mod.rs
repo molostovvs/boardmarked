@@ -19,7 +19,7 @@ impl Home {
             socket: root.join("socket"),
         };
         let home = Home { root, dirs };
-        home.write("system/terrain/scene.toml", "name = \"Terrain\"\nengine = \"terrain\"\n");
+        home.write("system/terrain/scene.toml", "name = \"Terrain\"\nfrag = \"image.frag\"\n");
         home.write(
             "system/orbits/scene.toml",
             r##"name = "Orbits"

@@ -225,7 +225,7 @@ static bool read_passes(struct reader *r, toml_datum_t top, struct passes *all) 
         *p = (struct pass){.target = SCREEN, .scale = 1, .instances = 1, .instances_param = NO_PARAM};
         return override_file(r, top, "frag", p->frag_file, sizeof p->frag_file) && (*p->frag_file || fail(r, frag.lineno, "frag is empty"));
     }
-    if (!list.type) return fail(r, 1, "the scene has no frag, no [[pass]] and no engine");
+    if (!list.type) return fail(r, 1, "the scene has no frag and no [[pass]]");
     if (list.type != TOML_ARRAY) return fail(r, list.lineno, "pass must be a [[pass]] table");
     for (int i = 0; i < list.u.arr.size; i++)
         if (!read_pass(r, list.u.arr.elem[i], all)) return false;
@@ -244,12 +244,11 @@ static bool read_passes(struct reader *r, toml_datum_t top, struct passes *all) 
 
 static bool read_info(struct reader *r, toml_datum_t top, struct scene_info *info, struct passes *passes) {
     static const char *const keys[] = {"name", "description", "author", "license", "source", "tags", "fps", "scale", "loop",
-                                       "engine", "common", "frag", "params", "pass", NULL};
-    static const char *const engines[] = {"terrain", NULL};
+                                       "common", "frag", "params", "pass", NULL};
     if (!only_keys(r, top, keys)) return false;
     for (int i = 0; i < 5; i++)
         if (!override_string(r, top, keys[i], NULL, 0)) return false;
-    toml_datum_t tags = toml_get(top, "tags"), params = toml_get(top, "params"), t;
+    toml_datum_t tags = toml_get(top, "tags"), params = toml_get(top, "params");
     if (tags.type && tags.type != TOML_ARRAY) return fail(r, tags.lineno, "tags must be a list of strings");
     for (int i = 0; tags.type && i < tags.u.arr.size; i++)
         if (tags.u.arr.elem[i].type != TOML_STRING) return fail(r, tags.lineno, "tags must be a list of strings");
@@ -267,14 +266,7 @@ static bool read_info(struct reader *r, toml_datum_t top, struct scene_info *inf
         memset(p, 0, sizeof *p);
         if (!read_param(r, params.u.tab.key[i], params.u.tab.value[i], p)) return false;
     }
-
-    int engine = -1;
-    if (!override_choice(r, top, "engine", engines, &engine)) return false;
-    strcpy(info->engine, engine < 0 ? "shader" : engines[engine]);
-    if (engine < 0) return read_passes(r, top, passes);
-    if ((t = toml_get(top, "frag")).type || (t = toml_get(top, "pass")).type || (t = toml_get(top, "common")).type)
-        return fail(r, t.lineno, "a scene with an engine has no shaders");
-    return true;
+    return read_passes(r, top, passes);
 }
 
 static bool read_scene(struct scene_info *info, struct passes *passes, char *error, size_t size) {

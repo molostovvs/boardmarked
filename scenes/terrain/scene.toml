@@ -2,5 +2,56 @@ name = "Terrain"
 description = "Thin lines over slow hills"
 author = "boardmarked"
 license = "AGPL-3.0-or-later"
-engine = "terrain"
 tags = ["lines", "calm"]
+loop = 3600
+
+[params.color]
+type = "color"
+default = "#fbfcff"
+label = "Line color"
+
+[params.spacing]
+type = "int"
+default = 2
+min = 1
+max = 6
+label = "Space between the lines"
+
+[params.height]
+type = "float"
+default = 1
+min = 0.2
+max = 1.4
+label = "Height of the hills"
+
+[params.glow]
+type = "float"
+default = 1
+min = 0
+max = 2
+label = "Glow"
+
+[[pass]]
+target = "a"
+scale = 0.125
+vert = "glow.vert"
+frag = "glow.frag"
+topology = "triangle-strip"
+vertices = 228
+instances = 108
+cull = "back"
+
+[[pass]]
+target = "b"
+scale = 0.0625
+frag = "blur.frag"
+channels = ["a"]
+
+[[pass]]
+vert = "terrain.vert"
+frag = "terrain.frag"
+topology = "triangle-strip"
+vertices = 454
+instances = 430
+cull = "back"
+channels = ["b"]

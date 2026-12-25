@@ -183,12 +183,9 @@ static bool create_pipelines(struct shader_scene *s, const struct shaders *code,
     return true;
 }
 
-static void shader_close(struct scene *scene);
-
-static struct scene *shader_open(const struct scene_info *info, char *error, size_t size) {
+struct scene *scene_open(const struct scene_info *info, char *error, size_t size) {
     struct shader_scene *s = calloc(1, sizeof *s);
     struct shaders code;
-    s->scene.type = &shader_scene;
     s->info = *info;
     s->restart_frame_number = true;
     if (!scene_passes(info, &s->passes, error, size) || !compile_shaders(info, &s->passes, false, &code, error, size)) {
@@ -202,11 +199,11 @@ static struct scene *shader_open(const struct scene_info *info, char *error, siz
     free_shaders(&code);
     for (int i = 0; i < BUFFERS; i++) s->scene.needs_previous_frames |= s->buffer[i].needs_previous_frame;
     if (ok) return &s->scene;
-    shader_close(&s->scene);
+    scene_close(&s->scene);
     return NULL;
 }
 
-static void shader_configure(struct scene *scene, const struct scene_info *info) {
+void scene_configure(struct scene *scene, const struct scene_info *info) {
     ((struct shader_scene *)scene)->info = *info;
 }
 
@@ -267,7 +264,7 @@ static void upload_picture(const struct picture *p) {
 
 static void clear_image(VkCommandBuffer c, const struct image *im) {
     vk_barrier(c, im->image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-    vk_begin_rendering(c, im, VK_ATTACHMENT_LOAD_OP_CLEAR);
+    vk_begin_rendering_on_black(c, im);
     vkCmdEndRendering(c);
 }
 
@@ -285,7 +282,7 @@ static bool allocate(struct shader_scene *s, bool kept, VkDeviceMemory *memory) 
     int n = list_images(s, kept, list);
     if (!n) return true;
     for (int i = 0; i < n; i++) images[i] = *list[i];
-    if (!vk_try_allocate(images, n, NULL, memory)) return false;
+    if (!vk_try_allocate(images, n, memory)) return false;
     for (int i = 0; i < n; i++) *list[i] = images[i];
     return true;
 }
@@ -402,7 +399,7 @@ static void record(struct shader_scene *s, struct output *o, uint32_t image, int
         if (!i || p[-1].target != p->target) {
             vk_label(c, p->frag_file);
             vk_barrier(c, to.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-            vk_begin_rendering(c, &to, VK_ATTACHMENT_LOAD_OP_CLEAR);
+            vk_begin_rendering_on_black(c, &to);
         }
         VkViewport bottom_row_first = {0, 0, to.w, to.h, 0, 1}, top_row_first = {0, to.h, to.w, -(float)to.h, 0, 1};
         vkCmdSetViewport(c, 0, 1, b ? &bottom_row_first : &top_row_first);
@@ -426,7 +423,7 @@ static void record(struct shader_scene *s, struct output *o, uint32_t image, int
     vk_end(o, image);
 }
 
-static void shader_start(struct scene *scene, struct output *o) {
+void scene_start(struct scene *scene, struct output *o) {
     struct shader_scene *s = (struct shader_scene *)scene;
     s->out = o;
     s->scene.out_of_memory = !create_images(s, o->image[0].w, o->image[0].h);
@@ -436,12 +433,12 @@ static void shader_start(struct scene *scene, struct output *o) {
         for (int v = 0; v <= s->alternates; v++) record(s, o, i, v);
 }
 
-static void shader_stop(struct scene *scene) {
+void scene_stop(struct scene *scene) {
     struct shader_scene *s = (struct shader_scene *)scene;
     release(s, false, &s->memory);
 }
 
-static void shader_frame(struct scene *scene, uint32_t image, const struct moment *m) {
+void scene_draw(struct scene *scene, uint32_t image, const struct moment *m) {
     struct shader_scene *s = (struct shader_scene *)scene;
     if (s->restart_frame_number) s->first_frame = m->frame;
     s->restart_frame_number = false;
@@ -468,7 +465,7 @@ static void shader_frame(struct scene *scene, uint32_t image, const struct momen
     memcpy(s->frame_data + image * FRAME_STRIDE, &f, sizeof f);
 }
 
-static void shader_close(struct scene *scene) {
+void scene_close(struct scene *scene) {
     struct shader_scene *s = (struct shader_scene *)scene;
     release(s, true, &s->kept_memory);
     for (int i = 0; i < s->passes.count; i++) vkDestroyPipeline(vk.dev, s->pipeline[i], NULL);
@@ -481,5 +478,3 @@ static void shader_close(struct scene *scene) {
     for (int i = 0; i < s->picture_count; i++) free(s->picture[i].data);
     free(s);
 }
-
-const struct scene_type shader_scene = {"shader", shader_open, shader_configure, shader_start, shader_stop, shader_frame, shader_close};

@@ -32,25 +32,25 @@ static bool find(const char *name) {
 }
 
 static bool open_scene(void) {
-    scene = (strcmp(info.engine, "terrain") ? &shader_scene : &terrain_scene)->open(&info, error, sizeof error);
+    scene = scene_open(&info, error, sizeof error);
     return scene;
 }
 
 static void start(int w, int h) {
     vk_open_output(&out, w, h);
-    scene->type->start(scene, &out);
+    scene_start(scene, &out);
     if (scene->out_of_memory) die("not enough GPU memory for the images of this scene");
 }
 
 static void stop(void) {
     vk_close_output(&out);
-    scene->type->stop(scene);
+    scene_stop(scene);
 }
 
 static double draw_gpu_ms(int64_t frame, double seconds) {
     double fps = info.fps ? info.fps : 30;
     int image = vk_acquire(&out);
-    scene->type->frame(scene, image, &(struct moment){seconds, 1 / fps, fps, frame});
+    scene_draw(scene, image, &(struct moment){seconds, 1 / fps, fps, frame});
     vk_submit(&out, image);
     return vk_wait_for_gpu_ms(&out, image);
 }
@@ -233,12 +233,11 @@ static int measure_scene(FILE *to, int full_w, int full_h) {
     char *text = NULL;
     size_t length;
     FILE *warnings = open_memstream(&text, &length);
-    bool scales = strcmp(info.engine, "terrain");
     int w, h, sw, sh;
-    size_at(scales ? info.scale : 1, full_w, full_h, &w, &h);
+    size_at(info.scale, full_w, full_h, &w, &h);
     vk_open_output(&out, w, h);
     uint64_t before = vk.bytes_allocated_since_start;
-    scene->type->start(scene, &out);
+    scene_start(scene, &out);
     double vram_mb = (vk.bytes_allocated_since_start - before) / 1048576.0;
     stop();
 
@@ -254,7 +253,7 @@ static int measure_scene(FILE *to, int full_w, int full_h) {
     ms *= (double)w * h / pixels;
 
     double scale = 1, there = ms * full_w * full_h / ((double)w * h);
-    while (scales && there > BUDGET_MS && scale > LOWEST_SCALE) {
+    while (there > BUDGET_MS && scale > LOWEST_SCALE) {
         scale = fmax(LOWEST_SCALE, fmin(scale - 0.05, floor(scale * sqrt(BUDGET_MS / there) * 20 + 0.01) / 20));
         size_at(scale, full_w, full_h, &sw, &sh);
         there = gpu_ms_at(sw, sh, 0.2);
@@ -271,11 +270,11 @@ static int measure_scene(FILE *to, int full_w, int full_h) {
         snprintf(message, sizeof message, "a loop does not end in %.1f %% of the pixels", endless_per_mille / 10.0);
         return failed(to, message);
     }
-    if (scales && there > BUDGET_MS * 2) {
+    if (there > BUDGET_MS * 2) {
         snprintf(message, sizeof message, "too slow: a frame at %dx%d would take about %.0f ms, and one at scale %.1f takes %.0f ms", w, h, ms, scale, there);
         return failed(to, message);
     }
-    scene->type->close(scene);
+    scene_close(scene);
     if (!measured) fprintf(warnings, "gpu_ms is an estimate from a smaller size\n");
     fclose(warnings);
     fprintf(to, "{\"ok\": true, \"gpu_ms\": %.3f, \"vram_mb\": %.1f, \"compile_ms\": %.0f, \"scale\": %.2f, \"errors\": [], \"warnings\": [", ms, vram_mb, compile_ms, scale);
@@ -343,7 +342,7 @@ int offscreen(int argc, char **argv) {
     if (scale) info.scale = scale;
     for (int i = 0; i < param_count; i++) set_param(params[i]);
     if (rendering) {
-        if (strcmp(info.engine, "terrain")) size_at(info.scale, w, h, &w, &h);
+        size_at(info.scale, w, h, &w, &h);
         return render(w, h, words[1], words + 2, count - 2);
     }
     if (checking) return check(w, h);

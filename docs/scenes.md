@@ -151,7 +151,3 @@ with `file`, `line` and `message`; and `warnings`, such as `the picture is black
 boardmarked compiles shaders with the program `glslc` when a scene opens, and keeps the result in
 `$XDG_CACHE_HOME/boardmarked`, at most 32 MiB. The scenes that come with boardmarked have a file `shaders.bin` with the
 compiled shaders and need no `glslc`; `boardmarkedd compile SCENE FILE` writes such a file.
-
-## Engines
-
-`engine = "terrain"` in place of passes selects a scene that is written in C. It always draws at full resolution.

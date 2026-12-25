@@ -27,7 +27,7 @@ static void close_images(struct monitor *m) {
     if (!m->has_images) return;
     m->gpu_ms_of_closed_images = monitor_gpu_ms(m);
     vk_close_output(&m->out);
-    m->scene->type->stop(m->scene);
+    scene_stop(m->scene);
     m->has_images = false;
 }
 
@@ -42,7 +42,7 @@ static enough_memory open_images(struct monitor *m) {
     image_size(m, &w, &h);
     if (m->viewport) wp_viewport_set_destination(m->viewport, m->logical_w, m->logical_h);
     if (!vk_open_output(&m->out, w, h)) return false;
-    m->scene->type->start(m->scene, &m->out);
+    scene_start(m->scene, &m->out);
     if (m->scene->out_of_memory) {
         vk_close_output(&m->out);
         return false;
@@ -164,29 +164,15 @@ struct opening {
 static struct opening *openings;
 enum { MOST_ABANDONED_OPENINGS = 2 };
 
-static const struct scene_type *engine(const char *name) {
-    static const struct scene_type *const engines[] = {&terrain_scene, &shader_scene};
-    for (size_t i = 0; i < sizeof engines / sizeof *engines; i++)
-        if (!strcmp(engines[i]->engine, name)) return engines[i];
-    return NULL;
-}
-
 static void *open_scene(void *data) {
     struct opening *o = data;
     struct crash_handler_stack stack;
     crash_enter_thread(&stack);
-    o->scene = engine(o->configured.engine)->open(&o->configured, o->error, sizeof o->error);
+    o->scene = scene_open(&o->configured, o->error, sizeof o->error);
     crash_leave_thread();
     o->done = true;
     eventfd_write(desktop.event_scene_has_opened, 1);
     return NULL;
-}
-
-static bool take_values_of_user(struct scene_info *info, char *error, size_t size) {
-    if (!config_scene(&desktop.config, info, error, size)) return false;
-    bool lines_are_one_pixel_wide = !strcmp(info->engine, "terrain");
-    if (lines_are_one_pixel_wide) info->scale = 1;
-    return true;
 }
 
 static const char *chosen(const struct monitor *m) {
@@ -229,11 +215,7 @@ static bool begin_opening(struct monitor *m, const char *name, bool is_fallback)
     bool ok = scene_find(name, &o->declared, o->error, sizeof o->error);
     if (!is_fallback) snprintf(m->dir_tried, sizeof m->dir_tried, "%s", o->declared.dir);
     o->configured = o->declared;
-    ok = ok && take_values_of_user(&o->configured, o->error, sizeof o->error);
-    if (ok && !engine(o->configured.engine)) {
-        snprintf(o->error, sizeof o->error, "%s: this program has no engine \"%s\"", name, o->configured.engine);
-        ok = false;
-    }
+    ok = ok && config_scene(&desktop.config, &o->configured, o->error, sizeof o->error);
     if (ok && crash_blames(name)) {
         snprintf(o->error, sizeof o->error, "%s: the daemon or the graphics driver crashed with this scene; `boardmarked use %s` tries it again", name, name);
         ok = false;
@@ -276,7 +258,7 @@ static void configure(struct monitor *m, const struct scene_info *info) {
     if (!memcmp(info, &m->configured, sizeof *info)) return;
     if (info->scale != m->configured.scale) m->images_have_wrong_size = true;
     m->configured = *info;
-    m->scene->type->configure(m->scene, info);
+    scene_configure(m->scene, info);
     m->needs_a_frame = true;
     m->keep_images_until = seconds_now() + SECONDS_TO_KEEP_IMAGES_FOR_MORE_CHANGES;
 }
@@ -285,7 +267,7 @@ static void apply_settings_of_scene(struct monitor *m) {
     if (!m->scene) return;
     struct scene_info info = m->declared;
     char error_of_a_newer_scene_that_opens_soon[256];
-    if (take_values_of_user(&info, error_of_a_newer_scene_that_opens_soon, sizeof error_of_a_newer_scene_that_opens_soon)) configure(m, &info);
+    if (config_scene(&desktop.config, &info, error_of_a_newer_scene_that_opens_soon, sizeof error_of_a_newer_scene_that_opens_soon)) configure(m, &info);
     double fps = config_fps(&desktop.config, m->name, &m->declared);
     if (fps != m->fps) m->next_frame_at = 0;
     m->fps = fps;
@@ -293,7 +275,7 @@ static void apply_settings_of_scene(struct monitor *m) {
 }
 
 static void throw_away(struct opening *o) {
-    if (o->scene) o->scene->type->close(o->scene);
+    if (o->scene) scene_close(o->scene);
     free(o);
 }
 
@@ -306,7 +288,7 @@ static void drop_scene(struct monitor *m) {
     if (!m->scene) return;
     close_images(m);
     m->gpu_ms_of_closed_images = GPU_TIME_UNKNOWN;
-    m->scene->type->close(m->scene);
+    scene_close(m->scene);
     m->scene = NULL;
     *m->name_on_screen = 0;
 }
@@ -483,7 +465,7 @@ static void draw(struct monitor *m, double now, bool moving) {
     m->last_frame_at = now;
     m->frame_callback = wl_surface_frame(m->surface);
     wl_callback_add_listener(m->frame_callback, &shown_listener, m);
-    m->scene->type->frame(m->scene, image, &(struct moment){m->animation_seconds, step, rate > 0 ? rate : 30, m->frames_of_scene++});
+    scene_draw(m->scene, image, &(struct moment){m->animation_seconds, step, rate > 0 ? rate : 30, m->frames_of_scene++});
     vk_submit(&m->out, image);
     m->needs_a_frame = m->out.out_of_date;
     bool compositor_sets_the_pace = moving && m->refresh > 0 && rate >= m->refresh * 0.98;

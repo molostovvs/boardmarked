@@ -136,10 +136,10 @@ endforeach
 test('scenes', python, args: [files('scenes.py'), boardmarkedd], env: software, timeout: 120)
 test('scenes on the GPU', python, args: [files('scenes.py'), boardmarkedd], env: gpu, suite: 'gpu', timeout: 300, is_parallel: false)
 
-cycle = executable('cycle', 'cycle.c', '../src/compile.c', '../src/library.c', '../src/shader.c', '../src/spirv.c', '../src/terrain.c', '../src/vk.c', shaders,
+cycle = executable('cycle', 'cycle.c', '../src/compile.c', '../src/library.c', '../src/shader.c', '../src/spirv.c', '../src/vk.c', full_vert,
   c_args: ['-DDATA_DIR="@0@"'.format(data_dir)], include_directories: ['../src', stb], link_with: stb_image,
   dependencies: [toml, dependency('vulkan'), cc.find_library('m')])
-foreach id : ['terrain'] + scenes_with_shaders_bin
+foreach id : scenes_with_shaders_bin
   if can_draw
     test('scene ' + id, python, args: [files('shipped-scenes.py'), boardmarkedd, meson.project_build_root() / 'scenes' / id], env: software, timeout: 120)
   endif

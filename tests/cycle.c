@@ -30,22 +30,22 @@ int main(int argc, char **argv) {
     int64_t frame = 0;
     for (int i = 0; i < times; i++) {
         if (i == times / 4) before = anonymous_kb();
-        struct scene *s = (strcmp(info.engine, "terrain") ? &shader_scene : &terrain_scene)->open(&info, error, sizeof error);
+        struct scene *s = scene_open(&info, error, sizeof error);
         if (!s) die(error);
         for (int part = 0; part < PARTS; part++) {
             struct output o = {0};
             int shrink = part == AFTER_RESIZE ? 2 : 1;
             vk_open_output(&o, W / shrink, H / shrink);
-            s->type->start(s, &o);
+            scene_start(s, &o);
             for (int k = 0; k < 3; k++, frame++) {
                 int image = vk_acquire(&o);
-                s->type->frame(s, image, &(struct moment){frame / 30.0, 1 / 30.0, 30, frame});
+                scene_draw(s, image, &(struct moment){frame / 30.0, 1 / 30.0, 30, frame});
                 vk_submit(&o, image);
             }
             vk_close_output(&o);
-            s->type->stop(s);
+            scene_stop(s);
         }
-        s->type->close(s);
+        scene_close(s);
     }
     long growth = anonymous_kb() - before;
     printf("%s: %ld KB more after %d cycles\n", argv[1], growth, times - times / 4);
