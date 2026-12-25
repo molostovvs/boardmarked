@@ -46,7 +46,7 @@ static VkDeviceMemory memory;
 static VkSampler repeat, clamp;
 static VkPipelineLayout layout;
 static VkDescriptorSet set, pass_set[PASSES], glow_set;
-static VkPipeline backdrop, scene, small, post[PASSES];
+static VkPipeline scene, small, post[PASSES];
 
 // The staging buffer is small because the kernel clears all of it on every start.
 enum { STAGING = 1 << 20 };
@@ -171,12 +171,10 @@ static VkFormat format(int i) {
 
 static void create_pipelines(void) {
     static const VkSpecializationMapEntry columns = {0, 0, 4};
-    static const int32_t small_columns = SMALL_COLS, no_columns = 0;
+    static const int32_t small_columns = SMALL_COLS;
     struct pipeline p = {.vert = scene_vert, .vert_size = sizeof scene_vert, .frag = scene_frag, .frag_size = sizeof scene_frag,
                          .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, .format = VK_FORMAT_B8G8R8A8_UNORM, .layout = layout};
     scene = vk_pipeline(&p);
-    p.constants = (VkSpecializationInfo){1, &columns, 4, &no_columns};
-    backdrop = vk_pipeline(&p);
     p.frag = small_frag;
     p.frag_size = sizeof small_frag;
     p.constants = (VkSpecializationInfo){1, &columns, 4, &small_columns};
@@ -209,10 +207,6 @@ static void end_image(VkCommandBuffer c, const struct image *im) {
 static void draw_terrain(VkCommandBuffer c, VkPipeline pipeline, const struct image *to, int columns) {
     float size[2] = {to->w, to->h};
     vkCmdPushConstants(c, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof size, size);
-    if (pipeline == scene) {
-        vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, backdrop);
-        vkCmdDraw(c, 3, 1, 0, 0);       // glow where no terrain is
-    }
     vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
     vkCmdDrawIndexed(c, INDICES, (columns - 2) / BAND + 1, 0, 0, 0);
 }
@@ -241,7 +235,7 @@ static void record(uint32_t output) {
 
     vk_label(c, "terrain");
     vk_barrier(c, out->image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-    vk_begin_rendering(c, out, VK_ATTACHMENT_LOAD_OP_DONT_CARE);
+    vk_begin_rendering(c, out, VK_ATTACHMENT_LOAD_OP_DONT_CARE);        // the terrain covers every pixel
     vkCmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 1, 1, &glow_set, 0, NULL);
     draw_terrain(c, scene, out, COLS);
     vkCmdEndRendering(c);

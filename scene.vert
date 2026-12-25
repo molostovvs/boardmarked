@@ -19,11 +19,6 @@ float height(sampler2D t, vec2 uv, float lod) {
 }
 
 void main() {
-    if (COLUMNS == 0) {                             // unlit backdrop behind all terrain
-        v = vec3(0);
-        gl_Position = vec4(gl_VertexIndex == 1 ? 3 : -1, gl_VertexIndex == 2 ? 3 : -1, 0, 1);
-        return;
-    }
     ivec2 id = ivec2(min(gl_InstanceIndex * BAND + gl_VertexIndex % (BAND + 1), COLUMNS - 1), gl_VertexIndex / (BAND + 1));
     float s = res.y / 1440.0;                       // same framing on every monitor height
     float px = float(id.x) / float(COLUMNS - 1) * res.x;
@@ -35,11 +30,13 @@ void main() {
     float h = height(layers, uv, 0.0);
     const float e = 1.0 / 1024.0;
     vec2 g = vec2(height(layers, uv + vec2(e, 0), 0.0), height(layers, uv + vec2(0, e), 0.0)) - h;
-    // soft ceiling on near terrain: a passing swell must not rise in front of the camera
-    float cap = CAMH - 0.34 * z + 0.15 * pow(max(z - 12.0, 0.0), 2.0);
+    // Ceiling on near terrain: a passing swell must not rise in front of the camera. It bends down next to
+    // the camera, where the nearest row has to stay below the bottom of the screen.
+    float cap = CAMH - 0.34 * z + 0.15 * pow(max(z - 12.0, 0.0), 2.0) - 1.75 * (1.0 - smoothstep(ZN, 6.0, z));
     float keep = 1.0 / (1.0 + exp(min((h - cap) / 0.4, 60.0)));
     if (h > cap - 4.0) h = cap - 0.4 * log(1.0 + exp((cap - h) / 0.4));
     float y = (HORIZON + (CAMH - h) * F / z) * s;
+    if (id.y == ROWS - 1) y = min(y, 0.0);          // so the terrain covers every pixel, whatever the swells do
     gl_Position = vec4((px / res.x * 2.0 - 1.0) * z, (y / res.y * 2.0 - 1.0) * z, 0.0, z);
 
     // lit here, not per pixel: all of it is smooth over a triangle
