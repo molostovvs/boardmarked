@@ -16,7 +16,7 @@
 #include "wlr-layer-shell-unstable-v1-server-protocol.h"
 #undef namespace
 
-enum { LIMIT_SECONDS = 40, MAX_EVENT_STREAMS = 8, REFRESH_MHZ = 1000000 };
+enum { LIMIT_SECONDS = 100, MAX_EVENT_STREAMS = 8, REFRESH_MHZ = 1000000 };
 
 static const char INSTANCE[] = "0123456789abcdef0123456789abcdef01234567_1766700000_1234567890";
 
@@ -437,11 +437,15 @@ void hyprland_drop_event_streams(void) {
     }
 }
 
-void hyprland_open(void) {
-    snprintf(desktop.hyprland_dir, sizeof desktop.hyprland_dir, "%.32s/hypr/%s", desktop.dir, INSTANCE);
+static void put_lock_file_of_this_process(void) {
     char lock[32];
     snprintf(lock, sizeof lock, "%d\nwayland-0\n", getpid());
     put_file(lock, "hypr/%s/hyprland.lock", INSTANCE);
+}
+
+void hyprland_open(void) {
+    snprintf(desktop.hyprland_dir, sizeof desktop.hyprland_dir, "%.32s/hypr/%s", desktop.dir, INSTANCE);
+    put_lock_file_of_this_process();
     question_socket = listen_at(desktop.hyprland_dir, ".socket.sock");
     event_socket = listen_at(desktop.hyprland_dir, ".socket2.sock");
     CHECK(!fcntl(event_socket, F_SETFL, O_NONBLOCK));

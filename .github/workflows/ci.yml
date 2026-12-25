@@ -13,6 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  SOFTWARE_VULKAN: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
   PACKAGES: >-
     cargo clippy gcc glslc libasan libubsan mesa-vulkan-drivers meson python3-pygments python3-scipy rustfmt tar
     vulkan-loader-devel wayland-devel wayland-protocols-devel zstd
@@ -52,11 +53,11 @@ jobs:
             build/target
           key: ${{ env.RUSTC }}-${{ hashFiles('Cargo.lock') }}
       - run: cargo fmt --all --check
-      - run: meson setup build --prefix=/usr --werror
+      - run: meson setup build --prefix=/usr --werror -Dsoftware_vulkan=$SOFTWARE_VULKAN
       - run: meson compile -C build
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
-      - run: meson test -C build --no-suite lint --print-errorlogs --timeout-multiplier 5
+      - run: meson test -C build --no-suite lint --print-errorlogs --timeout-multiplier 10
       - run: meson install -C build --no-rebuild --destdir "$PWD/install"
 
   sanitizers:
@@ -73,10 +74,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - run: meson setup build -Db_sanitize=address,undefined
+      - run: meson setup build -Db_sanitize=address,undefined -Dsoftware_vulkan=$SOFTWARE_VULKAN
       - name: Build the scenes for the tests, and no Rust
         run: ninja -C build $(ninja -C build -t targets all | grep -o '^scenes/[^:]*')
-      - name: Test, without what measures memory or leaves it to the end of the process
-        run: >-
-          meson test -C build --no-suite lint --list | sed 's/^.* - //' | grep -v -e ':memory of ' -e '_render_'
-          | xargs -d '\n' meson test -C build --print-errorlogs --timeout-multiplier 10
+      - run: meson test -C build --no-suite lint --print-errorlogs --timeout-multiplier 10

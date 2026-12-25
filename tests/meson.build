@@ -18,9 +18,10 @@ foreach file : ['/usr/share/vulkan/icd.d/lvp_icd.json', '/usr/share/vulkan/icd.d
     software_vulkan = file
   endif
 endforeach
-if software_vulkan == ''
-  warning('the software driver lavapipe is missing: the tests that draw are skipped')
+can_draw = software_vulkan != ''
+if not can_draw
   software_vulkan = '/nonexistent'
+  test('drawing', python, args: ['-c', 'print("skipped all tests that draw: the software driver lavapipe is missing"); raise SystemExit(77)'])
 endif
 cache_dir = meson.current_build_dir() / 'cache'
 gpu = environment({'BOARDMARKED_DATA': meson.project_build_root(), 'BIN': boardmarkedd.full_path(), 'XDG_CACHE_HOME': cache_dir})
@@ -61,6 +62,7 @@ cases = [
   'missing_scene_keeps_the_picture_until_it_appears',
   'list_goes_on_after_a_missing_scene',
   'next_and_previous_answer_with_the_scene_on_the_screen',
+  'next_while_a_scene_opens_goes_to_the_one_after_it',
   'next_changes_only_the_named_monitor',
   'show_answers_with_the_named_scene_on_the_screen',
   'watching_program_hears_every_change',
@@ -90,7 +92,7 @@ endforeach
 test_daemon = executable('test-daemon', 'test-daemon.c', 'desktop.c', server_protocols, protocol_sources, dependencies: dependency('wayland-server'),
   c_args: ['-DCASES=' + ' '.join(defined), '-DDAEMON="@0@"'.format(boardmarkedd.full_path()), '-DBUILD_ROOT="@0@"'.format(meson.project_build_root()),
     '-DCACHE="@0@"'.format(cache_dir), '-DSOFTWARE_VULKAN="@0@"'.format(software_vulkan), '-DASAN_OPTIONS="@0@"'.format(without_leaks_at_exit)], build_by_default: false)
-foreach name : cases
+foreach name : can_draw ? cases : []
   test(name, test_daemon, args: name, env: software, suite: 'daemon', depends: boardmarkedd, timeout: 120)
 endforeach
 
@@ -135,10 +137,12 @@ cycle = executable('cycle', 'cycle.c', '../src/compile.c', '../src/library.c', '
   c_args: ['-DDATA_DIR="@0@"'.format(data_dir)], include_directories: ['../src', stb], link_with: stb_image,
   dependencies: [toml, dependency('vulkan'), cc.find_library('m')])
 foreach id : ['terrain'] + scenes_with_shaders_bin
-  test('scene ' + id, python, args: [files('shipped-scenes.py'), boardmarkedd, meson.project_build_root() / 'scenes' / id], env: software, timeout: 120)
+  if can_draw
+    test('scene ' + id, python, args: [files('shipped-scenes.py'), boardmarkedd, meson.project_build_root() / 'scenes' / id], env: software, timeout: 120)
+  endif
   test('memory of ' + id + ' on the GPU', cycle, args: [id, '60'], env: gpu, suite: 'gpu', timeout: 120, is_parallel: false)
 endforeach
-if get_option('b_sanitize') == 'none'
+if can_draw and get_option('b_sanitize') == 'none'
   test('memory of polyhedra', cycle, args: ['polyhedra', '60'], env: software, timeout: 120)
 endif
 
