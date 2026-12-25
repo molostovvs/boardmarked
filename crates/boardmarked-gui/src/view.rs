@@ -418,7 +418,7 @@ fn card<'a>(app: &'a App, card: Card<'a>, members: Option<&[String]>) -> Piece<'
     caption = caption
         .push(short(name, BODY, room).width(Fill))
         .push(fresh.map(|word| words(word, SMALL, ACCENT)))
-        .push(words(figure, SMALL, FAINT));
+        .push((!figure.is_empty()).then(|| words(figure, SMALL, FAINT)));
     let caption = container(caption).padding(Padding { top: px(6.0), right: px(1.0), bottom: px(2.0), left: px(1.0) });
     let content = column![container(picture).padding(px(1.0)), caption.style(style::fill(PAPER))];
     let in_grid = app.shows_focus(&Control::Grid) || app.shows_focus(&Control::Filter);
