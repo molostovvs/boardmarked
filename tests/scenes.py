@@ -467,20 +467,65 @@ void main() {
         result = self.check("--size", "32x18" if SOFTWARE else "640x360")
         self.assertEqual((result["ok"], result["warnings"], result["errors"]), (True, warnings, []))
         self.assertGreater(result["gpu_ms"], 0)
-        if not SOFTWARE:
-            self.assertEqual(result["scale"], 1)
+        self.assertNotEqual(result["device"], "")
+        self.assertEqual([result["width"], result["height"], result["at"]], [32, 18, 10] if SOFTWARE else [640, 360, 10])
+        return result
+
+    TURN = "6.2831853 * iTime / 14400.0"
 
     def test_check_of_a_good_scene(self):
-        self.check_warns("o = vec4(0.5 + 0.5 * sin(f.x + iTime));", [])
+        result = self.check_warns(f"o = vec4(0.2 + 0.15 * sin(f.x + 2400.0 * {self.TURN}));", [])
+        if not SOFTWARE:
+            self.assertEqual(result["scale"], 1)
 
     def test_check_of_a_black_picture(self):
         self.check_warns("o = vec4(0);", ["the picture is black"])
 
     def test_check_of_one_color(self):
-        self.check_warns("o = vec4(0.5);", ["the whole picture has one color"])
+        self.check_warns("o = vec4(0.2);", ["the whole picture has one color"])
 
     def test_check_of_a_picture_that_does_not_move(self):
-        self.check_warns("o = vec4(f.x / iResolution.x);", ["the picture does not move"])
+        self.check_warns("o = vec4(0.4 * f.x / iResolution.x);", ["the picture does not move"])
+
+    def test_check_measures_brightness(self):
+        bars = "float part = f.x / iResolution.x; o = vec4(part < 0.25 ? 200.0 : part < 0.5 ? 100.0 : 0.0) / 255.0;"
+        result = self.check_warns(bars, ["the picture does not move"])
+        self.assertEqual((result["mean"], result["peak"], result["dark"]), (75, 200, 0.5))
+        result = self.check_warns("o = f.x < 0.5 * iResolution.x ? vec4(0, 1, 0, 1) : vec4(0);", ["the picture does not move"])
+        self.assertEqual((result["mean"], result["peak"], result["dark"]), (91, 182, 0.5))
+
+    def test_check_of_a_dark_picture(self):
+        self.check_warns("o = vec4(f.x < 0.5 * iResolution.x ? 30.0 : 0.0) / 255.0;",
+                         ["the picture does not move", "the picture is too dark to see: its brightest parts reach 30 of 255, and at least 40 is needed"])
+
+    def test_check_of_a_bright_picture(self):
+        self.check_warns("o = vec4(f.x < 0.75 * iResolution.x ? 0.6 : 0.0);", ["the picture does not move",
+            "the picture is too bright behind text and icons: only 25 % of it is below a quarter of full brightness, and most of it should be"])
+
+    def test_check_at_a_time_with_a_parameter(self):
+        self.need_gpu()
+        self.scene(IMAGE + self.PARAMS, image_frag="void mainImage(out vec4 o, in vec2 f) { o = vec4(f.x < 1.0 ? 0.0 : iTime + float(param_count)) / 255.0; }")
+        result = self.check("--size", "32x18", "--at", "50", "--param", "count=5")
+        self.assertEqual((result["at"], result["peak"]), (50, 55))
+        self.assertEqual(self.check("--param", "speed=5")["errors"][0]["message"], "--param speed=5: the scene has no such parameter")
+        self.assertEqual(self.check("--param", "count=many")["errors"][0]["message"], "--param count=many: this value has the wrong type")
+        self.assertEqual(self.run_daemon("check", "test", "--at", "soon").returncode, 1)
+
+    SMALL_PART = "vec2 p = f / iResolution.xy; bool inside = p.x > 0.5 && p.y < 0.5; o = vec4(0.1 + 0.1 * sin(20.0 * p.x + 24.0 * %s));" % TURN
+
+    def test_check_finds_a_jump_at_the_end_of_the_loop(self):
+        self.need_gpu()
+        self.scene(IMAGE, image_frag="void mainImage(out vec4 o, in vec2 f) { %s if (inside) o += 0.3 * iTime / 14400.0; }" % self.SMALL_PART)
+        warnings = self.check("--size", "64x64")["warnings"]
+        self.assertEqual(len(warnings), 1)
+        self.assertRegex(warnings[0], "^the picture jumps at the end of the loop, when iTime goes from 14400 back to 0, most of all (62|88) % from the left and (62|88) % from the top$")
+
+    def test_check_finds_a_jump_in_the_middle_of_the_loop(self):
+        self.need_gpu()
+        self.scene(IMAGE, image_frag="void mainImage(out vec4 o, in vec2 f) { %s if (inside && iTime >= 7200.0) o += 0.3 * (2.0 - iTime / 7200.0); }" % self.SMALL_PART)
+        warnings = self.check("--size", "64x64")["warnings"]
+        self.assertEqual(len(warnings), 1)
+        self.assertRegex(warnings[0], "^the picture jumps between two frames, at iTime = 7200.00 most of all (62|88) % from the left and (62|88) % from the top$")
 
     def check_fails(self, body, size, message):
         self.need_gpu()
@@ -497,6 +542,23 @@ void main() {
     def test_check_finds_a_slow_scene(self):
         self.check_fails("float x; for (int i = 0; i < 60000; i++) for (int k = 0; k < 60; k++) x += texture(iChannel0, f * x).x + sin(x + f.x); o = vec4(x);",
                          "32x16" if SOFTWARE else "3440x1440", "^(too slow|a loop)")
+
+    def test_render_refuses_a_slow_scene(self):
+        self.need_gpu()
+        self.scene(IMAGE, image_frag="void mainImage(out vec4 o, in vec2 f) { float x; for (int i = 0; i < 60000; i++) x += texture(iChannel0, f * x).x + sin(x + f.x); o = vec4(x); }")
+        out = self.run_daemon("render", "test", f"{self.dir}/out", "--size", "16384x16384", "0")
+        self.assertEqual(out.returncode, 1)
+        self.assertRegex(out.stderr, "^too slow: a frame at 16384x16384 would take about [0-9]+ ms$")
+        self.assertEqual([f for f in os.listdir(self.dir) if f.startswith("out")], [])
+
+    @unittest.skipUnless(SOFTWARE, "a real GPU draws this fast enough")
+    def test_render_stops_a_slow_scene_that_needs_earlier_frames(self):
+        self.need_gpu()
+        self.scene('[[pass]]\ntarget = "a"\nfrag = "a.frag"\nchannels = ["a"]\n[[pass]]\nfrag = "image.frag"\nchannels = ["a"]\n', image_frag=self.SHOW,
+                   a_frag="void mainImage(out vec4 o, in vec2 f) { float x; for (int i = 0; i < 60000; i++) x += sin(x + f.x); o = vec4(x) + texture(iChannel0, f); }")
+        out = self.run_daemon("render", "test", f"{self.dir}/out", "--size", "64x32", "60")
+        self.assertEqual(out.returncode, 1)
+        self.assertRegex(out.stderr, "^too slow: a frame at 64x32 ")
 
 
 def run_in_parallel(tests, workers):
