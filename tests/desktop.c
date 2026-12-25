@@ -437,11 +437,15 @@ void hyprland_drop_event_streams(void) {
     }
 }
 
-void hyprland_open(void) {
-    snprintf(desktop.hyprland_dir, sizeof desktop.hyprland_dir, "%.32s/hypr/%s", desktop.dir, INSTANCE);
+static void put_lock_file_of_this_process(void) {
     char lock[32];
     snprintf(lock, sizeof lock, "%d\nwayland-0\n", getpid());
     put_file(lock, "hypr/%s/hyprland.lock", INSTANCE);
+}
+
+void hyprland_open(void) {
+    snprintf(desktop.hyprland_dir, sizeof desktop.hyprland_dir, "%.32s/hypr/%s", desktop.dir, INSTANCE);
+    put_lock_file_of_this_process();
     question_socket = listen_at(desktop.hyprland_dir, ".socket.sock");
     event_socket = listen_at(desktop.hyprland_dir, ".socket2.sock");
     CHECK(!fcntl(event_socket, F_SETFL, O_NONBLOCK));
