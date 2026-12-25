@@ -27,7 +27,6 @@ struct pipeline {
 
 extern struct vk {
     VkDevice dev;
-    VkQueue queue;
     uint32_t count;                // output images: a swapchain, or one offscreen image without a surface
     struct image out[MAX_OUTPUTS];
     int stale;                     // the swapchain no longer fits the surface, open the outputs again

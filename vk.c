@@ -10,6 +10,7 @@ struct vk vk;
 static VkInstance instance;
 static VkPhysicalDevice gpu;
 static uint32_t family;
+static VkQueue queue;
 static VkSurfaceKHR surface;
 static VkSwapchainKHR swapchain;
 static VkDeviceMemory offscreen;
@@ -85,7 +86,7 @@ void vk_open(struct wl_display *display, struct wl_surface *wl) {
     VkDeviceCreateInfo di = {VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &f13, .queueCreateInfoCount = 1, .pQueueCreateInfos = &qi,
                              .enabledExtensionCount = wl ? 1 : 0, .ppEnabledExtensionNames = de};
     VK(vkCreateDevice(gpu, &di, NULL, &vk.dev));
-    vkGetDeviceQueue(vk.dev, family, 0, &vk.queue);
+    vkGetDeviceQueue(vk.dev, family, 0, &queue);
 
     uint32_t tools = 0;
     VK(vkGetPhysicalDeviceToolProperties(gpu, &tools, NULL));
@@ -276,8 +277,8 @@ void vk_end_once(VkCommandBuffer c) {
     VK(vkEndCommandBuffer(c));
     VkCommandBufferSubmitInfo ci = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, .commandBuffer = c};
     VkSubmitInfo2 si = {VK_STRUCTURE_TYPE_SUBMIT_INFO_2, .commandBufferInfoCount = 1, .pCommandBufferInfos = &ci};
-    VK(vkQueueSubmit2(vk.queue, 1, &si, NULL));
-    VK(vkQueueWaitIdle(vk.queue));
+    VK(vkQueueSubmit2(queue, 1, &si, NULL));
+    VK(vkQueueWaitIdle(queue));
     vkFreeCommandBuffers(vk.dev, pool, 1, &c);
 }
 
@@ -362,11 +363,11 @@ void vk_submit(uint32_t i) {
     uint32_t semaphores = surface ? 1 : 0;
     VkSubmitInfo2 si = {VK_STRUCTURE_TYPE_SUBMIT_INFO_2, .waitSemaphoreInfoCount = semaphores, .pWaitSemaphoreInfos = &wait,
                         .commandBufferInfoCount = 1, .pCommandBufferInfos = &ci, .signalSemaphoreInfoCount = semaphores, .pSignalSemaphoreInfos = &signal};
-    VK(vkQueueSubmit2(vk.queue, 1, &si, done[i]));
+    VK(vkQueueSubmit2(queue, 1, &si, done[i]));
     if (!surface) return;
     VkPresentInfoKHR pi = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .waitSemaphoreCount = 1, .pWaitSemaphores = &rendered[i],
                            .swapchainCount = 1, .pSwapchains = &swapchain, .pImageIndices = &i};
-    VkResult r = vkQueuePresentKHR(vk.queue, &pi);
+    VkResult r = vkQueuePresentKHR(queue, &pi);
     if (r == VK_SUBOPTIMAL_KHR || r == VK_ERROR_OUT_OF_DATE_KHR) vk.stale = 1; else vk_check(r, "vkQueuePresentKHR");
 }
 
