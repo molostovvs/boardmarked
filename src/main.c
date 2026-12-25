@@ -102,13 +102,13 @@ static void reload(bool reopen) {
 
 static void ask_hyprland(void) {
     char *answer = hypr.events >= 0 ? hypr_ask(&hypr) : NULL;
-    bool known = answer;
+    bool known = !monitors;
     for (struct monitor *m = monitors; m; m = m->next_monitor) {
         m->cover = answer ? hypr_cover(answer, m->name) : COVER_UNKNOWN;
-        known &= m->cover != COVER_UNKNOWN;
+        known |= m->cover != COVER_UNKNOWN;      // one that comes or goes may be unknown for a moment
     }
     free(answer);
-    if (!known && !hypr_warned && monitors) fprintf(stderr, "warning: no answer from Hyprland, drawing even when covered\n");
+    if (!known && !hypr_warned) fprintf(stderr, "warning: no answer from Hyprland, drawing even when covered\n");
     hypr_warned = !known;
 }
 
