@@ -51,7 +51,7 @@ A stopped wallpaper keeps its last picture, uses no GPU time and frees its image
 still. On Hyprland, `"covered"` looks at the workspace that the monitor shows and at an open special workspace, for each
 monitor on its own, and `"fullscreen"` also counts a maximized window. Other compositors do not tell what covers a
 wallpaper. There it stops when the compositor stops asking for frames, whatever `pause` says, and many compositors do
-that when a window hides the wallpaper completely. It also stops when the monitor is off.
+that when a window hides the wallpaper completely. The same holds for a monitor that is off, on every compositor.
 
 A change of a setting draws one frame also on a stopped wallpaper, so that you see it between the windows.
 
