@@ -1,0 +1,604 @@
+#include "desktop.h"
+#include <signal.h>
+
+enum { W = 64, H = 32 };
+enum { ID, MILLISECONDS, FRAME, TONE };
+
+static const char probe_shader[] =
+    "vec4 number(int n) { return vec4(n & 255, n >> 8 & 255, n >> 16 & 255, 255) / 255.0; }\n"
+    "void mainImage(out vec4 o, in vec2 f) {\n"
+    "    int x = int(f.x);\n"
+    "    o = vec4(f / iResolution.xy, 0.5, 1);\n"
+    "    if (f.y < iResolution.y - 1.0) return;\n"
+    "    if (x == 0) o = number(param_id);\n"
+    "    if (x == 1) o = number(int(round(iTime * 1000.0)));\n"
+    "    if (x == 2) o = number(iFrame);\n"
+    "    if (x == 3) o = number(param_tone);\n"
+    "}\n";
+
+static int number_in(const struct frame *f, int cell) {
+    uint32_t bgr = f->corner[cell];
+    return (bgr >> 16 & 255) | (bgr & 0xff00) | (bgr & 255) << 16;
+}
+
+static int shown(const struct screen *s, int cell) { return number_in(latest(s), cell); }
+
+static void write_shader(const char *id, const char *text) { put_file(text, "data/boardmarked/scenes/%s/image.frag", id); }
+
+static void write_probe(const char *id, int number) {
+    char toml[256];
+    snprintf(toml, sizeof toml, "frag = \"image.frag\"\n[params.id]\ntype = \"int\"\ndefault = %d\n[params.tone]\ntype = \"int\"\ndefault = 0\n", number);
+    write_shader(id, probe_shader);
+    put_file(toml, "data/boardmarked/scenes/%s/scene.toml", id);
+}
+
+static void write_config(const char *text) { put_file(text, "config/boardmarked/config.toml"); }
+
+static void prepare(const char *config) {
+    write_probe("one", 1);
+    write_probe("two", 2);
+    write_probe("three", 3);
+    write_config(config);
+    hyprland_open();
+}
+
+static struct screen *start(const char *config) {
+    prepare(config);
+    struct screen *s = plug("DP-1", W, H);
+    start_daemon();
+    WAIT(s->frames > 0);
+    return s;
+}
+
+static void wait_for_field(const char *output, const char *key, const char *value) {
+    while (strcmp(field(output, key), value)) {}
+}
+
+static void check_no_new_frames_for(struct screen *s, double seconds) {
+    int before = s->frames;
+    round_trips_for(seconds);
+    CHECK(s->frames == before);
+}
+
+static void wait_for_frames(struct screen *s, int n) {
+    int before = s->frames;
+    WAIT(s->frames >= before + n);
+}
+
+static void check_frames_follow_each_other(const struct screen *s, int from, int longest_step_ms) {
+    for (int i = from + 1; i < s->frames; i++) {
+        int step = number_in(&s->frame[i], MILLISECONDS) - number_in(&s->frame[i - 1], MILLISECONDS);
+        CHECK(number_in(&s->frame[i], FRAME) == number_in(&s->frame[i - 1], FRAME) + 1);
+        CHECK(step >= 0 && step <= longest_step_ms);
+    }
+}
+
+static void covering_stops_frames_and_uncovering_starts_them_100_times(void) {
+    struct screen *s = start("scene = \"one\"\nfps = 240\n");
+    for (int i = 0; i < 100; i++) {
+        set_windows(s, 1);
+        round_trip();
+        check_no_new_frames_for(s, i ? 0.01 : 0.3);
+        int before = s->frames;
+        set_windows(s, 0);
+        WAIT(s->frames > before);
+    }
+}
+
+static void covered_wallpaper_frees_its_images(void) {
+    struct screen *s = start("scene = \"one\"\nfps = 240\n");
+    CHECK(s->images > 0);
+    set_windows(s, 1);
+    WAIT(s->images == 0);
+    CHECK_STR(field("DP-1", "state"), "covered");
+    set_windows(s, 0);
+    wait_for_frames(s, 2);
+    CHECK_STR(field("DP-1", "state"), "running");
+}
+
+static void covered_at_start_draws_one_frame(void) {
+    prepare("scene = \"one\"\nfps = 240\n");
+    struct screen *s = plug("DP-1", W, H);
+    s->windows = 1;
+    start_daemon();
+    WAIT(s->frames > 0);
+    WAIT(s->images == 0);
+    check_no_new_frames_for(s, 0.1);
+    CHECK(s->frames == 1);
+}
+
+static void cover_the_first_screen_once(void) {
+    if (desktop.questions > 1) return;
+    struct screen *s = wl_container_of(desktop.screens.next, s, link);
+    s->windows = 1;
+    hyprland_event("openwindow>>5612,1,kitty,vim\n");
+}
+
+static void window_that_opens_after_the_first_question_is_seen(void) {
+    prepare("scene = \"one\"\nfps = 240\n");
+    struct screen *s = plug("DP-1", W, H);
+    desktop.after_answer = cover_the_first_screen_once;
+    start_daemon();
+    WAIT(desktop.questions >= 2);
+    WAIT(s->frames > 0);
+    WAIT(s->images == 0);
+    CHECK_STR(field("DP-1", "state"), "covered");
+}
+
+static void each_monitor_is_covered_on_its_own(void) {
+    prepare("scene = \"one\"\nfps = 240\n[outputs.HDMI-A-1]\nscene = \"two\"\n");
+    struct screen *left = plug("DP-1", W, H), *right = plug("HDMI-A-1", 48, 80);
+    start_daemon();
+    WAIT(left->frames > 0 && right->frames > 0);
+    CHECK(shown(left, ID) == 1 && shown(right, ID) == 2);
+    CHECK(latest(left)->w == W && latest(left)->h == H && latest(right)->w == 48 && latest(right)->h == 80);
+    for (int i = 0; i < 2; i++) {
+        struct screen *covered = i ? right : left, *visible = i ? left : right;
+        visible->windows = 0;
+        set_windows(covered, 3);
+        round_trip();
+        int before = covered->frames;
+        wait_for_frames(visible, 30);
+        CHECK(covered->frames == before);
+        CHECK_STR(field(covered->name, "state"), "covered");
+        CHECK_STR(field(visible->name, "state"), "running");
+    }
+}
+
+static void only_an_open_special_workspace_covers(void) {
+    struct screen *s = start("scene = \"one\"\nfps = 240\n");
+    s->special_windows = 2;
+    round_trip();
+    wait_for_frames(s, 20);
+    s->special_open = true;
+    round_trip();
+    round_trip();
+    check_no_new_frames_for(s, 0.1);
+}
+
+static void fullscreen_mode_draws_behind_normal_windows(void) {
+    struct screen *s = start("scene = \"one\"\nfps = 240\npause = \"fullscreen\"\n");
+    set_windows(s, 2);
+    round_trip();
+    wait_for_frames(s, 20);
+    s->fullscreen = true;
+    round_trip();
+    round_trip();
+    check_no_new_frames_for(s, 0.1);
+    write_config("scene = \"one\"\nfps = 240\npause = \"never\"\n");
+    wait_for_frames(s, 20);
+}
+
+static void stale_hyprland(const char *instance, pid_t pid) {
+    char lock[64];
+    snprintf(lock, sizeof lock, "%d\nwayland-0\n", pid);
+    put_file(lock, "hypr/%s/hyprland.lock", instance);
+}
+
+static void finds_the_hyprland_of_its_compositor(void) {
+    prepare("scene = \"one\"\nfps = 240\n");
+    stale_hyprland("0000000000000000000000000000000000000000_1766600000_1111111111", 1);
+    stale_hyprland("ffffffffffffffffffffffffffffffffffffffff_1766800000_2222222222", 1);
+    put_file("", "hypr/fffffffffffffffffffffffffffffffffffffffe_1766800000_2222222222/hyprland.log");
+    struct screen *s = plug("DP-1", W, H);
+    start_daemon_with((const char *const[]){"HYPRLAND_INSTANCE_SIGNATURE=0000000000000000000000000000000000000000_1766600000_1111111111", NULL});
+    WAIT(s->frames > 0);
+    set_windows(s, 1);
+    round_trip();
+    check_no_new_frames_for(s, 0.1);
+}
+
+static void lost_event_stream_is_opened_again(void) {
+    struct screen *s = start("scene = \"one\"\nfps = 240\n");
+    for (int streams = 2; streams < 5; streams++) {
+        set_windows(s, streams % 2);
+        hyprland_drop_event_streams();
+        WAIT(desktop.event_streams == streams);
+    }
+    set_windows(s, 1);
+    round_trip();
+    check_no_new_frames_for(s, 0.1);
+    set_windows(s, 0);
+    wait_for_frames(s, 5);
+}
+
+static void unknown_answer_of_hyprland_warns_and_draws(void) {
+    prepare("scene = \"one\"\nfps = 240\n");
+    desktop.answers_nonsense = true;
+    struct screen *s = plug("DP-1", W, H);
+    s->windows = 1;
+    start_daemon();
+    wait_for_frames(s, 20);
+    CHECK(daemon_said("warning: no answer from Hyprland, drawing even when covered"));
+}
+
+static void draws_without_hyprland(void) {
+    write_probe("one", 1);
+    write_config("scene = \"one\"\nfps = 240\n");
+    struct screen *s = plug("DP-1", W, H);
+    start_daemon();
+    wait_for_frames(s, 20);
+    CHECK_STR(field("DP-1", "state"), "running");
+}
+
+static void animation_time_stands_still_while_covered(void) {
+    enum { STEP_MS = 34, COVERED_MS = 500 };
+    struct screen *s = start("scene = \"one\"\nfps = 30\n");
+    wait_for_frames(s, 3);
+    set_windows(s, 1);
+    round_trip();
+    int last = s->frames - 1;
+    round_trips_for(COVERED_MS / 1000.0);
+    set_windows(s, 0);
+    wait_for_frames(s, 2);
+    check_frames_follow_each_other(s, last, STEP_MS);
+}
+
+static void never_faster_than_the_configured_fps(void) {
+    enum { FPS = 20, FRAMES = 12, UNCERTAIN_AT_THE_ENDS = 2 };
+    struct screen *s = start("scene = \"one\"\nfps = 20\n");
+    double began = seconds_now();
+    wait_for_frames(s, FRAMES);
+    CHECK(seconds_now() - began >= (double)(FRAMES - UNCERTAIN_AT_THE_ENDS) / FPS);
+    CHECK_STR(field("DP-1", "fps"), "20");
+}
+
+static void fps_is_at_most_the_refresh_rate(void) {
+    prepare("scene = \"one\"\nfps = 240\n");
+    struct screen *s = plug("DP-1", W, H);
+    s->refresh_mhz = 59940;
+    start_daemon();
+    wait_for_frames(s, 3);
+    CHECK_STR(field("DP-1", "fps"), "59.94");
+    CHECK(shown(s, MILLISECONDS) - number_in(&s->frame[s->frames - 2], MILLISECONDS) >= 16);
+}
+
+static void no_frame_before_the_compositor_asks(void) {
+    struct screen *s = start("scene = \"one\"\nfps = 240\npause = \"never\"\n");
+    s->holds_callbacks = true;
+    wait_for_frames(s, 1);
+    check_no_new_frames_for(s, 0.3);
+    WAIT(s->images == 0);
+    CHECK_STR(field("DP-1", "state"), "covered");
+    release_callbacks(s);
+    wait_for_frames(s, 5);
+    CHECK_STR(field("DP-1", "state"), "running");
+}
+
+static void fps_0_draws_one_frame(void) {
+    struct screen *s = start("scene = \"one\"\nfps = 0\n");
+    WAIT(s->images == 0);
+    check_no_new_frames_for(s, 0.1);
+    CHECK(s->frames == 1);
+    CHECK_STR(field("DP-1", "state"), "still");
+}
+
+static void setting_changes_one_frame_of_a_stopped_wallpaper(void) {
+    struct screen *s = start("scene = \"one\"\nfps = 0\n");
+    WAIT(s->images == 0);
+    write_config("scene = \"one\"\nfps = 0\n[scenes.one.params]\ntone = 7\n");
+    WAIT(s->frames > 1);
+    CHECK(shown(s, TONE) == 7);
+    write_config("scene = \"one\"\nfps = 240\n[scenes.one.params]\ntone = 7\n");
+    wait_for_frames(s, 5);
+    set_windows(s, 1);
+    WAIT(s->images == 0);
+    int before = s->frames;
+    write_config("scene = \"one\"\nfps = 240\n[scenes.one.params]\ntone = 8\n");
+    WAIT(shown(s, TONE) == 8);
+    check_no_new_frames_for(s, 0.1);
+    CHECK(s->frames == before + 1);
+}
+
+static void settings_change_without_a_restart(void) {
+    enum { LONGEST_STEP_MS = 51 };
+    struct screen *s = start("scene = \"one\"\nfps = 60\n");
+    wait_for_frames(s, 3);
+    write_config("scene = \"one\"\nfps = 60\n[scenes.one]\nspeed = 3\n[scenes.one.params]\ntone = 1\n");
+    WAIT(shown(s, TONE) == 1);
+    wait_for_frames(s, 2);
+    CHECK(shown(s, MILLISECONDS) - number_in(&s->frame[s->frames - 2], MILLISECONDS) == 50);
+    write_config("scene = \"one\"\nfps = 120\n[scenes.one.params]\ntone = 70000\n");
+    WAIT(shown(s, TONE) == 70000);
+    wait_for_frames(s, 2);
+    CHECK(shown(s, MILLISECONDS) - number_in(&s->frame[s->frames - 2], MILLISECONDS) <= 9);
+    write_config("scene = \"one\"\nfps = 120\n[scenes.one]\nscale = 0.5\n");
+    WAIT(latest(s)->w == W / 2 && latest(s)->h == H / 2);
+    CHECK(s->viewport_w == W && s->viewport_h == H);
+    check_frames_follow_each_other(s, 0, LONGEST_STEP_MS);
+}
+
+static void last_of_many_changes_wins(void) {
+    struct screen *s = start("scene = \"one\"\n");
+    char text[128];
+    for (int i = 1; i <= 50; i++) {
+        snprintf(text, sizeof text, "scene = \"%s\"\n[scenes.one.params]\ntone = %d\n", i % 2 ? "two" : "one", i);
+        write_config(text);
+        wl_event_loop_dispatch(desktop.loop, 1);
+    }
+    WAIT(shown(s, ID) == 1 && shown(s, TONE) == 50);
+}
+
+static void broken_config_keeps_the_picture(void) {
+    struct screen *s = start("scene = \"one\"\nfps = 240\n");
+    write_config("scene = \"two\"\n\nsceen = 1\n");
+    wait_for_field(NULL, "error", "line 3: unknown key \"sceen\"");
+    wait_for_frames(s, 5);
+    CHECK(shown(s, ID) == 1);
+    check_frames_follow_each_other(s, 0, 5);
+    write_config("scene = \"two\"\n");
+    WAIT(shown(s, ID) == 2);
+    CHECK_STR(field(NULL, "error"), "null");
+}
+
+static void broken_shader_keeps_the_picture(void) {
+    struct screen *s = start("scene = \"one\"\nfps = 240\n");
+    write_shader("one", "void mainImage(out vec4 o, in vec2 f) {\n    o = vec4(1);\n    o.x = foo;\n}\n");
+    wait_for_field("DP-1", "error", "one/image.frag:3: 'foo' : undeclared identifier");
+    CHECK_STR(field("DP-1", "scene"), "one");
+    wait_for_frames(s, 5);
+    CHECK(shown(s, ID) == 1);
+    check_frames_follow_each_other(s, 0, 5);
+}
+
+static void edited_scene_goes_on_at_the_same_time(void) {
+    struct screen *s = start("scene = \"one\"\nfps = 60\n");
+    wait_for_frames(s, 10);
+    write_probe("one", 100);
+    WAIT(shown(s, ID) == 100);
+    int step = shown(s, MILLISECONDS) - number_in(&s->frame[s->frames - 2], MILLISECONDS);
+    CHECK(step >= 0 && step <= 17);
+}
+
+static void list_goes_on_after_a_missing_scene(void) {
+    struct screen *s = start("scene = [\"gone\", \"two\"]\nfps = 240\n");
+    CHECK(shown(s, ID) == 2);
+    CHECK(strstr(field("DP-1", "error"), "there is no scene \"gone\"") != NULL);
+}
+
+static void next_and_previous_answer_with_the_scene_on_the_screen(void) {
+    struct screen *s = start("scene = [\"one\", \"two\", \"three\"]\nevery = \"0\"\nfps = 240\n");
+    static const struct { const char *request; int id; } steps[] =
+        {{"next", 2}, {"next DP-1", 3}, {"next", 1}, {"previous", 3}, {"previous DP-1", 2}};
+    for (size_t i = 0; i < sizeof steps / sizeof *steps; i++) {
+        CHECK(strstr(request(steps[i].request), "\"error\": null, \"outputs\"") != NULL);
+        CHECK(shown(s, ID) == steps[i].id);
+    }
+    CHECK_STR(request("next DP-7"), "{\"error\": \"no such output: DP-7\"}\n");
+    CHECK_STR(request("jump"), "{\"error\": \"unknown request: jump\"}\n");
+    CHECK(shown(s, ID) == 2);
+}
+
+static void next_changes_only_the_named_monitor(void) {
+    prepare("scene = [\"one\", \"two\"]\nevery = \"0\"\nfps = 240\n");
+    struct screen *left = plug("DP-1", W, H), *right = plug("DP-2", W, H);
+    start_daemon();
+    WAIT(left->frames > 0 && right->frames > 0);
+    request("next DP-2");
+    CHECK(shown(right, ID) == 2);
+    wait_for_frames(left, 5);
+    CHECK(shown(left, ID) == 1);
+}
+
+static void playlist_counts_only_visible_time(void) {
+    enum { EVERY_SECONDS = 1 };
+    struct screen *s = start("scene = [\"one\", \"two\"]\nevery = \"1s\"\nfps = 60\n");
+    set_windows(s, 1);
+    round_trip();
+    int covered_id = shown(s, ID), covered_frames = s->frames;
+    round_trips_for(EVERY_SECONDS * 1.5);
+    CHECK(s->frames == covered_frames);
+    CHECK_STR(field("DP-1", "scene"), covered_id == 1 ? "one" : "two");
+    set_windows(s, 0);
+    WAIT(s->frames > covered_frames && shown(s, ID) == 3 - covered_id);
+    CHECK(shown(s, MILLISECONDS) == 0);
+}
+
+static void shuffle_shows_every_scene_once_in_a_round(void) {
+    struct screen *s = start("scene = [\"one\", \"two\", \"three\"]\nevery = \"0\"\nshuffle = true\nfps = 0\n");
+    int seen = 1 << shown(s, ID);
+    for (int i = 0; i < 2; i++) {
+        request("next");
+        seen |= 1 << shown(s, ID);
+    }
+    CHECK(seen == (1 << 1 | 1 << 2 | 1 << 3));
+}
+
+static void new_monitor_gets_a_wallpaper_and_a_removed_one_leaves(void) {
+    struct screen *first = start("scene = \"one\"\nfps = 240\n"), *second = plug("DP-2", 80, 40);
+    WAIT(second->frames > 3);
+    CHECK_STR(field("DP-2", "width"), "80");
+    unplug(second);
+    WAIT(!second->surface);
+    wait_for_field("DP-2", "width", "no such output");
+    wait_for_frames(first, 5);
+    unplug(first);
+    WAIT(!first->surface);
+    struct screen *third = plug("DP-1", 40, 80);
+    WAIT(third->frames > 3);
+    CHECK(latest(third)->w == 40 && latest(third)->h == 80);
+}
+
+static void monitors_that_come_and_go_quickly_do_no_harm(void) {
+    struct screen *s = start("scene = \"one\"\nfps = 240\n");
+    for (int i = 0; i < 20; i++) {
+        struct screen *guest = plug("DP-2", W, H);
+        for (int k = 0; k < i; k++) round_trip();
+        unplug(guest);
+    }
+    wait_for_field("DP-2", "width", "no such output");
+    wait_for_frames(s, 5);
+}
+
+static void new_size_of_a_monitor_gives_a_picture_of_that_size(void) {
+    struct screen *s = start("scene = \"one\"\nfps = 60\n");
+    resize(s, 96, 54);
+    WAIT(latest(s)->w == 96 && latest(s)->h == 54);
+    CHECK_STR(field("DP-1", "width"), "96");
+    set_windows(s, 1);
+    round_trip();
+    resize(s, 50, 30);
+    WAIT(latest(s)->w == 50 && latest(s)->h == 30);
+    check_frames_follow_each_other(s, 0, 17);
+}
+
+static void scaled_and_rotated_monitors_get_real_pixels(void) {
+    prepare("scene = \"one\"\nfps = 240\n");
+    struct screen *scaled = plug_scaled("DP-1", 96, 54, 64, 36, WL_OUTPUT_TRANSFORM_NORMAL);
+    struct screen *rotated = plug_scaled("DP-2", 96, 54, 36, 64, WL_OUTPUT_TRANSFORM_90);
+    start_daemon();
+    WAIT(scaled->frames > 0 && rotated->frames > 0);
+    CHECK(latest(scaled)->w == 96 && latest(scaled)->h == 54 && scaled->viewport_w == 64 && scaled->viewport_h == 36);
+    CHECK(latest(rotated)->w == 54 && latest(rotated)->h == 96 && rotated->viewport_w == 36 && rotated->viewport_h == 64);
+    CHECK_STR(field("DP-2", "width"), "54");
+}
+
+static void disabled_monitor_is_left_alone(void) {
+    prepare("scene = \"one\"\nfps = 240\n[outputs.DP-2]\nenabled = false\n");
+    struct screen *on = plug("DP-1", W, H), *off = plug("DP-2", W, H);
+    start_daemon();
+    wait_for_frames(on, 5);
+    CHECK_STR(field("DP-2", "state"), "disabled");
+    CHECK(off->surfaces_created == 0);
+    write_config("scene = \"one\"\nfps = 240\n");
+    wait_for_frames(off, 5);
+    write_config("scene = \"one\"\nfps = 240\n[outputs.DP-2]\nenabled = false\n");
+    WAIT(!off->surface && off->images == 0);
+    wait_for_frames(on, 5);
+}
+
+static void pause_and_resume_by_request(void) {
+    struct screen *s = start("scene = \"one\"\nfps = 60\n");
+    wait_for_frames(s, 2);
+    CHECK(strstr(request("pause"), "\"state\": \"paused\"") != NULL);
+    round_trip();
+    int last = s->frames - 1;
+    check_no_new_frames_for(s, 0.1);
+    CHECK(strstr(request("resume"), "\"state\": \"running\"") != NULL);
+    wait_for_frames(s, 2);
+    check_frames_follow_each_other(s, last, 17);
+}
+
+static void second_daemon_is_refused(void) {
+    struct screen *s = start("scene = \"one\"\nfps = 240\n");
+    CHECK(run_daemon((const char *const[]){NULL}) == 1);
+    CHECK(daemon_said("boardmarkedd is already running"));
+    wait_for_frames(s, 5);
+    CHECK_STR(field("DP-1", "scene"), "one");
+}
+
+static void starts_beside_the_files_of_a_killed_daemon(void) {
+    start("scene = \"one\"\nfps = 0\n");
+    kill(desktop.daemon, SIGKILL);
+    CHECK(end_of_daemon() == -SIGKILL);
+    CHECK(has_file("boardmarked.sock"));
+    start_daemon();
+    struct screen *s = wl_container_of(desktop.screens.next, s, link);
+    wait_for_frames(s, 1);
+    CHECK_STR(field("DP-1", "scene"), "one");
+    CHECK_STR(field("DP-1", "error"), "null");
+}
+
+static void scene_of_a_crash_is_not_opened_again_before_a_reload(void) {
+    struct screen *s = start("scene = \"one\"\nfps = 0\n");
+    kill(desktop.daemon, SIGSEGV);
+    CHECK(end_of_daemon() == -SIGSEGV);
+    for (int i = 0; i < 2; i++) {
+        start_daemon();
+        wait_for_frames(s, 1);
+        CHECK_STR(field("DP-1", "scene"), "terrain");
+        CHECK(strstr(field("DP-1", "error"), "one: the daemon or the graphics driver crashed with this scene") != NULL);
+        kill(desktop.daemon, SIGTERM);
+        CHECK(end_of_daemon() == 0);
+    }
+    start_daemon();
+    wait_for_frames(s, 1);
+    CHECK(strstr(request("reload"), "\"scene\": \"one\"") != NULL);
+    CHECK(shown(s, ID) == 1);
+    CHECK_STR(field("DP-1", "error"), "null");
+}
+
+static void lost_compositor_ends_with_an_error(void) {
+    start("scene = \"one\"\nfps = 60\n");
+    wl_display_destroy_clients(desktop.display);
+    CHECK(end_of_daemon() == 1);
+    CHECK(daemon_said("the connection to the compositor is lost"));
+}
+
+static void sigterm_and_quit_end_without_an_error(void) {
+    struct screen *s = start("scene = \"one\"\nfps = 60\n");
+    kill(desktop.daemon, SIGTERM);
+    CHECK(end_of_daemon() == 0);
+    CHECK(!has_file("boardmarked.sock"));
+    start_daemon();
+    wait_for_frames(s, 1);
+    CHECK(strstr(request("quit"), "\"scene\": \"one\"") != NULL);
+    CHECK(end_of_daemon() == 0);
+    CHECK(!has_file("boardmarked.sock"));
+}
+
+static void check_picture_is_the_rendered_one(const struct screen *s, const char *scene) {
+    char size[32], prefix[96], path[104];
+    int w = latest(s)->w, h = latest(s)->h, rendered_w = 0, rendered_h = 0, worst = 0;
+    snprintf(size, sizeof size, "%dx%d", w, h);
+    snprintf(prefix, sizeof prefix, "%s/render", desktop.dir);
+    CHECK(run_daemon((const char *const[]){"render", scene, prefix, "--size", size, "0", NULL}) == 0);
+    snprintf(path, sizeof path, "%s-0.ppm", prefix);
+    FILE *f = fopen(path, "rb");
+    CHECK(f && fscanf(f, "P6 %d %d 255", &rendered_w, &rendered_h) == 2 && fgetc(f) == '\n' && rendered_w == w && rendered_h == h);
+    for (int i = 0; f && i < w * h; i++)
+        for (int shift = 16; shift >= 0; shift -= 8) {
+            int difference = abs((int)(s->picture[i] >> shift & 255) - fgetc(f));
+            if (difference > worst) worst = difference;
+        }
+    CHECK(f && fgetc(f) == EOF && !fclose(f));
+    CHECK(worst <= 1);
+}
+
+static void window_shows_what_render_writes(void) {
+    struct screen *s = start("scene = \"one\"\nfps = 0\n");
+    check_picture_is_the_rendered_one(s, "one");
+    CHECK((s->picture[W * H - 1] & 0xffffff) == 0xfd0480);
+}
+
+static void without_a_config_the_window_shows_terrain_as_render_does(void) {
+    struct screen *s = plug("DP-1", 172, 72);
+    s->holds_callbacks = true;
+    start_daemon();
+    WAIT(s->frames > 0);
+    check_picture_is_the_rendered_one(s, "terrain");
+    CHECK_STR(field("DP-1", "scene"), "terrain");
+}
+
+static void buffer_of_a_scene_outlives_the_covered_time(void) {
+    put_file("fps = 60\n[[pass]]\ntarget = \"a\"\nformat = \"rgba32f\"\nfrag = \"count.frag\"\nchannels = [\"a\"]\n"
+             "[[pass]]\nfrag = \"image.frag\"\nchannels = [{ source = \"a\", filter = \"nearest\" }]\n", "data/boardmarked/scenes/counter/scene.toml");
+    put_file("void mainImage(out vec4 o, in vec2 f) { o = texelFetch(iChannel0, ivec2(f), 0) + vec4(1, 0, 0, 0); }\n",
+             "data/boardmarked/scenes/counter/count.frag");
+    write_shader("counter", "void mainImage(out vec4 o, in vec2 f) { int n = int(texelFetch(iChannel0, ivec2(f), 0).x); o = vec4(n & 255, n >> 8, 0, 255) / 255.0; }\n");
+    struct screen *s = start("scene = \"counter\"\n");
+    wait_for_frames(s, 5);
+    set_windows(s, 1);
+    WAIT(s->images == 0);
+    set_windows(s, 0);
+    wait_for_frames(s, 5);
+    for (int i = 0; i < s->frames; i++) CHECK(number_in(&s->frame[i], 0) == i + 1);
+}
+
+static const struct test { const char *name; void (*run)(void); } tests[] = {
+#define CASE(name) {#name, name},
+CASES
+};
+
+int main(int argc, char **argv) {
+    for (size_t i = 0; i < sizeof tests / sizeof *tests; i++)
+        if (argc == 2 && !strcmp(argv[1], tests[i].name)) {
+            desktop_open();
+            tests[i].run();
+            desktop_close();
+            return failures != 0;
+        }
+    fprintf(stderr, "usage: test-daemon CASE, one of:\n");
+    for (size_t i = 0; i < sizeof tests / sizeof *tests; i++) fprintf(stderr, "    %s\n", tests[i].name);
+    return 2;
+}
