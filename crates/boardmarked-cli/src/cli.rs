@@ -65,21 +65,27 @@ pub enum Command {
         #[command(flatten)]
         json: Json,
     },
-    /// Draw one frame of a scene into a PNG file
+    /// Draw a scene into a PNG file
     Preview {
         scene: String,
         /// [default: SCENE.png]
         #[arg(short, value_name = "FILE.png")]
         output: Option<PathBuf>,
+        /// Of one picture, when the file has several
         #[arg(long, value_name = "WxH", default_value = "1280x720", value_parser = size)]
         size: (u32, u32),
-        /// Animation time
-        #[arg(long, value_name = "SECONDS", default_value_t = 5.0)]
-        at: f64,
+        /// Animation time; can be repeated, for a row of the file each
+        #[arg(long, value_name = "SECONDS", default_value = "5")]
+        at: Vec<f64>,
+        /// Draw this scene, too, on the right
+        #[arg(long, value_name = "SCENE")]
+        compare: Option<String>,
         /// Try a parameter without saving it; can be repeated
         #[arg(long, value_name = "NAME=VALUE", value_parser = param)]
         param: Vec<(String, String)>,
     },
+    /// Print how to build a scene or port a shader, for people and AI agents
+    Guide,
     /// Serve the Model Context Protocol on stdin and stdout, for AI agents
     Mcp,
 }

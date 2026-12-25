@@ -66,6 +66,10 @@ pub struct Preview<'a> {
 
 /// Draws one frame and returns it as a PNG file.
 pub fn preview(scene: &Scene, options: &Preview) -> Result<Vec<u8>> {
+    frame(scene, options).map(|image| image.to_png())
+}
+
+pub fn frame(scene: &Scene, options: &Preview) -> Result<Image> {
     let time = options.seconds.to_string();
     // Only the user can write there, so nobody else can place a link under the predictable name.
     let dir = env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(env::temp_dir);
@@ -85,7 +89,7 @@ pub fn preview(scene: &Scene, options: &Preview) -> Result<Vec<u8>> {
     let picture = fs::read(&file);
     let _ = fs::remove_file(&file);
     match picture {
-        Ok(picture) if output.status.success() => read_ppm(&picture).map(|image| image.to_png()),
+        Ok(picture) if output.status.success() => read_ppm(&picture),
         _ => Err(failure("render", &output)),
     }
 }

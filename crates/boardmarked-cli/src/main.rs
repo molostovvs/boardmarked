@@ -143,14 +143,17 @@ fn run(dirs: &Dirs, command: Command) -> Result<ExitCode> {
             }
             return Ok(if check.ok { ExitCode::SUCCESS } else { ExitCode::FAILURE });
         }
-        Command::Preview { scene, output, size, at, param } => {
+        Command::Preview { scene, output, size, at, compare, param } => {
             let scene = find(dirs, &scene)?;
+            let other = compare.map(|name| find(dirs, &name)).transpose()?;
+            let scenes: Vec<_> = std::iter::once(&scene).chain(&other).collect();
             let params: Vec<_> = param.into_iter().map(|(name, value)| (name, Value::from(value))).collect();
-            let picture = actions::preview(dirs, &scene, size, at, &params)?;
+            let picture = actions::preview(dirs, &scenes, size, &at, &params)?;
             let output = output.unwrap_or_else(|| format!("{}.png", scene.id).into());
             files::write(&output, &picture)?;
             print(&format!("{}\n", output.display()));
         }
+        Command::Guide => print(&actions::guide()),
         Command::Mcp => mcp::serve(dirs.clone())?,
     }
     Ok(ExitCode::SUCCESS)

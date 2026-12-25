@@ -11,7 +11,7 @@ change has to keep GPU time, video memory, RAM, CPU and wakeups at or below what
 - `crates/` — Rust: `boardmarked` (library), `boardmarked-cli` (the `boardmarked` command and its MCP server),
   `boardmarked-gui`. `generate.rs` writes the shell completions and the man pages; `boardmarked.5` comes from
   `docs/config.md`, so write there only the Markdown it knows.
-- `skills/` — for agents of the users, not of this project.
+- `skills/` — for agents of the users, not of this project. `boardmarked guide` and the MCP tool `guide` print it.
 - `docs/config.md`, `docs/scenes.md`, `docs/ipc.md` — the formats. They are the contract between the parts: change
   the document and every reader of the format in the same commit.
 
