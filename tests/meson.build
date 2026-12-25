@@ -88,6 +88,40 @@ foreach name : cases
   test(name, test_daemon, args: name, suite: 'daemon', depends: boardmarkedd, timeout: 120)
 endforeach
 
+faults = shared_module('faults', 'faults.c', dependencies: [dependency('vulkan').partial_dependency(compile_args: true, includes: true), cc.find_library('dl')], build_by_default: false)
+fault_cases = [
+  'files_of_a_removed_monitor_are_forgotten',
+  'repaired_scene_replaces_the_fallback',
+  'scene_opens_when_its_wrong_setting_is_corrected',
+  'shader_in_a_new_subdirectory_is_watched',
+  'scene_directory_that_comes_back_is_opened',
+  'stays_covered_while_hyprland_does_not_answer',
+  'another_scene_does_not_wait_for_one_that_compiles_forever',
+  'corrected_shader_does_not_wait_for_one_that_compiles_forever',
+  'missing_memory_for_the_swapchain_keeps_the_picture',
+  'missing_memory_for_the_buffers_keeps_the_picture',
+  'error_of_the_driver_blames_the_scene',
+  'stack_overflow_in_the_compiler_blames_the_scene',
+  'lost_compositor_blames_no_scene',
+  'scene_of_a_disabled_monitor_is_not_blamed',
+  'suboptimal_swapchain_is_replaced_after_the_callback',
+  'next_does_not_wait_while_the_monitor_is_off',
+  'slow_rate_shows_a_new_setting_soon',
+  'slow_rate_changes_the_scene_in_time',
+  'status_is_text_in_utf_8',
+]
+defined = []
+foreach name : fault_cases
+  defined += 'CASE(@0@)'.format(name)
+endforeach
+test_faults = executable('test-faults', 'test-faults.c', 'desktop.c', server_protocols, protocol_sources, dependencies: dependency('wayland-server'),
+  c_args: ['-DCASES=' + ' '.join(defined), '-DDAEMON="@0@"'.format(boardmarkedd.full_path()), '-DBUILD_ROOT="@0@"'.format(meson.project_build_root()),
+    '-DCACHE="@0@"'.format(meson.current_build_dir() / 'cache'), '-DSOFTWARE_VULKAN="@0@"'.format(software_vulkan),
+    '-DFAULTS="@0@"'.format(faults.full_path())], build_by_default: false)
+foreach name : fault_cases
+  test(name, test_faults, args: name, suite: 'faults', depends: [boardmarkedd, faults], timeout: 120)
+endforeach
+
 test('scenes', python, args: [files('scenes.py'), boardmarkedd], env: software, timeout: 120)
 test('scenes on the GPU', python, args: [files('scenes.py'), boardmarkedd], env: gpu, suite: 'gpu', timeout: 300, is_parallel: false)
 
