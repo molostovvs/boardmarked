@@ -52,7 +52,7 @@ static double draw_gpu_ms(int64_t frame, double seconds) {
     int image = vk_acquire(&out);
     scene->type->frame(scene, image, &(struct moment){seconds, 1 / fps, fps, frame});
     vk_submit(&out, image);
-    return vk_wait(&out, image);
+    return vk_wait_for_gpu_ms(&out, image);
 }
 
 static void set_param(const char *text) {
@@ -237,9 +237,9 @@ static int measure_scene(FILE *to, int full_w, int full_h) {
     int w, h, sw, sh;
     size_at(scales ? info.scale : 1, full_w, full_h, &w, &h);
     vk_open_output(&out, w, h);
-    uint64_t before = vk.allocated;
+    uint64_t before = vk.bytes_allocated_since_start;
     scene->type->start(scene, &out);
-    double vram_mb = (vk.allocated - before) / 1048576.0;
+    double vram_mb = (vk.bytes_allocated_since_start - before) / 1048576.0;
     stop();
 
     const int growing_widths[] = {64, 240, 720, 1720, w};

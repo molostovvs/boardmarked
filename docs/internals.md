@@ -25,6 +25,21 @@ so this is where to look when something seems pointless. Each entry starts with 
 
 ## Vulkan
 
+- `disable_layers_for_games`: overlays and frame generators install layers into every Vulkan process.
+- `driver_found_no_device`: a driver without a device of its own can make `vkEnumeratePhysicalDevices` fail.
+- `DEVICE_OF_THE_COMPOSITOR`: images from another graphics card are copied for each frame. The main device in the feedback
+  of linux-dmabuf says which one the compositor uses. When it does not say it, the integrated one is the usual one.
+- `vk_try_allocate` puts everything in one block, because the NVIDIA driver rounds every block up to 2 MiB.
+- `vk_pipeline` returns NULL: a driver may refuse a shader that is correct SPIR-V.
+- `open` in `struct scene_type` runs on a thread of its own while another scene draws. Two threads must not use the same
+  queue or command pool of Vulkan, so `open` records and submits nothing.
+- `vk_close_output`: the compositor goes on showing the last frame of a closed swapchain.
+- `LONG_ENOUGH_TO_SEE_RETURNED_IMAGES_NS`: without explicit sync, the NVIDIA driver does not look for images that the
+  compositor gave back when the timeout is below 1 us, and the wallpaper stands still after two frames.
+- `spare` in `acquire_from_swapchain`: which image arrives is known only afterwards, so there is one semaphore more than
+  images. The one that the image had before is free: `vk_acquire` waits for the submission that waited for it.
+- `FRAMES_BETWEEN_TIMED_ONES`: timestamps make a frame about 2 % longer.
+- `VK_IMAGE_LAYOUT_PRESENT_SRC_KHR` needs no stage in `vk_barrier`, because the semaphore for presenting covers it.
 ## Terrain
 
 ## Shader engine
@@ -32,6 +47,7 @@ so this is where to look when something seems pointless. Each entry starts with 
 - `bottom_row_first`, `top_row_first`: WebGL stores a buffer with its bottom row first and shaders from there count on
   it. The screen of Vulkan starts at the top. So only a pass to the screen is flipped, together with `gl_FragCoord` and
   the sign of `dFdy`.
+- `MARK_R`, `MARK_G`, `MARK_B`: hardly a color that a shader draws by itself.
 - `LARGEST_OFFSET_ALIGNMENT`: Vulkan does not allow a device to ask for more than 256 bytes.
 - `LOOP_LIMIT`: a shader that runs for some seconds makes the driver reset the GPU (Xid 109 on NVIDIA), and the whole
   desktop stands still until then. Vulkan cannot interrupt a draw, so the loops of a shader count themselves.

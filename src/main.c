@@ -324,7 +324,7 @@ static int run(void) {
     sigaction(SIGINT, &on_quit, NULL);
     signal(SIGPIPE, SIG_IGN);
     crash_open(runtime_dir);
-    vk_failed = blame_the_scenes;
+    vk_before_the_driver_ends_the_program = blame_the_scenes;
 
     struct wl_display *wl = desktop.display = wl_display_connect(NULL);
     if (!wl) die("cannot connect to a Wayland compositor");
