@@ -133,23 +133,17 @@ fn run(dirs: &Dirs, command: Command) -> Result<ExitCode> {
                  `boardmarked use {id}` shows it; from then on the wallpaper follows every file you save."
             );
         }
-        Command::Check { scene, size, param, json } => {
+        Command::Check { scene, size, at, param, json } => {
             let scene = find(dirs, &scene)?;
-            let check = actions::check(dirs, &scene, size, &values(param))?;
+            let check = actions::check(dirs, &scene, size, at, &values(param))?;
             if json.json {
                 print_json(&check);
             } else {
                 print_check(&scene, &check);
                 let current = Config::load(dirs)?.scene_settings(None, &scene).scale;
-                if let Some(scale) = check.scale.filter(|scale| *scale < current) {
-                    let came_with_boardmarked = scene.dir.starts_with(&dirs.system_scenes);
-                    print(&match came_with_boardmarked {
-                        true => format!("make it cheaper: boardmarked set scenes.{}.scale {scale}\n", scene.id),
-                        false => format!(
-                            "make it cheaper: \"Choose the technique\" in `boardmarked guide`; \
-                             only if nothing there helps, `scale = {scale}` in scene.toml\n"
-                        ),
-                    });
+                let files_stay_as_they_are = scene.dir.starts_with(&dirs.system_scenes);
+                if let Some(scale) = check.scale.filter(|scale| files_stay_as_they_are && *scale < current) {
+                    print(&format!("make it cheaper: boardmarked set scenes.{}.scale {scale}\n", scene.id));
                 }
             }
             return Ok(if check.ok { ExitCode::SUCCESS } else { ExitCode::FAILURE });
@@ -309,7 +303,11 @@ fn print_check(scene: &Scene, check: &Check) {
             number(check.compile_ms)
         );
         if let (Some(mean), Some(peak)) = (check.mean, check.peak) {
-            text += &format!("brightness: mean {mean:.0}, peak {peak:.0} of 255\n");
+            text += &format!("brightness: mean {mean:.0}, peak {peak:.0} of 255");
+            if let Some(dark) = check.dark {
+                text += &format!(", {:.0} % of the picture is below a quarter", dark * 100.0);
+            }
+            text += "\n";
         }
         print(&text);
     }

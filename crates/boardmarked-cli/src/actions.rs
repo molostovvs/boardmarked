@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use boardmarked::config::{Change, Selection};
 use boardmarked::image::{Image, Part};
 use boardmarked::ipc::{self, Status};
-use boardmarked::render::{self, Check, Preview};
+use boardmarked::render::{self, Check, Conditions, Preview};
 use boardmarked::scenes::{Param, ParamValue};
 use boardmarked::{Config, Dirs, Error, Result, Scene};
 
@@ -56,9 +56,11 @@ pub fn check(
     dirs: &Dirs,
     scene: &Scene,
     size: Option<(u32, u32)>,
+    seconds: Option<f64>,
     params: &[(String, boardmarked::Value)],
 ) -> Result<Check> {
-    render::check(scene, size.or_else(|| first_screen(dirs)), &with_params(scene, Vec::new(), params)?)
+    let params = with_params(scene, Vec::new(), params)?;
+    render::check(scene, &Conditions { size: size.or_else(|| first_screen(dirs)), seconds, params: &params })
 }
 
 pub fn fps(scene: &Scene) -> f64 {

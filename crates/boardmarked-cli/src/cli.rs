@@ -78,6 +78,9 @@ pub enum Command {
         #[arg(help = "Screen size, for example 2560x1440 [default: the first monitor]")]
         #[arg(long, value_name = "WxH", value_parser = size)]
         size: Option<(u32, u32)>,
+        #[arg(help = "Animation time to measure [default: 10]")]
+        #[arg(long, value_name = "SECONDS")]
+        at: Option<f64>,
         #[arg(help = "Measure with this value of a parameter; can be repeated")]
         #[arg(long, value_name = "NAME=VALUE", value_parser = param)]
         param: Vec<(String, String)>,

@@ -33,6 +33,8 @@ pub fn serve(dirs: Dirs) -> Result<(), Error> {
 struct CheckScene {
     #[schemars(description = "Id from list_scenes")]
     scene: String,
+    #[schemars(description = "Animation time to measure, default 10")]
+    seconds: Option<f64>,
     #[schemars(
         description = "Parameter values to measure with, for example the largest number of objects: {\"count\": 300}"
     )]
@@ -311,7 +313,7 @@ impl Server {
     async fn write_scene(&self, Parameters(request): Parameters<WriteScene>) -> Answer {
         let files: Vec<_> = request.files.iter().map(|(name, content)| (name.as_str(), content.as_str())).collect();
         let scene = scenes::write_files(&self.dirs, &request.scene, &files).map_err(failed)?;
-        let check = actions::check(&self.dirs, &scene, None, &[]).map_err(|error| {
+        let check = actions::check(&self.dirs, &scene, None, None, &[]).map_err(|error| {
             failed(Error::new(format!("the files are written to {}, but not checked: {error}", scene.dir.display())))
         })?;
         answer(json!({ "dir": scene.dir, "check": check }))
@@ -320,7 +322,7 @@ impl Server {
     #[tool(
         description = "Compile a scene and measure it at the size of the monitor: GPU milliseconds per frame, video memory, \
         errors\n\
-        with file and line, the brightness (`mean`, and `peak`, which 0.1 % of the pixels exceed, of 255). `scale` is \
+        with file and line, the brightness (`mean` and `peak`, of 255; `dark`, the share below a quarter). `scale` is \
         the\n\
         drawing scale at which the scene is cheap: if it is lower than the scale in show_scene, find a cheaper technique \
         in\n\
@@ -330,7 +332,7 @@ impl Server {
     async fn check_scene(&self, Parameters(request): Parameters<CheckScene>) -> Answer {
         let scene = self.scene(&request.scene)?;
         let params = settings(&request.params).map_err(failed)?;
-        answer(actions::check(&self.dirs, &scene, None, &params).map_err(failed)?)
+        answer(actions::check(&self.dirs, &scene, None, request.seconds, &params).map_err(failed)?)
     }
 }
 

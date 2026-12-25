@@ -22,12 +22,14 @@ pub struct Check {
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub device: Option<String>,
+    pub at: Option<f64>,
     pub gpu_ms: Option<f64>,
     pub vram_mb: Option<f64>,
     pub compile_ms: Option<f64>,
     pub scale: Option<f64>,
     pub mean: Option<f64>,
     pub peak: Option<f64>,
+    pub dark: Option<f64>,
     pub errors: Vec<Problem>,
     pub warnings: Vec<String>,
 }
@@ -52,12 +54,22 @@ impl std::fmt::Display for Problem {
     }
 }
 
-pub fn check(scene: &Scene, size: Option<(u32, u32)>, params: &[(String, ParamValue)]) -> Result<Check> {
+#[derive(Debug, Default)]
+pub struct Conditions<'a> {
+    pub size: Option<(u32, u32)>,
+    pub seconds: Option<f64>,
+    pub params: &'a [(String, ParamValue)],
+}
+
+pub fn check(scene: &Scene, conditions: &Conditions) -> Result<Check> {
     let mut command = daemon("check", scene);
-    if let Some((width, height)) = size {
+    if let Some((width, height)) = conditions.size {
         command.arg("--size").arg(format!("{width}x{height}"));
     }
-    add_params(&mut command, params);
+    if let Some(seconds) = conditions.seconds {
+        command.arg("--at").arg(seconds.to_string());
+    }
+    add_params(&mut command, conditions.params);
     let output = run(&mut command, CHECK_LIMIT)?;
     serde_json::from_slice(&output.stdout).map_err(|_| failure("check", &output))
 }

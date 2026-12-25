@@ -35,7 +35,7 @@ impl Home {
         let script = r#"#!/bin/sh
 case $1 in
 check) echo '{"ok": true, "width": 3440, "height": 1440, "device": "GPU '"$*"'", "gpu_ms": 9.5, "vram_mb": 2.0, "compile_ms": 80,
-    "scale": 0.5, "mean": 11.2, "peak": 64, "errors": [], "warnings": []}' ;;
+    "scale": 0.5, "mean": 11.2, "peak": 64, "dark": 0.98, "errors": [], "warnings": []}' ;;
 render) for time; do :; done; printf 'P6\n1 1\n255\n\377\000\000' > "$3-$time.ppm" ;;
 esac
 "#;
@@ -261,18 +261,18 @@ fn a_negative_number_is_a_value() {
 }
 
 #[test]
-fn a_check_says_what_it_measured_and_what_an_author_can_do() {
+fn a_check_says_what_it_measured() {
     let home = Home::new("cli_check").with_daemon_that_draws_one_red_pixel();
     home.write(
         "data/boardmarked/scenes/many/scene.toml",
         "frag = \"image.frag\"\nfps = 20\n[params.count]\ntype = \"int\"\ndefault = 3\nmax = 9\n",
     );
-    let (output, text) = home.run(&["check", "many", "--param", "count=9"]);
+    let (output, text) = home.run(&["check", "many", "--param", "count=9", "--at", "7"]);
     assert!(output.status.success(), "{text}");
     assert!(text.contains("9.50 ms of GPU time per frame at 3440x1440 on GPU check"), "{text}");
-    assert!(text.contains("--param count=9") && text.contains("19.0 % of its time at 20 fps"), "{text}");
-    assert!(text.contains("mean 11, peak 64 of 255"), "{text}");
-    assert!(text.contains("boardmarked guide") && !text.contains("boardmarked set"), "{text}");
+    assert!(text.contains("--at 7 --param count=9") && text.contains("19.0 % of its time at 20 fps"), "{text}");
+    assert!(text.contains("mean 11, peak 64 of 255, 98 % of the picture is below a quarter"), "{text}");
+    assert!(!text.contains("boardmarked set"), "{text}");
     let (output, text) = home.run(&["check", "many", "--param", "count=10"]);
     assert!(!output.status.success() && text.contains("to 9"), "{text}");
     let (_, text) = home.run(&["check", "terrain"]);

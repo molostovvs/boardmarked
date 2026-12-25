@@ -10,9 +10,10 @@ boardmarked draws the wallpaper all day on the graphics card of the user. A good
 | To | Command | MCP tool |
 |---|---|---|
 | see scenes and the files of one | `boardmarked list`, `boardmarked show ID` (prints the directory) | `list_scenes`, `show_scene` with `files` |
-| start a scene | `boardmarked new ID`, then edit its files | `write_scene` with all files |
+| start a scene | `boardmarked new ID --from SCENE`, then edit its files | `write_scene` with all files |
 | compile and measure | `boardmarked check ID` | `check_scene`; `write_scene` does it too |
-| look | `boardmarked preview ID --at 5 --at 60 -o a.png`, then open the picture | `preview` |
+| look | `boardmarked preview ID --at 5 --at 300 -o a.png`, then open the picture | `preview` |
+| see thin lines as they are | `boardmarked preview ID --crop 960x540+1200+300 -o a.png` | `preview` with `crop` |
 | put it beside another | `boardmarked preview ID --compare OTHER --at 5 -o a.png` | `preview` with `compare` |
 | show it on the desktop | `boardmarked use ID` | `change_settings` with `scene` |
 
@@ -25,11 +26,11 @@ A scene is a directory with `scene.toml` and GLSL files. Its passes run in order
 - **Per pixel**: a fragment shader with `mainImage`, as on Shadertoy. It runs for every pixel of the screen: 5 million
   times per frame at 3440x1440. A few sines are fine there. A loop over many objects is not.
 - **Shapes**: a vertex shader places triangles, a fragment shader colors only the pixels they cover. There is no vertex
-  data: the vertex shader computes each position from `gl_InstanceIndex` (which object), `gl_VertexIndex` (which corner)
-  and `iTime`. This is the main lever: a shader in which each pixel tested 60 noisy glowing curves, with 2x2
-  supersampling, cost 38 ms per frame. The same picture from shapes costs 0.3 ms (RTX 3070 Ti).
+  data: the vertex shader computes each position from `gl_InstanceIndex` (which object), `gl_VertexIndex` (which corner),
+  `iTime` and `param_*`, and passes values on with `layout(location = N) out`. This is the main lever: a shader in which
+  each pixel tested 60 noisy glowing curves cost 38 ms per frame. The same picture from shapes costs 0.3 ms (RTX 3070 Ti).
 
-A pass can draw into a buffer (`target = "a"`), also a smaller one (`scale = 0.5`), and a later pass reads it. Functions
+Both kinds can draw into a buffer (`target = "a"`), also a smaller one (`scale = 0.1`), and a later pass reads it. Functions
 that several passes need stand in one file, `common = "common.glsl"`.
 
 The built-in scenes are the worked examples. Read the files of the nearest one before you write:
@@ -38,6 +39,8 @@ The built-in scenes are the worked examples. Read the files of the nearest one b
 |---|---|
 | `contours` | a grid of cells: heights at the corners, linear in between, lines drawn from them per pixel |
 | `polyhedra` | lines in 3D: one rectangle per line, its glow from the distance to the line, blend `add` |
+| `lattice` | a repeating world of lines: only the cells on the screen, a flight that closes, haze in a small buffer |
+| `rain` | things that appear, live and reappear; several closed curves in one strip |
 | `drift` | particles: random numbers from the instance number, soft dots that get larger out of focus |
 | `harmonograph`, `knot` | long curves: one strip of 600 to 900 pieces for each curve |
 | `globe` | points on a sphere, and arcs between some of them |
@@ -47,18 +50,24 @@ The built-in scenes are the worked examples. Read the files of the nearest one b
 **edit → check → preview → look → fix**, one change at a time.
 
 1. Edit a file.
-2. `check` compiles and prints GPU milliseconds per frame at the user's screen size. Errors have file and line.
-3. `preview` at two times that are far apart, and **look at the picture**: is it what you wanted, is it too bright?
+2. `check` compiles, prints GPU milliseconds per frame at the user's screen size, and warns about a picture that is too dark
+   or too bright and about jumps. Errors have file and line. Measure also the largest value of a parameter that sets the
+   number of objects: `--param count=300`.
+3. `preview`, and **look at the picture**: is it what you wanted?
+   - The whole: two times that are far apart.
+   - The motion: a strip of close moments, `--at 60 --at 61 --at 62 --at 63`. What moves far or appears suddenly?
+   - The lines: one `--crop` of a detail, because a smaller picture shows them wrong.
 4. Fix the first thing that is wrong.
 
-Done means: no warnings, below 0.5 ms (below 1 ms when the picture needs it), and the pictures at all times look right.
+Done means: no warnings, below 0.5 ms (below 1 ms when the picture needs it), and all these pictures look right. The load is
+ms x `fps`: 0.5 ms at 30 fps is 1.5 % of the graphics card, and slow motion looks the same with `fps = 20`.
 Then show it on the desktop and check with `boardmarked status` that there is no error. The setting `scene` may hold a
 list that the user made: note its old value first, and tell the user.
 
 ## From an idea
 
 1. Say in one sentence what is on the screen, how it moves and which two or three colors it has.
-2. Choose the technique with the table below, and start from the files of the built-in scene that uses it.
+2. Choose the technique with the table below, and start `--from` the built-in scene that uses it.
 3. Get one still picture right. Then add slow motion, then parameters.
 
 ## Port a shader
@@ -69,29 +78,44 @@ list that the user made: note its old value first, and tell the user.
 2. **Run it unchanged as the reference**: scene `ID-ref`, one `[[pass]]` for each tab, Common as `common`. Replace only what
    does not exist here (see Traps). `check` it and keep the number.
 3. **Understand the picture, not the code.** Look at the reference at three times. Write down what the viewer sees: which
-   objects, how many, how they move, what is sharp and what is soft.
+   objects, how many, how they move, what is sharp and what is soft. Where large parts are pure white or one full color,
+   the objects are hidden: multiply the final color of the reference by 0.2 and look again.
 4. **Choose the technique** for each part with the table, and rebuild the picture as scene `ID` with the formulas of the
    original for places, motion and colors.
 5. **Compare** with `--compare ID-ref` at the same times, and the cost with the number of step 2. Fix the largest
-   difference first. Stop when a viewer would call it the same picture.
-6. **Make it a wallpaper**: the three sections below. Then the port may differ from the reference on purpose.
+   difference first. A calm, dark original: stop when a viewer would call it the same picture. A bright or fast one: match
+   only objects, places and shapes, against the darkened reference, and leave light and speed to step 6.
+6. **Make it a wallpaper**: the three sections "Behind windows", "Parameters" and "Seamless loop". Then the port differs
+   from the reference on purpose.
 
 ## Choose the technique
 
+Choose by what the viewer sees, not by how the original computes it. Lines, frames and dots that a raymarcher finds are
+still lines, frames and dots, also when `mod()` repeats them without end.
+
 | The picture has | Build it as |
 |---|---|
-| lines, curves, dots, stars, particles, polygons | shapes. A curve is one instance: a strip of 200 to 900 segments, a bit higher than its bright part |
-| shapes with a wide glow | the bright part as shapes, the rest of the light per pixel in a buffer with `scale = 0.1`: see below |
+| lines, curves, dots, stars, particles, polygons, wire frames | shapes. A curve is one instance: a strip of 200 to 900 segments, a bit higher than its bright part. Several curves in one strip: repeat the last corner of one and the first of the next, as `rings.vert` in `rain` |
+| the same without end: a lattice, a tunnel, a field | shapes, one instance for each object that the screen can show: see below |
+| things that come and go: drops, sparks, fireflies | shapes, one instance for each life: see "Seamless loop" |
+| shapes with a wide glow | the bright part as shapes, the rest of the light in a buffer with `scale = 0.1`: see below |
 | a height field, waves, a smooth warped pattern | a grid of cells about 12 pixels wide: the expensive function in the vertex shader, the sharp part per pixel |
 | fog, clouds, glow, anything soft | per pixel into a buffer with `scale = 0.25` to `0.5`, enlarged by a last pass |
 | a few solids with flat or simple light | shapes: project the corners as `polyhedra` does |
-| a raymarched surface with reflections or repetition | per pixel, made cheap: see below |
+| a raymarched solid surface with reflections | per pixel, made cheap: see below |
 | a pattern of fewer than about 20 simple operations | per pixel, as it is |
 
-**A wide glow.** Take the light `glow(d)` of the original at distance `d`, and a small reach `R` of about 15 pixels. The
-buffer sums `min(glow(d), glow(R))` over all objects: that is smooth, so a tenth of the resolution is enough. The strips
-reach from `-R` to `R` and add `glow(d) - glow(R)`. A full-screen pass draws the buffer first, then the strips with
-`blend = "add"`. Together they are the light of the original.
+**Repetition**, as in `lattice`. Take the nearest 5 or 6 layers of cells. In each one, count the columns and rows that the
+camera can see, and give them the instances in order. A turned camera sees more: compute the edges of the screen after the
+turn. A new layer starts at brightness 0. `instances` has to be enough for the widest screen, so count with `--size
+5120x1440`. An instance that is not needed puts all its corners on one point, `gl_Position = vec4(0, 0, 0, 1); return;`,
+which is nearly free: `lattice` has 64640 instances, needs about half of them at 21:9, and costs 0.2 ms.
+
+**A wide glow** of a few dozen objects: take the light `glow(d)` of the original at distance `d`, and a small
+reach `R` of about 15 pixels. The buffer sums `min(glow(d), glow(R))` over all objects: that is smooth, so a tenth of the
+resolution is enough. The strips reach from `-R` to `R` and add `glow(d) - glow(R)`. A full-screen pass draws the buffer
+first, then the strips with `blend = "add"`. Together they are the light of the original. For more objects, draw one large
+soft quad for each into the buffer (`vert`, `target` and `scale` in one pass), as the haze of `lattice`.
 
 **Raymarching**, in this order: supersampling off (`AA` 1); leave the march as soon as it hits or is too far
 (`if (d < 0.001 * t || t > far) break;`); shadows and reflections with 16 steps or none; only the nearest objects in the
@@ -100,8 +124,16 @@ distance function; at last `scale = 0.5` in `scene.toml`.
 ## Behind windows
 
 Text and icons sit on top. Dark background, most of the screen below a quarter of full brightness, bright only in thin
-or small parts. Muted colors. No flashes, no cuts, nothing that crosses the screen in less than a minute.
+or small parts. `check` prints it: the built-in scenes have a mean of 2 to 21 and a peak of 64 to 255, of 255. Muted colors.
+No flashes, no cuts.
+
+Slow means: a minute or more to cross the screen, or to fly past the nearest object; four minutes or more for a turn; a
+second to appear. The user can change the speed with the setting `scenes.ID.speed`, so it needs no parameter.
+
 Dark gradients show bands: add noise of one brightness step as `contours` does.
+
+Screens are 16:9 to 32:9, so place things by height, and scale widths of lines with `iResolution.y / 1440.0`. Perspective
+stretches objects far from the middle: `rain` projects each one as if it were in the middle, then shifts it.
 
 ## Parameters
 
@@ -115,18 +147,35 @@ label = "Line color"
 ```
 
 They stand before the first `[[pass]]`. An `int` can be the number of `instances`. Try values with `--param color=#ff8800`.
+Colors are sRGB values as on Shadertoy: the screen shows the numbers that a shader writes, `param_color` is `#7aa2f7`
+divided by 255, and `blend = "add"` adds these numbers, all without a conversion.
 
 ## Seamless loop
 
 `iTime` starts again at 0 after `loop` seconds. Set `loop` to 600 or more and let all motion depend on
 `float t = 6.2831853 * iTime / LOOP;` with whole numbers: `sin(3.0 * t)`, a turn by `2.0 * t`, a trip over the screen
-`fract(x + 5.0 * iTime / LOOP)`. Noise moves on a circle: `noise(p + 2.0 * vec2(cos(t), sin(t)))`. Check: the pictures at 0
-and at `loop - 0.03` look the same.
+`fract(x + 5.0 * iTime / LOOP)`. Noise moves on a circle: `noise(p + 2.0 * vec2(cos(t), sin(t)))`. A flight through a
+repeating world passes a whole number of cells, and their random numbers repeat after as many.
+
+**Things that come and go** live a whole number of times in the loop, each at its own time and with new random numbers
+for each life. The light is 0 at the start and at the end of a life:
+
+```glsl
+float lives = 120.0;                      // in one loop, a whole number; can differ from object to object
+float progress = iTime / LOOP * lives + random(uvec2(gl_InstanceIndex, 977)).x;
+float age = fract(progress);              // 0 to 1
+int life = int(progress) % int(lives);    // the life that is cut by the end of the loop goes on after it
+vec4 place = random(uvec2(gl_InstanceIndex, life));    // random() is in rings.vert of rain
+```
+
+`check` compares the frames at the end of the loop and at some times in it. `--at LOOP-0.03 --at 0` shows a jump that it
+names.
 
 ## Credit
 
 A port is a derived work. In `scene.toml` keep `author` (of the original), `source` (the link) and `license`, and put
-"Port of TITLE by AUTHOR" in `description`. A Shadertoy shader without a notice is CC BY-NC-SA 3.0: the port has the same
+"Port of TITLE by AUTHOR" in `description`. Leave out what is not known, take the author from the license line if there is
+one, and tell the user what is missing. A Shadertoy shader without a notice is CC BY-NC-SA 3.0: the port has the same
 license, may not be sold, and may not be published under another one. Say this to the user.
 
 ## Scenes for the project itself
@@ -140,6 +189,9 @@ named constants and small functions. `tools/lint-comments.py` checks it. In thei
   `contours` does, or take the mean of the light over the height of the pixel.
 - With `blend = "add"`, a tone curve at the end (`pow`, `tanh`, `1 - exp(-c)`) cannot see the sum. Leave it out and correct
   the brightness of the parts. Only if that looks wrong, draw all into a buffer of full size and apply it in a last pass.
+- `mod(x, n)` with floats can return `n` instead of 0 when `x` is a multiple of `n`, and then one object jumps. Count with
+  `int` and `%`.
 - `iMouse` is always 0, which often means a camera in a corner: put a slow path in its place.
-- Sound, keyboard, video, cube maps and 3D textures read as black. Write a small function in their place.
+- Sound, keyboard and video do not exist: such a channel is `""` and reads as black. A shader that reads a cube map or a 3D
+  texture does not compile. Write a small function in their place.
 - A large `const` array that is read per pixel is slow; computing the values again was 5 times faster in a test.
