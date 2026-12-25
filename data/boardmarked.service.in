@@ -3,7 +3,6 @@ Description=Animated wallpaper
 Documentation=man:boardmarkedd(1) man:boardmarked(5)
 PartOf=graphical-session.target
 After=graphical-session.target
-# An assertion, not a condition: `systemctl start` then fails, and boardmarked-gui starts the daemon itself.
 AssertEnvironment=WAYLAND_DISPLAY
 StartLimitIntervalSec=60
 StartLimitBurst=5
@@ -12,11 +11,8 @@ StartLimitBurst=5
 ExecStart=@bindir@/boardmarkedd
 Restart=on-failure
 RestartSec=2
-# When the processor is busy, everything else goes first.
 Slice=background.slice
 
-# Only settings that need no user namespace: where a kernel does not allow one, the service would not start.
-# MemoryDenyWriteExecute is missing because graphics drivers write their code at run time.
 NoNewPrivileges=yes
 LockPersonality=yes
 RestrictAddressFamilies=AF_UNIX AF_NETLINK

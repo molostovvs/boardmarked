@@ -1,13 +1,3 @@
-//! `config.toml`, as in `docs/config.md`: the only place where settings live.
-//!
-//! ```no_run
-//! # fn main() -> boardmarked::Result<()> {
-//! let mut config = boardmarked::Config::load(&boardmarked::Dirs::from_env())?;
-//! config.set("outputs.DP-1.fps", 60)?;
-//! config.save()?;
-//! # Ok(()) }
-//! ```
-
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::ErrorKind;
@@ -20,7 +10,6 @@ use crate::error::{Error, Result, err, toml_error};
 use crate::files;
 use crate::scenes::{self, Param, ParamValue, Scene};
 
-/// The file with changes that are not saved yet. Keep it only for one change: other programs edit the file, too.
 #[derive(Debug, Clone)]
 pub struct Config {
     dirs: Dirs,
@@ -28,12 +17,10 @@ pub struct Config {
     document: DocumentMut,
 }
 
-/// What one monitor shows and when. The rest depends on the scene: see [`SceneSettings`].
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct OutputSettings {
     pub enabled: bool,
     pub scene: Selection,
-    /// Seconds before the next scene, 0 to change only by hand.
     pub every: u32,
     pub shuffle: bool,
     pub pause: Pause,
@@ -43,7 +30,6 @@ pub struct OutputSettings {
 #[serde(rename_all = "lowercase")]
 pub enum Selection {
     All,
-    /// Ids or absolute paths, at least one.
     Scenes(Vec<String>),
 }
 
@@ -55,7 +41,6 @@ pub enum Pause {
     Never,
 }
 
-/// How a scene runs on a monitor.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SceneSettings {
     pub fps: f64,
@@ -77,7 +62,6 @@ impl Config {
         Ok(Config { dirs: dirs.clone(), saved, document })
     }
 
-    /// Writes the file, unless nothing changed.
     pub fn save(&mut self) -> Result<()> {
         let path = &self.dirs.config;
         let text = self.document.to_string();
@@ -92,23 +76,18 @@ impl Config {
         Ok(())
     }
 
-    /// The content of the file with the changes.
     pub fn text(&self) -> String {
         self.document.to_string()
     }
 
-    /// What the file sets, as JSON.
     pub fn to_json(&self) -> serde_json::Value {
         table_to_json(self.document.as_table())
     }
 
-    /// Whether the file itself sets the key.
     pub fn is_set(&self, key: &str) -> Result<bool> {
         Ok(self.item(&split(key)?).is_some())
     }
 
-    /// The value in force: from the file, else what `docs/config.md` says applies without the key. `None` for the `fps`
-    /// of a monitor or at the top: without it, each scene uses its own rate.
     pub fn get(&self, key: &str) -> Result<Option<Value>> {
         let path = split(key)?;
         let rule = self.rule(&path)?;
@@ -118,9 +97,9 @@ impl Config {
                 let scene = scenes::find(&self.dirs, id).ok()?;
                 let settings = self.scene_settings(None, &scene);
                 Some(match setting.as_str() {
-                    "fps" => number(settings.fps),
-                    "speed" => number(settings.speed),
-                    _ => number(settings.scale),
+                    "fps" => integer_if_whole(settings.fps),
+                    "speed" => integer_if_whole(settings.speed),
+                    _ => integer_if_whole(settings.scale),
                 })
             }
             (_, [top, _, setting]) if top == "outputs" && setting != "enabled" => self.get(setting).ok()?,
@@ -128,8 +107,6 @@ impl Config {
         }))
     }
 
-    /// Sets a key as it is written in the file, for example `scenes.orbits.params.color`. A string may also hold the
-    /// text form of another type, as a command line gives it. A value that is not allowed changes nothing.
     pub fn set(&mut self, key: &str, value: impl Into<Value>) -> Result<()> {
         let path = split(key)?;
         let mut value =
@@ -146,8 +123,8 @@ impl Config {
         }
         match table.get_mut(name).and_then(Item::as_value_mut) {
             Some(old) => {
-                // The spaces and the comment around the value.
-                *value.decor_mut() = old.decor().clone();
+                let spaces_and_comment = old.decor().clone();
+                *value.decor_mut() = spaces_and_comment;
                 *old = value;
             }
             None => {
@@ -157,7 +134,6 @@ impl Config {
         Ok(())
     }
 
-    /// Removes a key, or a whole table as `scenes.orbits`. Returns whether it was there.
     pub fn unset(&mut self, key: &str) -> Result<bool> {
         let path = split(key)?;
         let Some(item) = self.item(&path) else {
@@ -178,7 +154,6 @@ impl Config {
         Ok(true)
     }
 
-    /// What applies to a monitor. A value that is not allowed counts as absent: the daemon reports it.
     pub fn output(&self, name: &str) -> OutputSettings {
         let path = |key: &str| ["outputs", name, key].map(str::to_owned);
         let value = |key: &str| {
@@ -208,7 +183,6 @@ impl Config {
         }
     }
 
-    /// How a scene runs on a monitor, or on one without settings of its own.
     pub fn scene_settings(&self, output: Option<&str>, scene: &Scene) -> SceneSettings {
         let in_scene = |key: &str, max| {
             let path = ["scenes", &scene.id, key].map(str::to_owned);
@@ -307,7 +281,6 @@ fn default(key: &str) -> Option<Value> {
 }
 
 impl Rule {
-    /// The value as it belongs into the file.
     fn check(&self, dirs: &Dirs, value: Value) -> Result<Value> {
         let text = value.as_str().map(str::trim);
         match self {
@@ -344,7 +317,7 @@ impl Rule {
                 _ => err!("use \"covered\", \"fullscreen\" or \"never\""),
             },
             Rule::Number(min, max) => match as_number(&value).or_else(|| text?.parse().ok()) {
-                Some(n) if (*min..=*max).contains(&n) => Ok(number(n)),
+                Some(n) if (*min..=*max).contains(&n) => Ok(integer_if_whole(n)),
                 _ => err!("use a number from {min} to {max}"),
             },
             Rule::Param(param) => param.check(&value).map(Value::from),
@@ -376,8 +349,7 @@ fn as_number(value: &Value) -> Option<f64> {
     value.as_float().or(value.as_integer().map(|n| n as f64))
 }
 
-/// `30`, not `30.0`, as a person writes it.
-fn number(n: f64) -> Value {
+fn integer_if_whole(n: f64) -> Value {
     if n.fract() == 0.0 { (n as i64).into() } else { n.into() }
 }
 
@@ -401,7 +373,6 @@ fn split(key: &str) -> Result<Vec<String>> {
     }
 }
 
-/// Removes only the line of a key, so that the comments above it stay. `None` when the key shares its line.
 fn without_line(text: &str, path: &[String]) -> Option<String> {
     let document = Document::parse(text).ok()?;
     let (name, parents) = path.split_last()?;

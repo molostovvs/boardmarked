@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 
 use boardmarked::Dirs;
 
-/// A home directory of its own for one test, with the scenes `terrain` and `orbits`.
 pub struct Home {
     pub root: PathBuf,
     pub dirs: Dirs,

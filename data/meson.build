@@ -10,9 +10,9 @@ endif
 
 install_man('boardmarkedd.1')
 man_dir = get_option('prefix') / get_option('mandir')
-# man1 is a directory with one page for each command of `boardmarked`.
+directory_with_a_page_per_command = 'man1'
 custom_target('man pages and completions', input: '../docs/config.md',
-  output: ['man1', 'boardmarked.5', 'boardmarked', '_boardmarked', 'boardmarked.fish'],
+  output: [directory_with_a_page_per_command, 'boardmarked.5', 'boardmarked', '_boardmarked', 'boardmarked.fish'],
   command: [rust[1], '@OUTDIR@', '@INPUT@'], build_by_default: true, install: true,
   install_dir: [man_dir, man_dir / 'man5', share_dir / 'bash-completion/completions', share_dir / 'zsh/site-functions',
     share_dir / 'fish/vendor_completions.d'])

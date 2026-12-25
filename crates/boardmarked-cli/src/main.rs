@@ -62,7 +62,7 @@ fn run(dirs: &Dirs, command: Command) -> Result<ExitCode> {
             print_scene(&scene, &settings);
         }
         Command::Use { scenes, output } => {
-            let scenes = scenes.iter().map(|name| absolute(name)).collect::<Result<Vec<_>>>()?;
+            let scenes = scenes.iter().map(|name| absolute_unless_id(name)).collect::<Result<Vec<_>>>()?;
             let value = match scenes.as_slice() {
                 [one] => Value::from(one.clone()),
                 many => Value::from_iter(many.iter().cloned()),
@@ -72,7 +72,7 @@ fn run(dirs: &Dirs, command: Command) -> Result<ExitCode> {
                 None => "scene".into(),
             };
             let status = actions::change(dirs, |config| config.set(&key, value))?;
-            let code = after_change(status.as_ref());
+            let code = report_change(status.as_ref());
             if let (None, Some(status)) = (output, &status) {
                 let config = Config::load(dirs)?;
                 for output in &status.outputs {
@@ -86,7 +86,7 @@ fn run(dirs: &Dirs, command: Command) -> Result<ExitCode> {
         }
         Command::Set { key, value } => {
             let status = actions::change(dirs, |config| config.set(&key, value))?;
-            return Ok(after_change(status.as_ref()));
+            return Ok(report_change(status.as_ref()));
         }
         Command::Unset { key } => {
             let mut was_set = false;
@@ -97,7 +97,7 @@ fn run(dirs: &Dirs, command: Command) -> Result<ExitCode> {
             if !was_set {
                 eprintln!("{key} was not set");
             }
-            return Ok(after_change(status.as_ref()));
+            return Ok(report_change(status.as_ref()));
         }
         Command::Get { key: None, json } => {
             let config = Config::load(dirs)?;
@@ -116,7 +116,7 @@ fn run(dirs: &Dirs, command: Command) -> Result<ExitCode> {
                 return Ok(ExitCode::SUCCESS);
             }
             match value {
-                Some(value) => print(&format!("{}\n", plain(&value))),
+                Some(value) => print(&format!("{}\n", without_quotes(&value))),
                 None => return Err(Error::new(format!("{key} is not set: each scene uses its own rate"))),
             }
         }
@@ -164,8 +164,7 @@ fn control(dirs: &Dirs, action: &str, output: Option<String>) -> Result<ExitCode
     print_status(&ipc::request(dirs, &request)?)
 }
 
-/// Says what became of a change that is saved.
-fn after_change(status: Option<&Status>) -> ExitCode {
+fn report_change(status: Option<&Status>) -> ExitCode {
     let Some(status) = status else {
         eprintln!("Saved. boardmarked is not running; start it with `boardmarkedd`.");
         return ExitCode::SUCCESS;
@@ -178,11 +177,10 @@ fn after_change(status: Option<&Status>) -> ExitCode {
 }
 
 fn find(dirs: &Dirs, name: &str) -> Result<Scene> {
-    scenes::find(dirs, &absolute(name)?)
+    scenes::find(dirs, &absolute_unless_id(name)?)
 }
 
-/// The config and the daemon only know absolute paths. A name without a slash is an id.
-fn absolute(name: &str) -> Result<String> {
+fn absolute_unless_id(name: &str) -> Result<String> {
     if !name.contains('/') {
         return Ok(name.into());
     }
@@ -195,8 +193,7 @@ fn toml_key(name: &str) -> String {
     if bare { name.into() } else { Value::from(name).to_string() }
 }
 
-/// A string without its quotes, as a shell script wants it.
-fn plain(value: &Value) -> String {
+fn without_quotes(value: &Value) -> String {
     match value.as_str() {
         Some(text) => text.to_owned(),
         None => value.to_string().trim().to_owned(),
@@ -293,7 +290,6 @@ fn print_json(value: &impl Serialize) {
     print(&format!("{}\n", serde_json::to_string_pretty(value).expect("plain data")));
 }
 
-/// `println!` panics when the reader of a pipe, for example `head`, ends first.
 fn print(text: &str) {
     if io::stdout().write_all(text.as_bytes()).is_err() {
         process::exit(0);

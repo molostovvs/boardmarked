@@ -183,6 +183,13 @@ fn get_shows_what_applies_without_the_key() {
 }
 
 #[test]
+fn every_is_in_seconds() {
+    let home = Home::new("config_every_seconds");
+    home.write("config/config.toml", "every = \"2m\"\n");
+    assert_eq!(Config::load(&home.dirs).unwrap().output("DP-1").every, 120);
+}
+
+#[test]
 fn a_file_that_is_not_toml_is_left_alone() {
     let home = Home::new("syntax");
     home.write("config/config.toml", "scene = \"terrain\"\nfps 30\n");

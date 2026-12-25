@@ -1,5 +1,3 @@
-//! Scenes on disk, as in `docs/scenes.md`.
-
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::ErrorKind;
@@ -17,7 +15,6 @@ use crate::files;
 pub struct Scene {
     pub id: String,
     pub dir: PathBuf,
-    /// In the user's directory, so it may be edited. Otherwise it came with boardmarked.
     pub user: bool,
     pub name: String,
     pub description: Option<String>,
@@ -25,7 +22,6 @@ pub struct Scene {
     pub license: Option<String>,
     pub source: Option<String>,
     pub tags: Vec<String>,
-    /// The rate its author chose.
     pub fps: Option<f64>,
     pub scale: f64,
     pub params: Vec<Param>,
@@ -59,11 +55,9 @@ pub enum ParamValue {
     Bool(bool),
     Int(i64),
     Float(f64),
-    /// `#rrggbb`
     Color(String),
 }
 
-/// Every scene, sorted by id, and what is wrong with the directories that are not one.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct List {
     pub scenes: Vec<Scene>,
@@ -77,9 +71,11 @@ pub struct Broken {
     pub error: String,
 }
 
+const DAEMON_ID_BYTES: usize = 64;
+
 pub fn valid_id(id: &str) -> bool {
-    // The daemon keeps an id in 64 bytes.
-    (1..64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    (1..DAEMON_ID_BYTES).contains(&id.len())
+        && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
 pub fn list(dirs: &Dirs) -> List {
@@ -102,7 +98,6 @@ pub fn list(dirs: &Dirs) -> List {
     list
 }
 
-/// Finds a scene by its id or by the absolute path of its directory.
 pub fn find(dirs: &Dirs, name: &str) -> Result<Scene> {
     if Path::new(name).is_absolute() {
         return read(dirs, Path::new(name));
@@ -116,8 +111,7 @@ pub fn find(dirs: &Dirs, name: &str) -> Result<Scene> {
     }
 }
 
-/// The smallest scene of `docs/scenes.md`.
-const SMALLEST: &str = "\
+const SMALLEST_SHADER: &str = "\
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     vec2 p = (2.0 * fragCoord - iResolution.xy) / iResolution.y;
     float d = abs(length(p) - 0.5 - 0.1 * sin(iTime));
@@ -125,7 +119,6 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 }
 ";
 
-/// Makes a new scene of the user from the smallest example.
 pub fn create(dirs: &Dirs, id: &str) -> Result<Scene> {
     if let Ok(scene) = find(dirs, id) {
         return err!("there is already a scene {id:?} in {}", scene.dir.display());
@@ -135,11 +128,9 @@ pub fn create(dirs: &Dirs, id: &str) -> Result<Scene> {
         *first = first.to_ascii_uppercase();
     }
     let toml = format!("name = \"{}\"\nfrag = \"image.frag\"\n", name.iter().collect::<String>());
-    write_files(dirs, id, &[("image.frag", SMALLEST), ("scene.toml", &toml)])
+    write_files(dirs, id, &[("image.frag", SMALLEST_SHADER), ("scene.toml", &toml)])
 }
 
-/// Writes text files of a scene of the user and never anything outside of its directory, so that a program may pass
-/// on names it got from somewhere else.
 pub fn write_files(dirs: &Dirs, id: &str, files: &[(&str, &str)]) -> Result<Scene> {
     if !valid_id(id) {
         return err!("{id:?} is not a scene id: use lowercase letters, digits and `-`");
@@ -166,9 +157,8 @@ pub fn write_files(dirs: &Dirs, id: &str, files: &[(&str, &str)]) -> Result<Scen
     if new && !files.iter().any(|(file, _)| *file == "scene.toml") {
         return err!("there is no scene {id:?} of the user yet; a new one needs a scene.toml, too");
     }
-    // `scene.toml` comes last, because it names the other files.
-    let (toml, shaders): (Vec<_>, Vec<_>) = files.iter().partition(|(file, _)| *file == "scene.toml");
-    for (file, content) in shaders.iter().chain(&toml) {
+    let (scene_toml, named_in_it): (Vec<_>, Vec<_>) = files.iter().partition(|(file, _)| *file == "scene.toml");
+    for (file, content) in named_in_it.iter().chain(&scene_toml) {
         files::write(&dir.join(file), content.as_bytes())?;
     }
     read(dirs, &dir)
@@ -239,7 +229,6 @@ fn read(dirs: &Dirs, dir: &Path) -> Result<Scene> {
 }
 
 impl Param {
-    /// Reads a value for this parameter, also from its text form, as a command line gives it.
     pub fn check(&self, value: &Value) -> Result<ParamValue> {
         let text = value.as_str().map(str::trim);
         let number = value.as_float().or(value.as_integer().map(|n| n as f64)).or_else(|| text?.parse().ok());

@@ -127,6 +127,11 @@ A port is a derived work. In `scene.toml` keep `author` (of the original), `sour
 "Port of TITLE by AUTHOR" in `description`. A Shadertoy shader without a notice is CC BY-NC-SA 3.0: the port has the same
 license, may not be sold, and may not be published under another one. Say this to the user.
 
+## Scenes for the project itself
+
+A scene that goes into the boardmarked repository has no comments, in `scene.toml` and in the shaders: use precise names,
+named constants and small functions. `tools/lint-comments.py` checks it. In their own scenes users do what they like.
+
 ## Traps
 
 - A line thinner than a pixel breaks into dashes. Keep its half width above 0.6 pixels and make it darker instead, as

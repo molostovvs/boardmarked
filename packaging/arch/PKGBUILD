@@ -5,13 +5,12 @@ pkgrel=1
 pkgdesc='Animated wallpaper for Wayland compositors with wlr-layer-shell'
 arch=(x86_64)
 url='https://github.com/molostovvs/boardmarked'
-# HPND: the layer shell protocol, OFL: the font of the window. RUST-LICENSES has those of the crates.
 license=(AGPL-3.0-or-later MIT HPND-sell-variant OFL-1.1)
 depends=(
   glibc
   hicolor-icon-theme
   libgcc
-  libxkbcommon # boardmarked-gui loads it at run time
+  libxkbcommon
   vulkan-driver
   vulkan-icd-loader
   wayland
@@ -22,7 +21,7 @@ optdepends=(
   'xdg-utils: open links and directories from boardmarked-gui'
 )
 source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
-sha256sums=(SKIP) # updpkgsums writes it once the release exists
+sha256sums=(SKIP)
 
 prepare() {
   cd $pkgname-$pkgver
@@ -38,7 +37,6 @@ build() {
 
 check() {
   export RUSTUP_TOOLCHAIN=stable
-  # The other tests of Meson need a graphics card. Those in scenes that do are skipped where there is none.
   meson test -C build config hyprland ipc scenes watch
   cargo test --frozen --workspace --manifest-path $pkgname-$pkgver/Cargo.toml --target-dir build/target
 }
