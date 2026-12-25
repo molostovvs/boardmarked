@@ -13,7 +13,8 @@ use boardmarked::{Dirs, files};
 use iced::advanced::clipboard;
 use iced::advanced::graphics::text::font_system;
 use iced::advanced::renderer::{Headless, Style};
-use iced::{Event, Pixels, Renderer, Size, Theme, mouse, window};
+use iced::advanced::widget::{Id, Operation};
+use iced::{Event, Pixels, Rectangle, Renderer, Size, Theme, mouse, window};
 use iced_runtime::user_interface::{Cache, UserInterface};
 
 use crate::app::{App, Control, Import, Message, Notice, Page};
@@ -62,6 +63,61 @@ fn status(outputs: &[(&str, &str, &str, Option<&str>)]) -> Status {
         "version": "0.1.0", "pid": 1, "config": "/", "error": null, "outputs": outputs,
     }))
     .unwrap()
+}
+
+#[derive(Default)]
+struct Ids(Vec<Id>);
+
+impl Operation for Ids {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+
+    fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
+        assert!(bounds.width >= 0.0);
+        self.0.extend(id.cloned());
+    }
+}
+
+/// The order of the Tab key and the view are written in two places.
+#[test]
+fn every_control_of_the_tab_key_is_in_the_window() {
+    let mut renderer = renderer();
+    let dirs = Dirs {
+        config: "/nonexistent/config.toml".into(),
+        user_scenes: concat!(env!("CARGO_MANIFEST_DIR"), "/../../scenes").into(),
+        system_scenes: "/nonexistent".into(),
+        socket: "/nonexistent/socket".into(),
+        shadertoy_key: "/nonexistent/key".into(),
+    };
+    let now = Instant::now();
+    for (width, page) in [(500.0, Page::Scenes), (500.0, Page::Settings), (1100.0, Page::Scenes), (1700.0, Page::Scenes)] {
+        let mut app = App::new(dirs.clone(), Disk::read(&dirs), Size::new(width, 700.0));
+        app.page = page;
+        for rich in [false, true] {
+            if rich {
+                let mut status = status(&[("DP-1", "drift", "running", None), ("DP-2", "drift", "running", None)]);
+                status.error = Some("line 1: no".into());
+                app.update(Message::Daemon(Some(status)), now);
+                app.update(Message::Press(Control::Monitor(Some("DP-1".into()))), now);
+                app.update(Message::Pick("drift".into()), now);
+                app.update(Message::Slide(Control::Show, 1.0), now);
+                app.update(Message::Slide(Control::Speed, 2.0), now);
+                app.update(Message::Press(Control::Import), now);
+                app.update(Message::Press(Control::Param("color".into())), now);
+                app.cursor = Some("drift".into());
+            }
+            let mut ids = Ids::default();
+            let mut ui = UserInterface::build(view::view(&app), app.size, Cache::new(), &mut renderer);
+            ui.operate(&renderer, &mut ids);
+            for control in app.controls() {
+                let id = if control == Control::Grid { view::card_id("drift") } else { view::id(&control) };
+                let found = ids.0.contains(&id) || control == Control::Filter;
+                assert!(found, "{control:?} is not in a window of {width}, page {page:?}");
+            }
+            assert_eq!(app.controls().contains(&Control::Channel(2)), rich && !(app.is_narrow() && page == Page::Scenes));
+        }
+    }
 }
 
 #[test]

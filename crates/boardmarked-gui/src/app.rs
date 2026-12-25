@@ -77,7 +77,6 @@ pub enum Message {
     Key(keyboard::Event),
     Window(window::Event),
     Pasted(Option<String>),
-    Dropped(String),
     Wake,
     Disk(Disk),
     Written(std::result::Result<Disk, (Disk, Error)>),
@@ -241,7 +240,6 @@ impl App {
             Message::Window(event) => return self.window(event, now),
             Message::Pasted(Some(text)) if !text.trim().is_empty() => return self.start_import(text),
             Message::Pasted(_) => self.notice = Notice::Failed("There is no text in the clipboard.".into()),
-            Message::Dropped(path) => return self.start_import(path),
             Message::Wake => {
                 self.wake_set = false;
                 return self.write(now);
@@ -1078,3 +1076,6 @@ pub fn seconds(period: &str) -> u32 {
         _ => 0,
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -383,7 +383,7 @@ fn notice(app: &App) -> Option<Piece<'_>> {
         Notice::Help { copied } => {
             let copy = if *copied { "Copied" } else { "Copy the bookmark" };
             lines = lines
-                .push(words("Press Ctrl+V here to import a shader: its JSON, its GLSL code, a link, or the path of a file.", BODY, TEXT))
+                .push(words("Press Ctrl+V here to import a shader: its JSON, its GLSL code, a link, or a file that you copied.", BODY, TEXT))
                 .push(words("From shadertoy.com it takes one click:", BODY, GRAY))
                 .push(
                     row![words("1", BODY, FAINT), action(app, Control::Bookmark, copy, TEXT), words("and save it as the address of a new bookmark in your browser.", BODY, GRAY).width(Fill)]

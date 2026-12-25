@@ -8,6 +8,8 @@ use crate::app::Import;
 use crate::disk::Disk;
 
 pub fn import(dirs: &Dirs, text: &str, mut step: impl FnMut(&'static str)) -> Result<Import> {
+    let copied = copied_file(text);
+    let text = copied.as_deref().unwrap_or(text);
     let is_link = shadertoy::shader_id(text).is_some();
     if is_link && env::var_os("SHADERTOY_KEY").is_none() && !dirs.shadertoy_key.exists() {
         return Err(Error::new(format!(
@@ -52,4 +54,37 @@ pub fn import(dirs: &Dirs, text: &str, mut step: impl FnMut(&'static str)) -> Re
         gpu_ms,
         disk: Disk::read(dirs),
     })
+}
+
+/// The path of a file that was copied in a file manager, which gives it as a `file://` address.
+fn copied_file(text: &str) -> Option<String> {
+    let encoded = text.trim().lines().next()?.strip_prefix("file://")?.as_bytes();
+    let mut path = Vec::new();
+    let mut at = 0;
+    while at < encoded.len() {
+        let code = encoded.get(at + 1..at + 3).and_then(|code| u8::from_str_radix(str::from_utf8(code).ok()?, 16).ok());
+        match code {
+            Some(byte) if encoded[at] == b'%' => {
+                path.push(byte);
+                at += 3;
+            }
+            _ => {
+                path.push(encoded[at]);
+                at += 1;
+            }
+        }
+    }
+    String::from_utf8(path).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::copied_file;
+
+    #[test]
+    fn a_file_copied_in_a_file_manager_is_a_path() {
+        assert_eq!(copied_file("file:///tmp/my%20%D1%88.glsl\r\n").as_deref(), Some("/tmp/my ш.glsl"));
+        assert_eq!(copied_file("file:///tmp/100%").as_deref(), Some("/tmp/100%"));
+        assert_eq!(copied_file("void mainImage"), None);
+    }
 }
