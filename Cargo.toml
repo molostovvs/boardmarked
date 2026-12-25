@@ -22,7 +22,5 @@ debug = "line-tables-only"
 debug = false
 
 [profile.release]
-codegen-units = 1
-lto = "thin"
 panic = "abort"
 strip = true
