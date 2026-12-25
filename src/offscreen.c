@@ -259,16 +259,19 @@ static int measure_scene(FILE *to, int full_w, int full_h) {
         there = gpu_ms_at(sw, sh, 0.2);
     }
     char message[256];
-    if (scales && there > BUDGET_MS * 2) {
-        snprintf(message, sizeof message, "too slow: a frame at %dx%d would take about %.0f ms, and one at scale %.1f takes %.0f ms", w, h, ms, scale, there);
-        return failed(to, message);
+    int endless_per_mille = 0;
+    if (there < SAFE_MS) {
+        size_at(fmin(1, 720.0 / full_w) * fmin(1, scale * 2), full_w, full_h, &sw, &sh);
+        start(sw, sh);
+        endless_per_mille = warn_about_picture_and_count_endless_per_mille(warnings, sw, sh);
+        stop();
     }
-    size_at(fmin(1, 720.0 / full_w) * fmin(1, scale * 2), full_w, full_h, &sw, &sh);
-    start(sw, sh);
-    int endless_per_mille = warn_about_picture_and_count_endless_per_mille(warnings, sw, sh);
-    stop();
     if (endless_per_mille) {
         snprintf(message, sizeof message, "a loop does not end in %.1f %% of the pixels", endless_per_mille / 10.0);
+        return failed(to, message);
+    }
+    if (scales && there > BUDGET_MS * 2) {
+        snprintf(message, sizeof message, "too slow: a frame at %dx%d would take about %.0f ms, and one at scale %.1f takes %.0f ms", w, h, ms, scale, there);
         return failed(to, message);
     }
     scene->type->close(scene);
