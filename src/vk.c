@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/sysmacros.h>
 #include <vulkan/vulkan_wayland.h>
 
 enum { TIMED_EVERY = 64 };      // frames
@@ -54,6 +55,20 @@ static int usable_family(VkPhysicalDevice d, struct wl_display *display) {
     return -1;
 }
 
+enum { NOT_USABLE = -1, ANY_DEVICE, INTEGRATED_DEVICE, DEVICE_OF_THE_COMPOSITOR };
+
+static int suitability(VkPhysicalDevice d, struct wl_display *display) {
+    if (usable_family(d, display) < 0) return NOT_USABLE;
+    if (!display) return ANY_DEVICE;
+    VkPhysicalDeviceDrmPropertiesEXT nodes = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRM_PROPERTIES_EXT};
+    VkPhysicalDeviceProperties2 p = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2,
+                                     has_extension(d, VK_EXT_PHYSICAL_DEVICE_DRM_EXTENSION_NAME) ? &nodes : NULL};
+    vkGetPhysicalDeviceProperties2(d, &p);
+    if (nodes.hasPrimary && makedev(nodes.primaryMajor, nodes.primaryMinor) == vk.preferred_device) return DEVICE_OF_THE_COMPOSITOR;
+    if (nodes.hasRender && makedev(nodes.renderMajor, nodes.renderMinor) == vk.preferred_device) return DEVICE_OF_THE_COMPOSITOR;
+    return p.properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? INTEGRATED_DEVICE : ANY_DEVICE;
+}
+
 void vk_open(struct wl_display *display) {
     // Overlays and frame generators install layers for games into every Vulkan process.
     setenv("VK_LOADER_LAYERS_DISABLE", "~implicit~", 0);
@@ -67,10 +82,15 @@ void vk_open(struct wl_display *display) {
     VkPhysicalDevice d[16];
     uint32_t n = 16;
     if (vkEnumeratePhysicalDevices(instance, &n, d) < 0) n = 0;    // an error when a driver finds none of its devices
-    int f = -1;
-    for (uint32_t i = 0; i < n && f < 0; i++) f = usable_family(gpu = d[i], display);
-    if (f < 0) die("no device with Vulkan 1.3 that can draw to this display");
-    family = f;
+    int best = NOT_USABLE;
+    for (uint32_t i = 0; i < n; i++) {
+        int s = suitability(d[i], display);
+        if (s <= best) continue;
+        best = s;
+        gpu = d[i];
+    }
+    if (best == NOT_USABLE) die("no device with Vulkan 1.3 that can draw to this display");
+    family = usable_family(gpu, display);
     VkPhysicalDeviceProperties p;
     vkGetPhysicalDeviceProperties(gpu, &p);
     ns_per_stamp = p.limits.timestampPeriod;

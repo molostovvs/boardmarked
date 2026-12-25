@@ -12,9 +12,11 @@
 #include <time.h>
 #include <unistd.h>
 #include "crash.h"
+#include "gpu.h"
 #include "ipc.h"
 #include "monitor.h"
 #include "offscreen.h"
+#include "linux-dmabuf-unstable-v1-client-protocol.h"
 #include "viewporter-client-protocol.h"
 #define namespace namespace_
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
@@ -284,6 +286,7 @@ static void on_global(void *data, struct wl_registry *r, uint32_t id, const char
     if (!strcmp(name, zwlr_layer_shell_v1_interface.name)) desktop.shell = wl_registry_bind(r, id, &zwlr_layer_shell_v1_interface, 1);
     if (!strcmp(name, wp_viewporter_interface.name)) desktop.viewporter = wl_registry_bind(r, id, &wp_viewporter_interface, 1);
     if (!strcmp(name, wl_output_interface.name)) monitor_add(r, id, version);
+    if (!strcmp(name, zwp_linux_dmabuf_v1_interface.name) && version >= DMABUF_VERSION_WITH_FEEDBACK) gpu_ask_compositor(r, id);
 }
 
 static void on_global_remove(void *data, struct wl_registry *r, uint32_t id) {
@@ -329,6 +332,7 @@ static int run(void) {
     wl_display_roundtrip(wl);
     wl_display_roundtrip(wl);              // the monitors describe themselves
     if (!desktop.compositor || !desktop.shell) die("this compositor has no wlr-layer-shell, so it cannot show a wallpaper");
+    vk.preferred_device = gpu_of_compositor;
     vk_open(wl);
     desktop.loaded = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
     watch_open(&watcher);

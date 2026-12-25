@@ -2,6 +2,7 @@
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
+#include <sys/types.h>
 #include <vulkan/vulkan.h>
 
 struct wl_display;
@@ -28,6 +29,7 @@ struct pipeline {
 };
 
 extern struct vk {
+    dev_t preferred_device;               // of the compositor, 0: not known; set it before vk_open
     VkDevice dev;
     _Atomic uint64_t allocated;           // bytes that vk_allocate gave out since the start
 } vk;
