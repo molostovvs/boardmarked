@@ -32,7 +32,9 @@ pub fn change(dirs: &Dirs, change: impl FnOnce(&mut Config) -> Result<()>) -> Re
 }
 
 fn opens_scene(config: &Config, status: &Status) -> bool {
-    status.outputs.iter().any(|output| {
+    // The daemon may open a scene for a covered or paused monitor much later.
+    let mut visible = status.outputs.iter().filter(|output| ["running", "still"].contains(&output.state.as_str()));
+    visible.any(|output| {
         let settings = config.output(&output.name);
         let boardmarked::config::Selection::Scenes(wanted) = settings.scene else { return false };
         let shown = |scene: &String| wanted.iter().any(|name| name.rsplit('/').next() == Some(scene));

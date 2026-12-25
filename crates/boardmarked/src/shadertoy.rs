@@ -260,20 +260,20 @@ pub fn import(dirs: &Dirs, shader: &Shader, download: impl Fn(&str) -> Result<Ve
 
     let license = license(shader, &mut notes);
     let mut document = DocumentMut::new();
-    document["name"] = if info.name.trim().is_empty() { "Imported shader" } else { info.name.trim() }.into();
-    let description = info.description.lines().map(str::trim).find(|line| !line.is_empty());
-    if let Some(description) = description {
+    let name = if info.name.trim().is_empty() { "Imported shader" } else { &info.name };
+    document["name"] = shorten(name, 100).into();
+    if let Some(description) = info.description.lines().find(|line| !line.trim().is_empty()) {
         document["description"] = shorten(description, 100).into();
     }
     if !info.username.is_empty() {
-        document["author"] = info.username.as_str().into();
+        document["author"] = shorten(&info.username, 100).into();
     }
     document["license"] = license.as_str().into();
     if let Some(source) = &source {
         document["source"] = source.as_str().into();
     }
     if !info.tags.is_empty() {
-        document["tags"] = Array::from_iter(info.tags.iter().map(String::as_str)).into();
+        document["tags"] = Array::from_iter(info.tags.iter().map(|tag| shorten(tag, 30))).into();
     }
     if !common.trim().is_empty() {
         document["common"] = "common.glsl".into();
@@ -304,7 +304,7 @@ pub fn import(dirs: &Dirs, shader: &Shader, download: impl Fn(&str) -> Result<Ve
             let _ = fs::remove_file(entry.path());
         }
     }
-    Ok(Imported { id, name: info.name.clone(), dir, license, notes })
+    Ok(Imported { id, name: shorten(name, 100), dir, license, notes })
 }
 
 /// The passes that reach the screen, in the order in which Shadertoy runs them: the buffers a to d, then the image.
@@ -568,7 +568,7 @@ fn unix_lines(code: &str) -> String {
 /// The license that the site or a comment in the code names.
 fn license(shader: &Shader, notes: &mut Vec<String>) -> String {
     if let Some(license) = shader.info.license.as_deref().map(str::trim).filter(|license| !license.is_empty()) {
-        return license.to_owned();
+        return shorten(license, 100);
     }
     let comments: String = shader.renderpass.iter().map(|pass| comments(&pass.code)).collect();
     let words = comments.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ");
@@ -637,10 +637,12 @@ fn comments(code: &str) -> String {
     found
 }
 
+/// One line of text for `scene.toml`. It gets printed later, so it may not control a terminal.
 fn shorten(text: &str, max: usize) -> String {
+    let text: String = text.trim().chars().filter(|c| !c.is_control()).collect();
     match text.char_indices().nth(max) {
         Some((end, _)) => format!("{}…", text[..end].trim_end()),
-        None => text.to_owned(),
+        None => text,
     }
 }
 

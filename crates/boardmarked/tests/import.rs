@@ -193,6 +193,15 @@ fn a_license_notice_in_a_comment_counts() {
 }
 
 #[test]
+fn text_from_a_shader_cannot_control_the_terminal() {
+    let home = Home::new("import_escape");
+    let text = sample("rings").replace("Five rings.", "Five \\u001b[31mrings.");
+    import(&home, &text);
+    let scene = scenes::find(&home.dirs, "rings-things").unwrap();
+    assert_eq!(scene.description.unwrap(), "Five [31mrings.");
+}
+
+#[test]
 fn links_ids_and_unusable_text() {
     for link in ["https://www.shadertoy.com/view/XsXXDn", "shadertoy.com/embed/XsXXDn?gui=true", " XsXXDn\n"] {
         assert_eq!(shadertoy::shader_id(link), Some("XsXXDn"));
