@@ -1,0 +1,26 @@
+[package]
+name = "boardmarked-gui"
+description = "The window of the boardmarked animated wallpaper"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+boardmarked.workspace = true
+# The software renderer: the window is still most of the time, and a GPU context would cost more memory than all of it.
+iced = { version = "0.14", default-features = false, features = [
+    "advanced",
+    "crisp",
+    "image-without-codecs",
+    "selector",
+    "thread-pool",
+    "tiny-skia",
+    "wayland",
+] }
+png = "0.18"
+rustix = { version = "1", features = ["fs"] }
+
+[dev-dependencies]
+iced_runtime = "0.14"
+serde_json.workspace = true

@@ -1,0 +1,166 @@
+//! Draws the window without a compositor, with the renderer that the program uses.
+//!
+//! `SNAPSHOTS=/some/dir cargo test -p boardmarked-gui -- --ignored draws` writes pictures of the window as it is with
+//! the scenes and the config that the XDG variables point to.
+
+use std::path::PathBuf;
+use std::sync::mpsc;
+use std::time::Instant;
+use std::env;
+
+use boardmarked::ipc::Status;
+use boardmarked::{Dirs, files};
+use iced::advanced::clipboard;
+use iced::advanced::graphics::text::font_system;
+use iced::advanced::renderer::{Headless, Style};
+use iced::{Event, Pixels, Renderer, Size, Theme, mouse, window};
+use iced_runtime::user_interface::{Cache, UserInterface};
+
+use crate::app::{App, Control, Import, Message, Notice, Page};
+use crate::disk::Disk;
+use crate::pictures::{self, Picture};
+use crate::{style, view};
+
+pub fn renderer() -> Renderer {
+    let mut fonts = font_system().write().expect("no other test panicked");
+    fonts.load_font(include_bytes!("../fonts/B612-Regular.ttf").as_slice().into());
+    fonts.load_font(include_bytes!("../fonts/B612-Bold.ttf").as_slice().into());
+    drop(fonts);
+    let renderer = <Renderer as Headless>::new(style::REGULAR, Pixels(16.0), None);
+    iced::futures::executor::block_on(renderer).expect("the software renderer always works")
+}
+
+/// RGBA pixels of the window.
+pub fn draw(app: &App, renderer: &mut Renderer) -> (Size<u32>, Vec<u8>) {
+    let mut ui = UserInterface::build(view::view(app), app.size, Cache::new(), renderer);
+    let event = Event::Window(window::Event::RedrawRequested(Instant::now()));
+    let _ = ui.update(&[event], mouse::Cursor::Unavailable, renderer, &mut clipboard::Null, &mut Vec::new());
+    ui.draw(renderer, &Theme::Dark, &Style { text_color: style::TEXT }, mouse::Cursor::Unavailable);
+    let size = Size::new(app.size.width as u32, app.size.height as u32);
+    (size, renderer.screenshot(size, 1.0, style::PAPER))
+}
+
+fn save(app: &App, renderer: &mut Renderer, name: &str) {
+    let (size, pixels) = draw(app, renderer);
+    let mut data = Vec::new();
+    let mut encoder = png::Encoder::new(&mut data, size.width, size.height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.write_header().unwrap().write_image_data(&pixels).unwrap();
+    let dir = PathBuf::from(env::var_os("SNAPSHOTS").expect("the directory for the pictures"));
+    files::write(&dir.join(format!("gui-{name}.png")), &data).unwrap();
+}
+
+fn status(outputs: &[(&str, &str, &str, Option<&str>)]) -> Status {
+    let output = |(name, scene, state, error): &(&str, &str, &str, Option<&str>)| {
+        serde_json::json!({
+            "name": name, "width": 3440, "height": 1440, "refresh": 144.0, "scene": scene, "state": state,
+            "fps": 30.0, "scale": 1.0, "gpu_ms": 0.31, "error": error,
+        })
+    };
+    let outputs: Vec<_> = outputs.iter().map(output).collect();
+    serde_json::from_value(serde_json::json!({
+        "version": "0.1.0", "pid": 1, "config": "/", "error": null, "outputs": outputs,
+    }))
+    .unwrap()
+}
+
+#[test]
+#[ignore = "writes pictures to look at"]
+fn draws_the_window_in_many_states() {
+    let mut renderer = renderer();
+    let dirs = Dirs::from_env();
+    let now = Instant::now();
+    let running = Message::Daemon(Some(status(&[("DP-1", "contours", "running", None)])));
+    let mut pictures = Vec::new();
+    let (sender, receiver) = mpsc::channel();
+    sender.send(Disk::read(&dirs).scenes).unwrap();
+    drop(sender);
+    pictures::work(&receiver, &pictures::cache_dir(), |id, picture| pictures.push((id, picture)));
+    let open = |width: f32, height: f32| {
+        let mut app = App::new(dirs.clone(), Disk::read(&dirs), Size::new(width, height));
+        for (id, picture) in &pictures {
+            app.update(Message::Picture(id.clone(), picture.clone()), now);
+        }
+        app.costs = [("contours", 0.31), ("drift", 0.42), ("ink", 0.85)].map(|(id, ms)| (id.into(), ms)).into();
+        app
+    };
+    let set = |app: &mut App, key: &str, value: &str| crate::app::apply(&mut app.config, key, Some(value)).unwrap();
+
+    for (width, height) in [(500.0, 700.0), (1100.0, 720.0), (1700.0, 900.0), (3000.0, 1300.0)] {
+        let mut app = open(width, height);
+        set(&mut app, "scene", "contours");
+        app.update(running.clone(), now);
+        save(&app, &mut renderer, &format!("{width}"));
+        app.page = Page::Settings;
+        if app.is_narrow() {
+            save(&app, &mut renderer, &format!("{width}-settings"));
+        }
+
+        let long = "The Quick Brown Fox That Jumped Over All Lazy Dogs of the Whole Neighborhood";
+        app.scenes = (0..40)
+            .map(|i| {
+                let mut scene = app.scenes[i % app.scenes.len()].clone();
+                if i >= app.scenes.len() {
+                    scene.id = format!("scene-{i}");
+                    scene.name = if i % 5 == 0 { long.into() } else { format!("{} {i}", scene.name) };
+                }
+                scene
+            })
+            .collect();
+        for (i, scene) in app.scenes.iter().enumerate() {
+            let picture = app.pictures.get(&app.scenes[i % 7].id).cloned();
+            app.pictures.extend(picture.map(|picture| (scene.id.clone(), picture)));
+            app.scaled.extend(app.scaled.get(&app.scenes[i % 7].id).cloned().map(|handle| (scene.id.clone(), handle)));
+        }
+        app.page = Page::Scenes;
+        app.focus = Some(Control::Grid);
+        app.cursor = Some(app.scenes[4].id.clone());
+        save(&app, &mut renderer, &format!("{width}-40"));
+
+        let mut app = open(width, height);
+        app.scenes.retain(|scene| scene.id == "terrain");
+        save(&app, &mut renderer, &format!("{width}-1-no-daemon"));
+
+        let mut app = open(width, height);
+        set(&mut app, "scene", "[\"contours\", \"drift\", \"polyhedra\"]");
+        set(&mut app, "scenes.drift.speed", "0.4");
+        let error = "ink/buffer-a.frag:41: 'smoothstp' : no matching overloaded function found";
+        app.update(
+            Message::Daemon(Some(status(&[("DP-1", "drift", "running", None), ("HDMI-A-1", "contours", "covered", Some(error))]))),
+            now,
+        );
+        app.focus = Some(Control::Speed);
+        app.color = None;
+        save(&app, &mut renderer, &format!("{width}-rotation-error"));
+        app.page = Page::Settings;
+        if app.is_narrow() {
+            save(&app, &mut renderer, &format!("{width}-rotation-settings"));
+        }
+
+        let mut app = open(width, height);
+        set(&mut app, "scene", "polyhedra");
+        app.update(Message::Daemon(Some(status(&[("DP-1", "polyhedra", "running", None)]))), now);
+        app.notice = Notice::Help { copied: false };
+        save(&app, &mut renderer, &format!("{width}-import"));
+        let import = Import {
+            id: "ink".into(),
+            name: "Ink".into(),
+            license: "CC BY-NC-SA 3.0".into(),
+            notes: vec![
+                "buffers that the image never reads were left out".into(),
+                "a buffer feeds itself and moves on once per frame: at 30 fps it runs at half the speed of the site".into(),
+            ],
+            errors: Vec::new(),
+            gpu_ms: Some(0.85),
+            disk: Disk::read(&dirs),
+        };
+        app.notice = Notice::Done(import.clone());
+        save(&app, &mut renderer, &format!("{width}-imported"));
+        app.scale = 1.5;
+        app.update(Message::Window(window::Event::Resized(Size::new(width * 1.5, height * 1.5))), now);
+        app.notice = Notice::Done(Import { errors: vec!["rings-things/image.frag:8: '*' : wrong operand types: no operation '*' exists that takes a left-hand operand of type 'highp 4-component vector of float' and a right operand of type '4-component vector of bool'".into()], ..import });
+        save(&app, &mut renderer, &format!("{width}-import-error-scale-1.5"));
+    }
+    let failed = pictures.iter().filter(|(_, picture)| matches!(picture, Picture::Failed(_)));
+    println!("no picture of: {:?}", failed.map(|(id, _)| id).collect::<Vec<_>>());
+}
