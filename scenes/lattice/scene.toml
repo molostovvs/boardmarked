@@ -1,0 +1,50 @@
+name = "Lattice"
+description = "A slow flight through an endless lattice of glowing cubes"
+author = "boardmarked"
+license = "AGPL-3.0-or-later"
+tags = ["geometric", "lines", "calm"]
+loop = 1200
+common = "common.glsl"
+
+[params.colors]
+type = "float"
+default = 0.45
+min = 0
+max = 1
+label = "Range of colors, from one hue to the whole rainbow"
+
+[params.brightness]
+type = "float"
+default = 0.75
+min = 0.2
+max = 2
+label = "Brightness of the lines"
+
+[params.haze]
+type = "float"
+default = 0.5
+min = 0
+max = 1
+label = "Colored light around the cubes"
+
+[[pass]]
+target = "a"
+scale = 0.1
+vert = "haze.vert"
+frag = "haze.frag"
+topology = "triangle-strip"
+vertices = 4
+instances = 2020
+blend = "add"
+
+[[pass]]
+frag = "background.frag"
+channels = ["a"]
+
+[[pass]]
+vert = "lines.vert"
+frag = "lines.frag"
+topology = "triangle-strip"
+vertices = 4
+instances = 64640
+blend = "add"
