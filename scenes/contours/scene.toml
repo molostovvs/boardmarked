@@ -3,7 +3,7 @@ description = "A map of hills that rise and sink over minutes"
 author = "boardmarked"
 license = "AGPL-3.0-or-later"
 tags = ["lines", "map", "calm"]
-loop = 1200
+loop = 2400
 
 [params.color]
 type = "color"

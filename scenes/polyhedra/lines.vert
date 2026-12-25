@@ -42,12 +42,12 @@ void main() {
     float t = iTime / LOOP * TAU, size = 1.75 * pow(NEST, float(solid - FOCUS));
 
     // All solids turn together; on top of that each one turns a bit further than the one around it, and back.
-    float further = float(solid - FOCUS) * param_twist * 0.4 * sin(3.0 * t);
+    float further = float(solid - FOCUS) * param_twist * 0.4 * sin(3.0 * t + 1.0);
     vec3 axis = normalize(vec3(0.35, 1.0, 0.2)), p[2];
     for (int i = 0; i < 2; i++) {
         p[i] = CORNERS[ends[i]] * size;
         p[i] = turn(p[i], normalize(vec3(1.0, 0.3, -0.4)), further);
-        p[i] = turn(p[i], axis, 3.0 * t);
+        p[i] = turn(p[i], axis, 3.0 * t + 0.6);
         p[i] = turn(p[i], vec3(0.0, 0.0, 1.0), 0.35 + 0.1 * sin(2.0 * t));
         p[i].z = DISTANCE - p[i].z;
     }

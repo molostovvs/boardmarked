@@ -116,9 +116,11 @@ fn an_import_measures_the_scene_and_shows_it() {
     let (_, text) = home.run(&["list"]);
     assert!(text.contains("slow-glow  Slow Glow  (yours, license: unknown)"), "{text}");
     assert_eq!(home.config(), "scene = \"slow-glow\"\n");
-    // The stand-in always recommends half of what it measured, and that was half of the screen.
     let (_, text) = home.run(&["check", "slow-glow"]);
-    assert!(text.contains("set scenes.slow-glow.scale 0.25"), "{text}");
+    assert!(!text.contains("set scenes.slow-glow.scale"), "{text}");
+    home.write("data/boardmarked/scenes/slow-glow/scene.toml", &scene.replace("scale = 0.5\n", ""));
+    let (_, text) = home.run(&["check", "slow-glow"]);
+    assert!(text.contains("set scenes.slow-glow.scale 0.5"), "{text}");
 }
 
 #[test]

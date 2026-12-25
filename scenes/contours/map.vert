@@ -3,7 +3,7 @@
 layout(location = 0) out vec3 height;         // the height, and its change per pixel in x and y
 layout(location = 1) out vec2 place;          // -1 to 1 on the screen
 
-const float TAU = 6.2831853, LOOP = 1200.0;
+const float TAU = 6.2831853, LOOP = 2400.0;
 const vec2 CELLS = vec2(288.0, 120.0);
 
 void main() {

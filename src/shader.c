@@ -25,7 +25,7 @@ struct frame {
 enum { FRAME_STRIDE = (sizeof(struct frame) + 255) & ~255 };    // no device may ask for a larger uniform buffer alignment
 
 // What the shaders see as bm_Pass.
-struct constants { float resolution[4], channel_resolution[CHANNELS][4]; };
+struct constants { float resolution[3], mark_loops, channel_resolution[CHANNELS][4]; };
 
 struct buffer {
     bool used, reads_itself, kept, mips;   // kept: a pass needs the content of the previous frame
@@ -405,7 +405,7 @@ static void record(struct shader_scene *s, struct output *o, uint32_t image, int
         // Clip space points up, as in WebGL. On the screen, whose first row is the top one, that needs a flip.
         VkViewport view = b ? (VkViewport){0, 0, to.w, to.h, 0, 1} : (VkViewport){0, to.h, to.w, -(float)to.h, 0, 1};
         vkCmdSetViewport(c, 0, 1, &view);
-        struct constants k = {{to.w, to.h, 1}};
+        struct constants k = {{to.w, to.h, 1}, .mark_loops = s->info.mark_loops};
         for (int n = 0; n < CHANNELS; n++)
             if (s->reads[i][n]) {
                 const struct image *from = source(s, i, n, variant);
