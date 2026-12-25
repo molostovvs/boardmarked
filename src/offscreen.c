@@ -351,5 +351,6 @@ int offscreen(int argc, char **argv) {
     struct shaders shaders;
     if (!scene_passes(&info, &passes, error, sizeof error) || !compile_shaders(&info, &passes, true, &shaders, error, sizeof error)) die(error);
     if (!pack_shaders(&shaders, words[1])) die("cannot write the file");
+    free_shaders(&shaders);
     return 0;
 }
