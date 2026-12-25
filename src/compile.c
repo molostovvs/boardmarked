@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "compile.h"
+#include "spirv.h"
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -15,10 +16,9 @@
 extern char **environ;
 
 enum { MAX_INCLUDES = 8, MAX_SOURCE = 4 << 20, CACHE_BYTES = 32 << 20 };
-enum { LOOP_LIMIT = 1 << 16 };        // more passes through all loops of one pixel end them, so no shader can hang the GPU
 
-// Part of the key. Raise the number when patch() changes.
-static const char options[] = "-O0 --target-env=vulkan1.3 patch 1";
+// Part of the key. Raise the number when patch_spirv() changes.
+static const char options[] = "-O0 --target-env=vulkan1.3 patch 2";
 
 struct job { struct shader *shader; const char *file; char *text; size_t length; bool vertex; pid_t pid; int in, out, err; };
 
@@ -249,71 +249,6 @@ static void store(const char *dir, const char *path, const struct shader *s) {
     if (close(fd) || !ok || rename(temporary, path)) unlink(temporary);
 }
 
-// Gives every local variable without a value 0, as WebGL does, and ends loops that run too long.
-// `code` comes from glslc -O0, where every loop header ends with OpLoopMerge and OpBranch.
-static uint32_t *patch(const uint32_t *code, size_t words, size_t *size) {
-    enum { OpName = 5, OpTypeBool = 20, OpTypePointer = 32, OpConstant = 43, OpConstantNull = 46, OpFunction = 54, OpVariable = 59, OpLoad = 61,
-           OpStore = 62, OpIAdd = 128, OpUGreaterThan = 172, OpLoopMerge = 246, OpBranch = 249, OpBranchConditional = 250, Function = 7 };
-    uint32_t bound = code[3], next = bound, counter = 0, uint_type = 0, bool_type = 0;
-    uint32_t *pointee = calloc(bound, 4), *null = calloc(bound, 4);
-    size_t nulls = 0, loops = 0, variables = 0;
-    #define EACH(i) for (size_t i = 5; i < words && code[i] >> 16; i += code[i] >> 16)
-    EACH(i) {
-        const uint32_t *w = code + i;
-        switch (*w & 0xffff) {
-        case OpName: if (!strcmp((const char *)(w + 2), "bm_loops")) counter = w[1]; break;
-        case OpTypeBool: bool_type = w[1]; break;
-        case OpTypePointer: pointee[w[1]] = w[3]; break;
-        case OpVariable:
-            if (w[2] == counter) uint_type = pointee[w[1]];
-            if (w[3] != Function || *w >> 16 != 4) break;
-            variables++;
-            if (!null[pointee[w[1]]]) { null[pointee[w[1]]] = next++; nulls++; }
-            break;
-        case OpLoopMerge: loops++; break;
-        }
-    }
-    uint32_t *out = malloc((words + nulls * 3 + variables + loops * 18 + 10) * 4), *q = out;
-    uint32_t bool_id = bool_type ? bool_type : next++, one = next++, limit = next++;
-    bool constants = false;
-    #define PUT(op, ...) do { uint32_t a[] = {op, __VA_ARGS__}; a[0] |= (uint32_t)(sizeof a / 4) << 16; memcpy(q, a, sizeof a); q += sizeof a / 4; } while (0)
-    memcpy(q, code, 20);
-    q += 5;
-    EACH(i) {
-        const uint32_t *w = code + i;
-        uint32_t op = *w & 0xffff, n = *w >> 16;
-        if (op == OpFunction && !constants) {
-            constants = true;
-            for (uint32_t t = 0; t < bound; t++) if (null[t]) PUT(OpConstantNull, t, null[t]);
-            if (!bool_type) PUT(OpTypeBool, bool_id);
-            PUT(OpConstant, uint_type, one, 1);
-            PUT(OpConstant, uint_type, limit, LOOP_LIMIT);
-        }
-        if (op == OpVariable && w[3] == Function && n == 4) PUT(OpVariable, w[1], w[2], w[3], null[pointee[w[1]]]);
-        else if (op == OpLoopMerge && (w[n] & 0xffff) == OpBranch) {
-            uint32_t before = next++, after = next++, over = next++;
-            PUT(OpLoad, uint_type, before, counter);
-            PUT(OpIAdd, uint_type, after, before, one);
-            PUT(OpStore, counter, after);
-            PUT(OpUGreaterThan, bool_id, over, after, limit);
-            memcpy(q, w, n * 4);
-            q += n;
-            PUT(OpBranchConditional, over, w[1], w[n + 1]);
-            i += n;             // the loop steps over the OpBranch
-        } else {
-            memcpy(q, w, n * 4);
-            q += n;
-        }
-    }
-    #undef PUT
-    #undef EACH
-    out[3] = next;
-    free(pointee);
-    free(null);
-    *size = (q - out) * 4;
-    return out;
-}
-
 static char *read_all(int fd, size_t *size) {
     struct stat st;
     char *data = NULL;
@@ -357,7 +292,7 @@ static bool finish_glslc(struct job *j, char *error, size_t size) {
     char *code = status ? NULL : read_all(j->out, &n);
     struct shader raw = {0};
     bool ok = take_code(&raw, code, n);
-    if (ok) j->shader->code = patch(raw.code, raw.size / 4, &j->shader->size);
+    if (ok) j->shader->code = patch_spirv(raw.code, raw.size / 4, &j->shader->size);
     else {
         char *text = read_all(j->err, &n);
         size_t before = strlen(error);
