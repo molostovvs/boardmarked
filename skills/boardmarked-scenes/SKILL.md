@@ -26,8 +26,8 @@ A scene is a directory with `scene.toml` and GLSL files. Its passes run in order
   times per frame at 3440x1440. A few sines are fine there. A loop over many objects is not.
 - **Shapes**: a vertex shader places triangles, a fragment shader colors only the pixels they cover. There is no vertex
   data: the vertex shader computes each position from `gl_InstanceIndex` (which object), `gl_VertexIndex` (which corner)
-  and `iTime`. This is the main lever: 60 noisy glowing curves cost 38 ms per frame when every pixel tested every curve,
-  and 0.3 ms as shapes with the same look (RTX 3070 Ti).
+  and `iTime`. This is the main lever: a shader in which each pixel tested 60 noisy glowing curves, with 2x2
+  supersampling, cost 38 ms per frame. The same picture from shapes costs 0.3 ms (RTX 3070 Ti).
 
 A pass can draw into a buffer (`target = "a"`), also a smaller one (`scale = 0.5`), and a later pass reads it. Functions
 that several passes need stand in one file, `common = "common.glsl"`.
