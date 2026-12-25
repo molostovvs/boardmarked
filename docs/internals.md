@@ -91,3 +91,22 @@ so this is where to look when something seems pointless. Each entry starts with 
 - `anonymous_kb`: the NVIDIA driver maps files whose pages come and go, so the resident size of a process says nothing
   about a leak. Memory without a file does.
 - `ENDLESS_LOOPS` do not end by themselves. Without `LOOP_LIMIT` they stop the GPU of the desktop that runs the test.
+- `check.h` exists because `NDEBUG` removes `assert`.
+- `desktop.c` is a compositor with only `wl_shm`: lavapipe then sends its pictures as shared memory, so a test reads the
+  pixels of every frame. It uses the time of the kernel only to give up or to watch for frames that must not come.
+- `take_frames_sent_earlier`: frames come on the Wayland socket and questions on that of Hyprland. The loop may see the
+  question first, although the frame was sent before it.
+- `release_callbacks`, `wl_buffer_send_release`: Mesa waits for a free buffer, so the fake compositor returns the old one with
+  every new one.
+- `put_lock_file_of_this_process`: the daemon finds Hyprland by the process that listens on the Wayland socket, which is the
+  test itself. `INSTANCE` has the length of a real name, so that the paths are as close to the limit of a socket as there.
+- `spawn_daemon` unblocks all signals: `wl_event_loop_add_signal` blocks `SIGCHLD`, and a child inherits that.
+- `noticed`: the kernel queues the events of inotify before the call that causes them returns, so there is nothing to wait for.
+- `LP_NUM_THREADS=0`: lavapipe then draws in the thread of its queue. For small pictures on a busy machine that is faster
+  than waking up other threads.
+- `SOFTWARE` in `scenes.py`: how fast a scene is depends on the load of the machine, so only the real GPU has to say that a
+  scene is fast enough. There the tests run one after the other, because other processes would change the times.
+- `AWAY_FROM_ANY_SYMMETRY`: some scenes look the same again after half of their loop.
+- `without_leaks_at_exit`: `render` and `check` leave their memory to the end of the process.
+- `let_nsight_attach` in `trace.sh`: Nsight attaches with an implicit layer, and the daemon turns those off.
+- `SHOWS_A_LEAK` in `cover.py`: the NVIDIA driver fills its caches in the first part. A leak grows in every part.
