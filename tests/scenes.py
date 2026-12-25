@@ -258,6 +258,27 @@ class Scenes(unittest.TestCase):
         self.assertEqual(self.draw("o.x += 1.0;")(5, 5), (255, 0, 0))
         self.assertEqual(self.draw("float i, sum; vec3 v; for (; i < 3.0; i++) sum += 0.2; o = vec4(sum, v.x, float(iFrame), 1);")(5, 5), (153, 0, 0))
 
+    def test_loops_run_as_written(self):
+        at = self.draw("""
+            float a, b, c; int i, n;
+            for (int i = 0; i < 5; i++) a += float(i);                            // 10
+            for (float s = 0.0; s <= 1.0; s += 0.25) a += 1.0;                    // 5
+            for (int i = 10; i >= 0; i--) { if (i == 3) continue; a += 1.0; }     // 10
+            for (i = 0; i < 7; i++) if (i == 4) break;
+            a += float(i);                                                        // 4
+            for (int i = 0; i < 5; i++) { b += 1.0; if (n++ < 3) i--; }           // 8
+            for (int k = 0; k < 300; k++) for (int m = 0; m < 3; m++) c += 0.1;   // 90
+            o = vec4(a, b, c + 0.01, 255) / 255.0;""")
+        self.assertEqual(at(5, 5), (29, 8, 90))
+
+    def test_every_loop_ends(self):
+        for loop in ("while (true)", "for (int i = 0; i < 9; i -= 1)", "for (int i = 0; i < 5; i++) for (int k = 0; k < 2000000000; k++)"):
+            with self.subTest(loop):
+                at = self.draw("float n; %s n += 1.0; o = vec4(n > 60000.0 && n < 66000.0, 0, 0, 1);" % loop)
+                self.assertEqual(at(5, 5), (255, 0, 0))
+        self.scene(IMAGE, image_frag="float f() { for (;;) {} return 0.0; }\nvoid mainImage(out vec4 o, in vec2 p) { o = vec4(1, f(), 0, 1); for (;;) {} }")
+        self.assertEqual(self.pixels()(5, 5), (255, 0, 0))
+
     def test_names_that_only_vulkan_reserves(self):
         at = self.draw("float sampler = 1.0, buffer = 0.2, sample = 0.4; vec3 input = vec3(sampler, buffer, sample), output = input; o = vec4(output, 1);")
         self.assertEqual(at(5, 5), (255, 51, 102))
