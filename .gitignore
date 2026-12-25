@@ -1,0 +1,7 @@
+terrain-waves
+layer-shell.[ch]
+xdg-shell.c
+terrain.bin
+*.ppm
+out/
+__pycache__/
