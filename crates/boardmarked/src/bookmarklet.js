@@ -1,6 +1,6 @@
 (async () => {
   const id = (location.pathname.match(/^\/view\/(\w+)/) || [])[1];
-  if (!location.hostname.endsWith('shadertoy.com') || !id) {
+  if (!/^(www\.)?shadertoy\.com$/.test(location.hostname) || !id) {
     return alert('boardmarked: open a shader on shadertoy.com first');
   }
   const show = (text, action) => {
