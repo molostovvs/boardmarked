@@ -1,5 +1,6 @@
 // Finds scenes and reads scene.toml. Everything that is not in docs/scenes.md is an error with its line.
 #include "passes.h"
+#include <dirent.h>
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -308,6 +309,41 @@ static bool is_dir(const char *path) {
     return !stat(path, &st) && S_ISDIR(st.st_mode);
 }
 
+// The directories that hold scenes: the user's, then the one that comes with boardmarked.
+static void scene_dirs(char own[PATH_MAX], char shipped[PATH_MAX]) {
+    const char *data = getenv("XDG_DATA_HOME"), *home = getenv("HOME"), *build = getenv("BOARDMARKED_DATA");
+    if (data && *data) snprintf(own, PATH_MAX, "%s/boardmarked/scenes", data);
+    else snprintf(own, PATH_MAX, "%s/.local/share/boardmarked/scenes", home ? home : "");
+    snprintf(shipped, PATH_MAX, "%s/scenes", build ? build : DATA_DIR);
+}
+
+static bool join(char to[PATH_MAX], const char *dir, const char *name) {
+    return snprintf(to, PATH_MAX, "%s/%s", dir, name) < PATH_MAX;
+}
+
+static int by_id(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
+
+char **scene_list(void) {
+    char dirs[2][PATH_MAX], scene[PATH_MAX], file[PATH_MAX], **ids = calloc(1, sizeof *ids);
+    size_t n = 0;
+    scene_dirs(dirs[0], dirs[1]);
+    for (int i = 0; i < 2; i++) {
+        DIR *d = opendir(dirs[i]);
+        for (struct dirent *e; d && (e = readdir(d));) {
+            if (*e->d_name == '.' || !join(scene, dirs[i], e->d_name) || !join(file, scene, "scene.toml") || access(file, R_OK)) continue;
+            size_t k = 0;
+            while (k < n && strcmp(ids[k], e->d_name)) k++;
+            if (k < n) continue;
+            ids = realloc(ids, (n + 2) * sizeof *ids);
+            ids[n++] = strdup(e->d_name);
+            ids[n] = NULL;
+        }
+        if (d) closedir(d);
+    }
+    qsort(ids, n, sizeof *ids, by_id);
+    return ids;
+}
+
 bool scene_find(const char *name, struct scene_info *info, char *error, size_t size) {
     memset(info, 0, sizeof *info);
     const char *id = name;
@@ -330,14 +366,10 @@ bool scene_find(const char *name, struct scene_info *info, char *error, size_t s
             return false;
         }
     } else {
-        const char *data = getenv("XDG_DATA_HOME"), *home = getenv("HOME"), *shipped = getenv("BOARDMARKED_DATA");
-        char own[PATH_MAX];
-        if (data && *data) snprintf(own, sizeof own, "%s/boardmarked/scenes/%s", data, info->id);
-        else snprintf(own, sizeof own, "%s/.local/share/boardmarked/scenes/%s", home ? home : "", info->id);
-        snprintf(info->dir, sizeof info->dir, "%s", own);
-        if (!is_dir(own)) snprintf(info->dir, sizeof info->dir, "%s/scenes/%s", shipped ? shipped : DATA_DIR, info->id);
-        if (!is_dir(info->dir)) {
-            snprintf(error, size, "there is no scene \"%s\": looked for %s and %s", info->id, own, info->dir);
+        char own[PATH_MAX], shipped[PATH_MAX];
+        scene_dirs(own, shipped);
+        if ((!join(info->dir, own, info->id) || !is_dir(info->dir)) && (!join(info->dir, shipped, info->id) || !is_dir(info->dir))) {
+            snprintf(error, size, "there is no scene \"%s\": looked in %s and %s", info->id, own, shipped);
             return false;
         }
     }

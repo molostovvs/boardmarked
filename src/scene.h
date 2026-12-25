@@ -25,6 +25,8 @@ struct scene_info {
 
 // Finds a scene by id or absolute path and reads its scene.toml. On an error returns false and fills `error`.
 bool scene_find(const char *name, struct scene_info *info, char *error, size_t size);
+// The ids of all scenes, sorted, with a NULL at the end. The caller frees the ids and the list.
+char **scene_list(void);
 
 struct scene { const struct scene_type *type; };   // the first member of every engine's own struct
 
