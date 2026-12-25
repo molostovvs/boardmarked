@@ -37,7 +37,7 @@ build() {
 
 check() {
   export RUSTUP_TOOLCHAIN=stable
-  meson test -C build config hyprland ipc scenes watch
+  meson test -C build --print-errorlogs config hyprland ipc scenes watch
   cargo test --frozen --workspace --manifest-path $pkgname-$pkgver/Cargo.toml --target-dir build/target
 }
 

@@ -39,6 +39,8 @@ The built-in scenes are the worked examples. Read the files of the nearest one b
 | `contours` | a grid of cells: heights at the corners, linear in between, lines drawn from them per pixel |
 | `polyhedra` | lines in 3D: one rectangle per line, its glow from the distance to the line, blend `add` |
 | `drift` | particles: random numbers from the instance number, soft dots that get larger out of focus |
+| `harmonograph`, `knot` | long curves: one strip of 600 to 900 pieces for each curve |
+| `globe` | points on a sphere, and arcs between some of them |
 
 ## The loop
 
