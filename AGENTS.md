@@ -4,12 +4,14 @@ Animated wallpaper for Wayland compositors with wlr-layer-shell. The point of th
 change has to keep GPU time, video memory, RAM, CPU and wakeups at or below what they were.
 
 - `src/` — `boardmarkedd`, the daemon, in C: Vulkan 1.3, Wayland, nothing else. `vk.h` is the only file that knows
-  swapchains, `scene.h` is the interface of an engine, `terrain.c` is one.
+  swapchains, `scene.h` is the interface of an engine, `terrain.c` and `shader.c` are engines. `main.c` is the event
+  loop, `monitor.c` decides for one monitor what to draw and when.
 - `scenes/` — the scenes that come with boardmarked.
 - `crates/` — Rust: `boardmarked` (library), `boardmarked-cli` (the `boardmarked` command and its MCP server),
   `boardmarked-gui`. `generate.rs` writes the shell completions and the man pages; `boardmarked.5` comes from
   `docs/config.md`, so write there only the Markdown it knows.
 - `skills/` — for agents of the users, not of this project. `boardmarked guide` and the MCP tool `guide` print it.
+- `docs/internals.md` — why the code does what looks pointless: driver and compositor traps.
 - `docs/config.md`, `docs/scenes.md`, `docs/ipc.md` — the formats. They are the contract between the parts: change
   the document and every reader of the format in the same commit.
 
@@ -18,15 +20,27 @@ The config file is the only state. Programs write settings there; the daemon onl
 ## Build and test
 
 ```sh
-meson setup build          # -Dgui=false leaves out the window
-ninja -C build             # also the Rust programs, with a target directory of its own
-BOARDMARKED_DATA=$PWD/build build/src/boardmarkedd run
+meson setup build
+ninja -C build
+meson test -C build
+BOARDMARKED_DATA=$PWD/build build/src/boardmarkedd
 cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
+tools/lint-comments.py
 ```
+
+`ninja` also builds the Rust programs, with a target directory of its own; `-Dgui=false` leaves out the window.
+
+Some of these tests need a GPU. `tests/look.py` and `tests/cover.py` need a desktop too: run them by hand.
 
 ## Rules
 
+- No comments in code, in any language: no `//`, `/* */`, `#`, doc comments or docstrings. `tools/lint-comments.py`
+  enforces it; only `third_party/` and `protocol/` are exempt. Say it in the code: a precise name, a named constant or
+  enum instead of a number, a small function, a type, a test whose name states the rule. A trap that comes from outside,
+  such as a driver bug, goes to `docs/internals.md` under the name of the constant or function that handles it. Read that
+  file before you simplify something that looks pointless. No substitutes: no text in unused strings, no `#if 0`.
 - A covered wallpaper submits no frames and frees its images. A visible one never wakes up more than once per frame.
+- Close a swapchain only after the frame callback of its last frame. Otherwise Hyprland can stop updating the surface.
 - Animation time comes from the frames drawn, not from the clock, so a hidden scene continues where it stopped.
 - `terrain` has an approved look. `tests/look.py` compares it with reference frames.
 - Ship only shaders written for this project, or under a license that allows it. The default license on Shadertoy

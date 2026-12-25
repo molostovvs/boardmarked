@@ -1,287 +1,349 @@
-// boardmarkedd, the wallpaper daemon.
-//   boardmarkedd render OUT_PREFIX T...  render frames offscreen to PPM files
-//   boardmarkedd bench                   GPU and CPU time per offscreen frame
-//   boardmarkedd run [FPS] [SECONDS]     layer-shell background
+// boardmarkedd, the wallpaper daemon: the event loop and what connects the parts.
 #define _GNU_SOURCE
-#include <glob.h>
+#include <errno.h>
+#include <math.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/eventfd.h>
 #include <sys/socket.h>
-#include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
-#include <wayland-client.h>
-#include "scene.h"
-#include "vk.h"
+#include "crash.h"
+#include "ipc.h"
+#include "monitor.h"
+#include "offscreen.h"
+#include "viewporter-client-protocol.h"
 #define namespace namespace_
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
 #undef namespace
 
-static int W = 3440, H = 1440;
+static const double SETTLE = 0.02;         // seconds from a change of a file to reading it: editors make several
+static const double RETRY = 5;             // seconds between attempts to reach Hyprland
+static const double ANSWER = 4;            // seconds that a request waits for a scene to open
 
-void die(const char *m) { fprintf(stderr, "%s\n", m); exit(1); }
+static char config_path[PATH_MAX], *config_text, config_error[1024];
+static bool config_changed;
+static struct watcher watcher;
+static struct hypr hypr = {.events = -1};
+static bool hypr_warned;
+static volatile sig_atomic_t quit;
 
-static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
-
-static int by_value(const void *a, const void *b) { double d = *(double *)a - *(double *)b; return (d > 0) - (d < 0); }
-
-static struct output out;
-static struct scene *scene;
-
-static void open_scene(void) {
-    static struct scene_info info;
-    char error[1024];
-    const char *data = getenv("BOARDMARKED_DATA");
-    snprintf(info.dir, sizeof info.dir, "%s/scenes/terrain", data ? data : DATA_DIR);
-    if (!(scene = terrain_scene.open(&info, error, sizeof error))) die(error);
+void die(const char *message) {
+    fprintf(stderr, "%s\n", message);
+    fflush(NULL);
+    _exit(1);                              // the driver's exit handlers may hang after a lost device or beside a thread
 }
 
-static void start(void) {
-    vk_open_output(&out, W, H);
-    scene->type->start(scene, &out);
+static double seconds_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
+
+// ---- config
+
+static void find_config(void) {
+    const char *dir = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
+    if (dir && *dir) snprintf(config_path, sizeof config_path, "%s/boardmarked/config.toml", dir);
+    else snprintf(config_path, sizeof config_path, "%s/.config/boardmarked/config.toml", home ? home : "");
 }
 
-static void stop(void) {
-    vk_close_output(&out);
-    scene->type->stop(scene);
-}
-
-static void draw(int image, double t) {
-    scene->type->frame(scene, image, &(struct moment){.seconds = t});
-    vk_submit(&out, image);
-}
-
-static void write_ppm(const char *name, const uint8_t *bgra) {
-    FILE *o = fopen(name, "wb");
-    if (!o) die(name);
-    fprintf(o, "P6 %d %d 255\n", W, H);
-    uint8_t *row = malloc(W * 3);
-    for (int y = 0; y < H; y++) {
-        for (int x = 0; x < W; x++, bgra += 4)
-            for (int k = 0; k < 3; k++) row[x * 3 + k] = bgra[2 - k];
-        fwrite(row, 3, W, o);
+// The text of the config file, empty when there is none. NULL with config_error when it cannot be read.
+static char *read_config(void) {
+    FILE *f = fopen(config_path, "r");
+    if (!f && errno == ENOENT) return strdup("");
+    char *text = NULL;
+    size_t size = 0;
+    errno = 0;
+    if (f && getdelim(&text, &size, 0, f) < 0 && !errno) text = strcpy(realloc(text, 1), "");
+    if (!f || errno) {
+        snprintf(config_error, sizeof config_error, "cannot read the file: %s", strerror(errno));
+        free(text);
+        text = NULL;
     }
-    free(row);
-    fclose(o);
+    if (f) fclose(f);
+    return text;
 }
 
-static int offscreen(int argc, char **argv) {
-    vk_open(NULL);
-    open_scene();
-    start();
-    if (!strcmp(argv[1], "render")) {
-        uint8_t *px;
-        VkBuffer b = vk_buffer((VkDeviceSize)W * H * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
-        vk_map(b, (void **)&px);
-        for (int i = 3; i < argc; i++) {
-            char name[512];
-            draw(vk_acquire(&out), atof(argv[i]));
-            VkCommandBuffer c = vk_begin_once();
-            vk_read(&out, c, b);
-            vk_end_once(c);
-            snprintf(name, sizeof name, "%s-%s.ppm", argv[2], argv[i]);
-            write_ppm(name, px);
-        }
-        return 0;
+static void watch_files(void) {
+    watch_begin(&watcher);
+    watch_file(&watcher, config_path, &config_changed);
+    for (struct monitor *m = monitors; m; m = m->next_monitor) monitor_watch(m, &watcher);
+    watch_end(&watcher);
+}
+
+static bool files_changed(void) {
+    bool changed = config_changed;
+    for (const struct monitor *m = monitors; m; m = m->next_monitor) changed |= m->changed;
+    return changed;
+}
+
+// Reads the config again. A file with an error changes nothing.
+static void reload(bool reopen) {
+    watch_files();
+    bool scene_changed = reopen;
+    for (const struct monitor *m = monitors; m; m = m->next_monitor) scene_changed |= m->changed;
+    if (scene_changed) crash_forgive();
+    config_changed = false;
+    char *text = read_config();
+    if (text && config_text && !strcmp(text, config_text) && !scene_changed) { free(text); return; }
+    struct config new;
+    if (text && config_parse(&new, text, config_error, sizeof config_error)) {
+        config_free(&desktop.config);
+        desktop.config = new;
+        *config_error = 0;
+    } else fprintf(stderr, "%s: %s\n", config_path, config_error);
+    free(config_text);
+    config_text = text;
+    for (struct monitor *m = monitors; m; m = m->next_monitor) monitor_apply(m, reopen);
+    watch_files();
+}
+
+// ---- Hyprland
+
+static void ask_hyprland(void) {
+    char *answer = hypr.events >= 0 ? hypr_ask(&hypr) : NULL;
+    bool known = !monitors;
+    for (struct monitor *m = monitors; m; m = m->next_monitor) {
+        m->cover = answer ? hypr_cover(answer, m->name) : COVER_UNKNOWN;
+        known |= m->cover != COVER_UNKNOWN;      // one that comes or goes may be unknown for a moment
     }
-    enum { WARM = 600, N = 1200 };
-    static double gpu[N], cpu[N];
-    for (int i = -WARM; i < N; i++) {
-        double a = now();
-        draw(vk_acquire(&out), (i + WARM) / 30.0);
-        double b = now(), ms = vk_wait(&out, 0);
-        if (i >= 0) { gpu[i] = ms; cpu[i] = (b - a) * 1e3; }
-    }
-    qsort(gpu, N, sizeof *gpu, by_value);
-    qsort(cpu, N, sizeof *cpu, by_value);
-    printf("GPU ms/frame: median %.3f  p95 %.3f   CPU ms per frame: median %.3f\n", gpu[N / 2], gpu[N * 95 / 100], cpu[N / 2]);
-    return 0;
+    free(answer);
+    if (!known && !hypr_warned) fprintf(stderr, "warning: no answer from Hyprland, drawing even when covered\n");
+    hypr_warned = !known;
 }
 
-static struct wl_compositor *comp;
-static struct zwlr_layer_shell_v1 *shell;
-static int configured, waiting;
-
-static void reg_add(void *d, struct wl_registry *r, uint32_t id, const char *i, uint32_t v) {
-    if (!strcmp(i, "wl_compositor")) comp = wl_registry_bind(r, id, &wl_compositor_interface, 4);
-    if (!strcmp(i, "zwlr_layer_shell_v1")) shell = wl_registry_bind(r, id, &zwlr_layer_shell_v1_interface, 1);
-}
-static void reg_del(void *d, struct wl_registry *r, uint32_t id) {}
-static const struct wl_registry_listener reg_l = {reg_add, reg_del};
-
-static void on_configure(void *d, struct zwlr_layer_surface_v1 *s, uint32_t serial, uint32_t w, uint32_t h) {
-    zwlr_layer_surface_v1_ack_configure(s, serial);
-    W = w; H = h; configured = 1;
-}
-static void on_closed(void *d, struct zwlr_layer_surface_v1 *s) { exit(0); }
-static const struct zwlr_layer_surface_v1_listener ls_l = {on_configure, on_closed};
-
-static void on_frame(void *d, struct wl_callback *cb, uint32_t t) { wl_callback_destroy(cb); waiting = 0; }
-static const struct wl_callback_listener cb_l = {on_frame};
-
-static char hypr_dir[108];
-
-// Finds the Hyprland that owns our Wayland connection. HYPRLAND_INSTANCE_SIGNATURE is not enough:
-// tmux keeps the value of a dead session.
-static void find_hyprland(struct wl_display *wl) {
+static void find_hyprland(void) {
     struct ucred peer;
-    socklen_t len = sizeof peer;
-    const char *rt = getenv("XDG_RUNTIME_DIR");
-    if (!rt || getsockopt(wl_display_get_fd(wl), SOL_SOCKET, SO_PEERCRED, &peer, &len)) return;
-    char pat[256];
-    glob_t g;
-    snprintf(pat, sizeof pat, "%s/hypr/*/hyprland.lock", rt);
-    if (!glob(pat, 0, NULL, &g))
-        for (size_t i = 0; i < g.gl_pathc; i++) {
-            FILE *f = fopen(g.gl_pathv[i], "r");
-            int pid = 0;
-            if (f && fscanf(f, "%d", &pid) == 1 && pid == peer.pid) {
-                *strrchr(g.gl_pathv[i], '/') = 0;
-                snprintf(hypr_dir, sizeof hypr_dir, "%s", g.gl_pathv[i]);
-            }
-            if (f) fclose(f);
+    socklen_t size = sizeof peer;
+    if (getsockopt(wl_display_get_fd(desktop.display), SOL_SOCKET, SO_PEERCRED, &peer, &size)) return;
+    hypr_find(&hypr, getenv("XDG_RUNTIME_DIR"), peer.pid);
+}
+
+// ---- status
+
+static void print_string(FILE *f, const char *s) {
+    if (!s || !*s) { fputs("null", f); return; }
+    fputc('"', f);
+    for (; *s; s++)
+        if (*s == '"' || *s == '\\') fprintf(f, "\\%c", *s);
+        else if ((unsigned char)*s < ' ') fprintf(f, "\\u%04x", *s);
+        else fputc(*s, f);
+    fputc('"', f);
+}
+
+static void print_number(FILE *f, const char *key, bool known, double value) {
+    if (known) fprintf(f, ", \"%s\": %.6g", key, value);
+    else fprintf(f, ", \"%s\": null", key);
+}
+
+static char *status(void) {
+    char *text;
+    size_t size;
+    FILE *f = open_memstream(&text, &size);
+    fprintf(f, "{\"version\": \"%s\", \"pid\": %d, \"config\": ", VERSION, getpid());
+    print_string(f, config_path);
+    fputs(", \"error\": ", f);
+    print_string(f, config_error);
+    fputs(", \"outputs\": [", f);
+    for (struct monitor *m = monitors; m; m = m->next_monitor) {
+        double gpu_ms = monitor_gpu_ms(m);
+        fputs(m == monitors ? "{\"name\": " : ", {\"name\": ", f);
+        print_string(f, m->name);
+        fprintf(f, ", \"width\": %d, \"height\": %d, \"refresh\": %.6g, \"scene\": ", m->w, m->h, m->refresh);
+        print_string(f, m->on_screen);
+        fprintf(f, ", \"state\": \"%s\"", monitor_state(m));
+        print_number(f, "fps", m->scene, monitor_rate(m));
+        print_number(f, "scale", m->scene, m->info.scale);
+        print_number(f, "gpu_ms", m->scene && gpu_ms >= 0, gpu_ms);
+        fputs(", \"error\": ", f);
+        print_string(f, m->error);
+        fputc('}', f);
+    }
+    fputs("]}\n", f);
+    fclose(f);
+    return text;
+}
+
+static void refuse(struct client *c, const char *problem, const char *what) {
+    char *text, message[sizeof c->request + 64];
+    size_t size;
+    FILE *f = open_memstream(&text, &size);
+    snprintf(message, sizeof message, "%s: %s", problem, what);
+    fputs("{\"error\": ", f);
+    print_string(f, message);
+    fputs("}\n", f);
+    fclose(f);
+    ipc_answer(c, text);
+    free(text);
+}
+
+static void step(struct client *c, const char *output, int by) {
+    bool found = !*output;
+    for (struct monitor *m = monitors; m; m = m->next_monitor)
+        if (!*output || !strcmp(output, m->name)) {
+            found = true;
+            monitor_step(m, by);
         }
-    globfree(&g);
+    if (!found) refuse(c, "no such output", output);
 }
 
-static int hypr_socket(const char *name) {
-    struct sockaddr_un a = {.sun_family = AF_UNIX};
-    if (!*hypr_dir || snprintf(a.sun_path, sizeof a.sun_path, "%s/%s", hypr_dir, name) >= (int)sizeof a.sun_path) return -1;
-    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-    if (connect(fd, (struct sockaddr *)&a, sizeof a)) { close(fd); return -1; }
-    return fd;
-}
-
-// Hyprland sends frame callbacks to a fully covered layer too, so ask it. Any window counts as cover.
-static int covered(void) {
-    int fd = hypr_socket(".socket.sock"), n = 0;
-    if (fd < 0) return 0;
-    char b[2048], *p;
-    size_t len = 0;
-    ssize_t r;
-    if (write(fd, "activeworkspace", 15) == 15)
-        while (len < sizeof b - 1 && (r = read(fd, b + len, sizeof b - 1 - len)) > 0) len += r;
-    close(fd);
-    b[len] = 0;
-    if ((p = strstr(b, "windows: "))) n = atoi(p + 9);
-    return n > 0;
-}
-
-static int events = -1, hidden, warned;
-static double retry;
-
-// Hyprland drops an event client that falls behind, so connect again, at most every 5 s. Without a
-// connection the wallpaper draws.
-static void update_hidden(void) {
-    int was = hidden, lost = events < 0;
-    if (lost && now() >= retry) {
-        events = hypr_socket(".socket2.sock");
-        retry = now() + 5;
-    }
-    hidden = events >= 0 && covered();
-    if (events < 0) {
-        if (!warned) fprintf(stderr, "warning: no Hyprland event socket, drawing even when covered\n");
-        warned = 1;
-    } else {
-        if (lost || hidden != was) fprintf(stderr, hidden ? "covered: stopped\n" : "visible: running\n");
-        warned = 0;
+static void handle(struct client *c, double now) {
+    const char *r = c->request;
+    size_t word = strcspn(r, " ");
+    const char *output = r + word + strspn(r + word, " ");
+    c->patience = now + ANSWER;
+    if (word == 4 && !strncmp(r, "next", 4)) step(c, output, 1);
+    else if (word == 8 && !strncmp(r, "previous", 8)) step(c, output, -1);
+    else if (!strcmp(r, "reload")) reload(true);
+    else {
+        c->patience = now;
+        if (!strcmp(r, "pause")) desktop.paused = true;
+        else if (!strcmp(r, "resume")) desktop.paused = false;
+        else if (!strcmp(r, "quit")) quit = 1;
+        else if (strcmp(r, "status")) refuse(c, "unknown request", r);
     }
 }
 
-static int run(double fps, double seconds) {
-    struct wl_display *wl = wl_display_connect(NULL);
-    if (!wl) die("no wayland");
-    struct wl_registry *reg = wl_display_get_registry(wl);
-    wl_registry_add_listener(reg, &reg_l, NULL);
+// Answers the clients whose request is done. Returns when the next one has waited long enough.
+static double answer_clients(struct ipc *ipc, double now) {
+    double wake = INFINITY;
+    for (int i = 0; i < IPC_CLIENTS; i++) {
+        struct client *c = &ipc->client[i];
+        if (c->fd < 0 || !c->asked) continue;
+        if (monitor_busy() && now < c->patience) { wake = fmin(wake, c->patience); continue; }
+        char *text = status();
+        ipc_answer(c, text);
+        free(text);
+    }
+    return wake;
+}
+
+// ---- Wayland
+
+static void on_global(void *data, struct wl_registry *r, uint32_t id, const char *name, uint32_t version) {
+    if (!strcmp(name, wl_compositor_interface.name)) desktop.compositor = wl_registry_bind(r, id, &wl_compositor_interface, 4);
+    if (!strcmp(name, zwlr_layer_shell_v1_interface.name)) desktop.shell = wl_registry_bind(r, id, &zwlr_layer_shell_v1_interface, 1);
+    if (!strcmp(name, wp_viewporter_interface.name)) desktop.viewporter = wl_registry_bind(r, id, &wp_viewporter_interface, 1);
+    if (!strcmp(name, wl_output_interface.name)) monitor_add(r, id, version);
+}
+
+static void on_global_remove(void *data, struct wl_registry *r, uint32_t id) {
+    for (struct monitor *m = monitors; m; m = m->next_monitor)
+        if (m->id == id) { monitor_remove(m); return; }
+}
+static const struct wl_registry_listener registry_listener = {on_global, on_global_remove};
+
+static void on_signal(int signal) { quit = 1; }
+
+static int run(void) {
+    const char *runtime_dir = getenv("XDG_RUNTIME_DIR");
+    char error[1024];
+    static struct ipc ipc;
+    if (!runtime_dir || !*runtime_dir) die("XDG_RUNTIME_DIR is not set");
+    if (!ipc_open(&ipc, runtime_dir, error, sizeof error)) die(error);
+
+    // Threads inherit the mask, so only ppoll below is interrupted.
+    sigset_t blocked, usual;
+    sigemptyset(&blocked);
+    sigaddset(&blocked, SIGTERM);
+    sigaddset(&blocked, SIGINT);
+    sigprocmask(SIG_BLOCK, &blocked, &usual);
+    struct sigaction on_quit = {.sa_handler = on_signal};
+    sigaction(SIGTERM, &on_quit, NULL);
+    sigaction(SIGINT, &on_quit, NULL);
+    signal(SIGPIPE, SIG_IGN);
+    crash_open(runtime_dir);
+    vk_lost = crash_save;
+
+    struct wl_display *wl = desktop.display = wl_display_connect(NULL);
+    if (!wl) die("cannot connect to a Wayland compositor");
+    wl_registry_add_listener(wl_display_get_registry(wl), &registry_listener, NULL);
     wl_display_roundtrip(wl);
-    if (!comp || !shell) die("no layer shell");
-    struct wl_surface *surf = wl_compositor_create_surface(comp);
-    struct zwlr_layer_surface_v1 *ls =
-        zwlr_layer_shell_v1_get_layer_surface(shell, surf, NULL, ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND, "wallpaper");
-    zwlr_layer_surface_v1_set_anchor(ls, 15);
-    zwlr_layer_surface_v1_set_exclusive_zone(ls, -1);
-    zwlr_layer_surface_v1_add_listener(ls, &ls_l, NULL);
-    struct wl_region *none = wl_compositor_create_region(comp), *all = wl_compositor_create_region(comp);
-    wl_region_add(all, 0, 0, 1 << 20, 1 << 20);
-    wl_surface_set_input_region(surf, none);
-    wl_surface_set_opaque_region(surf, all);
-    wl_surface_commit(surf);
-    while (!configured) wl_display_roundtrip(wl);
-
+    wl_display_roundtrip(wl);              // the monitors describe themselves
+    if (!desktop.compositor || !desktop.shell) die("this compositor has no wlr-layer-shell, so it cannot show a wallpaper");
     vk_open(wl);
-    out.surface = vk_surface(wl, surf);
-    open_scene();
-    int w = W, h = H;
-    start();
+    desktop.loaded = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+    watch_open(&watcher);
+    find_config();
+    config_parse(&desktop.config, "", error, sizeof error);
+    reload(false);
+    find_hyprland();
 
-    if (!getenv("NO_PAUSE")) find_hyprland(wl);
-    update_hidden();
-    struct pollfd pfd[2] = {{wl_display_get_fd(wl), POLLIN, 0}, {events, POLLIN, 0}};
-    double period = 1 / fps, next = now() + period;
-    int first = vk_acquire(&out);
-    if (first >= 0) draw(first, 0);     // a first frame even when hidden, so the layer is never empty
-    if (hidden) stop();
-    double begun = now(), report = begun, t = 0;
-    int frames = 0, skipped = 0;
-    while (seconds <= 0 || now() - begun < seconds) {
-        while (wl_display_prepare_read(wl)) wl_display_dispatch_pending(wl);
+    enum { WAYLAND, HYPRLAND, FILES, LOADED, IPC, FDS = IPC + IPC_FDS };
+    struct pollfd fds[FDS];
+    double read_files = INFINITY, retry = 0;
+    while (!quit) {
+        if (wl_display_dispatch_pending(wl) < 0) die("the connection to the compositor is lost");
+        double now = seconds_now();
+
+        if (files_changed() && read_files == INFINITY) read_files = now + SETTLE;
+        if (now >= read_files) {
+            reload(false);
+            read_files = INFINITY;
+        }
+        bool fresh = false, hidden = false;
+        for (struct monitor *m = monitors; m; m = m->next_monitor) {
+            if (m->fresh) {
+                monitor_apply(m, false);
+                fresh = true;
+            }
+            hidden |= !monitor_visible(m);
+        }
+        if (fresh) watch_files();
+        if (*hypr.dir && ((hypr.events < 0 && now >= retry) || fresh)) {
+            if (hypr.events < 0) hypr_connect(&hypr);
+            ask_hyprland();
+            retry = now + RETRY;
+        }
+
+        bool events = false;
+        double tick = INFINITY, wake = fmin(read_files, answer_clients(&ipc, now));
+        for (struct monitor *m = monitors; m; m = m->next_monitor) tick = fmin(tick, monitor_update(m, now, &events));
+        if (*hypr.dir && hypr.events < 0) wake = fmin(wake, retry);
+
+        if (wl_display_prepare_read(wl)) continue;      // the driver has read events for us
         wl_display_flush(wl);
-        double wait = hidden ? 3600 : next - now();
-        if (seconds > 0) wait = fmin(wait, begun + seconds - now());
-        wait = fmax(wait, 0);
-        pfd[0].events = hidden ? POLLIN : 0;    // while drawing, Wayland events wait for the next frame
-        ppoll(pfd, 2, &(struct timespec){wait, fmod(wait, 1) * 1e9}, NULL);
-        double woke = now();
-        if (pfd[0].revents || woke >= next) wl_display_read_events(wl); else wl_display_cancel_read(wl);
-        if (wl_display_dispatch_pending(wl) < 0) die("wayland connection lost");
-        char junk[4096];
-        if (pfd[1].revents && read(events, junk, sizeof junk) <= 0) {
-            close(events);
-            events = -1;
+        // Events that can wait for the next frame do not wake the daemon up.
+        fds[WAYLAND] = (struct pollfd){wl_display_get_fd(wl), events || tick - now > 1 ? POLLIN : 0, 0};
+        fds[HYPRLAND] = (struct pollfd){hypr.events, hidden || tick - now > 0.1 ? POLLIN : 0, 0};
+        fds[FILES] = (struct pollfd){watcher.fd, POLLIN, 0};
+        fds[LOADED] = (struct pollfd){desktop.loaded, POLLIN, 0};
+        wake = fmin(fmin(wake, tick), ipc_poll(&ipc, fds + IPC));
+        double wait = fmin(fmax(wake - now, 0), 1e6);
+        if (ppoll(fds, FDS, &(struct timespec){wait, fmod(wait, 1) * 1e9}, &usual) < 0)
+            for (int i = 0; i < FDS; i++) fds[i].revents = 0;
+
+        now = seconds_now();
+        if (fds[WAYLAND].revents || now >= tick) {
+            if (wl_display_read_events(wl) < 0) die("the connection to the compositor is lost");
+        } else wl_display_cancel_read(wl);
+        if (hypr.events >= 0 && (fds[HYPRLAND].revents || now >= tick) && hypr_read(&hypr)) {
+            ask_hyprland();
+            retry = now;
         }
-        if (pfd[1].revents || (events < 0 && now() >= retry)) {
-            int was = hidden;
-            update_hidden();
-            pfd[1].fd = events;
-            if (!was && hidden) stop();    // Hyprland keeps showing the last frame
-            if (was && !hidden) {
-                w = W, h = H;
-                start();
-                waiting = 0;
-                next = woke;
-            }
+        if (fds[FILES].revents) watch_read(&watcher);
+        if (fds[LOADED].revents) {
+            monitor_finish();
+            watch_files();
         }
-        if (!hidden && woke >= next) {
-            next += period * (1 + floor((woke - next) / period));
-            if (out.stale || w != W || h != H) {
-                stop();
-                w = W, h = H;
-                start();
-                waiting = 0;            // a failed present never commits, so its frame callback never comes
-            }
-            int image = waiting ? -1 : vk_acquire(&out);
-            if (image < 0) skipped++;
-            else {
-                waiting = 1;
-                wl_callback_add_listener(wl_surface_frame(surf), &cb_l, NULL);
-                draw(image, t);
-                t += period;            // a hidden wallpaper resumes where it stopped
-                frames++;
-            }
-        }
-        if (now() - report > 5) {
-            fprintf(stderr, "%.1f fps drawn, %d ticks skipped\n", frames / (now() - report), skipped);
-            report = now(); frames = skipped = 0;
-        }
+        for (struct client *c; (c = ipc_read(&ipc, fds + IPC, now));) handle(c, now);
     }
-    return 0;
+    answer_clients(&ipc, INFINITY);
+    ipc_close(&ipc);
+    fflush(NULL);
+    _exit(0);                              // a thread may still be in the driver, whose exit handlers do not expect that
 }
 
 int main(int argc, char **argv) {
-    if (argc > 3 && !strcmp(argv[1], "render")) return offscreen(argc, argv);
-    if (argc > 1 && !strcmp(argv[1], "bench")) return offscreen(argc, argv);
-    if (argc > 1 && !strcmp(argv[1], "run")) return run(argc > 2 ? atof(argv[2]) : 30, argc > 3 ? atof(argv[3]) : 0);
-    die("usage: boardmarkedd render PREFIX T... | bench | run [FPS] [SECONDS]");
+    if (argc > 1 && (!strcmp(argv[1], "render") || !strcmp(argv[1], "check") || !strcmp(argv[1], "compile"))) return offscreen(argc, argv);
+    if (argc == 1) return run();
+    bool help = !strcmp(argv[1], "--help") || !strcmp(argv[1], "-h");
+    if (argc == 2 && !strcmp(argv[1], "--version")) { puts("boardmarkedd " VERSION); return 0; }
+    fputs("usage: boardmarkedd             show the wallpaper until the end of the session\n"
+          "       boardmarkedd --version\n"
+          "       boardmarkedd --help\n"
+          "\n"
+          "Settings are in ~/.config/boardmarked/config.toml. `boardmarked` changes them and talks to the running daemon.\n",
+          help ? stdout : stderr);
+    return help ? 0 : 2;
 }
