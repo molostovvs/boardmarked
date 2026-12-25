@@ -45,6 +45,7 @@ cases = [
   'broken_config_keeps_the_picture',
   'broken_shader_keeps_the_picture',
   'edited_scene_goes_on_at_the_same_time',
+  'missing_scene_keeps_the_picture_until_it_appears',
   'list_goes_on_after_a_missing_scene',
   'next_and_previous_answer_with_the_scene_on_the_screen',
   'next_changes_only_the_named_monitor',

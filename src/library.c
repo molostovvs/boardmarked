@@ -369,6 +369,7 @@ bool scene_find(const char *name, struct scene_info *info, char *error, size_t s
         scene_dirs(own, shipped);
         if ((!join(info->dir, own, info->id) || !is_dir(info->dir)) && (!join(info->dir, shipped, info->id) || !is_dir(info->dir))) {
             snprintf(error, size, "there is no scene \"%s\": looked in %s and %s", info->id, own, shipped);
+            if (!join(info->dir, own, info->id)) *info->dir = 0;
             return false;
         }
     }

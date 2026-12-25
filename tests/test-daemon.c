@@ -350,6 +350,17 @@ static void edited_scene_goes_on_at_the_same_time(void) {
     CHECK(step >= 0 && step <= 17);
 }
 
+static void missing_scene_keeps_the_picture_until_it_appears(void) {
+    struct screen *s = start("scene = \"one\"\nfps = 240\n");
+    write_config("scene = \"gone\"\nfps = 240\n");
+    while (!strstr(field("DP-1", "error"), "there is no scene \"gone\"")) {}
+    CHECK_STR(field("DP-1", "scene"), "one");
+    wait_for_frames(s, 5);
+    write_probe("gone", 9);
+    WAIT(shown(s, ID) == 9);
+    CHECK_STR(field("DP-1", "error"), "null");
+}
+
 static void list_goes_on_after_a_missing_scene(void) {
     struct screen *s = start("scene = [\"gone\", \"two\"]\nfps = 240\n");
     CHECK(shown(s, ID) == 2);

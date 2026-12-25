@@ -460,7 +460,9 @@ void monitor_remove(struct monitor *m) {
 
 void monitor_watch(struct monitor *m, struct watcher *w) {
     if (m->scene) watch_directory(w, m->info.dir, &m->changed);
-    if (*m->tried_dir && (!m->scene || strcmp(m->tried_dir, m->info.dir))) watch_directory(w, m->tried_dir, &m->changed);
+    if (!*m->tried_dir || (m->scene && !strcmp(m->tried_dir, m->info.dir))) return;
+    watch_file(w, m->tried_dir, &m->changed);
+    watch_directory(w, m->tried_dir, &m->changed);
 }
 
 // ---- drawing
