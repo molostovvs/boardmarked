@@ -176,7 +176,7 @@ static char *status(bool costs) {
         print_number(f, "scale", m->scene, m->info.scale);
         print_number(f, "gpu_ms", costs && m->scene && gpu_ms >= 0, gpu_ms);
         fputs(", \"error\": ", f);
-        print_string(f, m->error);
+        print_string(f, monitor_error(m));
         fputc('}', f);
     }
     fputs("]}\n", f);
@@ -298,6 +298,11 @@ static const struct wl_registry_listener registry_listener = {on_global, on_glob
 
 static void on_signal(int signal) { quit = 1; }
 
+static void blame_the_scenes(void) {
+    bool compositor_is_gone = wl_display_get_error(desktop.display);
+    if (!compositor_is_gone) crash_save();
+}
+
 static int run(void) {
     const char *runtime_dir = getenv("XDG_RUNTIME_DIR");
     char error[1024];
@@ -316,7 +321,7 @@ static int run(void) {
     sigaction(SIGINT, &on_quit, NULL);
     signal(SIGPIPE, SIG_IGN);
     crash_open(runtime_dir);
-    vk_lost = crash_save;
+    vk_failed = blame_the_scenes;
 
     struct wl_display *wl = desktop.display = wl_display_connect(NULL);
     if (!wl) die("cannot connect to a Wayland compositor");

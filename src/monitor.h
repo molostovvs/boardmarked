@@ -49,6 +49,7 @@ struct monitor {
     struct output out;
     bool open;                                 // `out` has images
     bool misfit;                               // of another size than they should be
+    bool out_of_memory;                        // the last try to open the images failed
     double drawn;                              // when the last frame was
 
     struct scene *scene;
@@ -90,4 +91,5 @@ double monitor_update(struct monitor *m, double now, bool *events);
 bool monitor_visible(const struct monitor *m);  // not covered, as far as `pause` cares
 const char *monitor_state(const struct monitor *m);
 double monitor_rate(const struct monitor *m);  // frames per second, 0: still
+const char *monitor_error(const struct monitor *m);
 double monitor_gpu_ms(struct monitor *m);      // -1: not known

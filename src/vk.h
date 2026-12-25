@@ -55,17 +55,18 @@ struct output {
 _Noreturn void die(const char *message);
 #define VK(call) vk_check(call, #call)
 void vk_check(VkResult result, const char *call);
-extern void (*vk_lost)(void);      // called when the driver gave up, before the program ends
+extern void (*vk_failed)(void);    // called before an error ends the program, unless memory was missing
 
 void vk_open(struct wl_display *display);   // NULL: only offscreen outputs
 VkSurfaceKHR vk_surface(struct wl_display *display, struct wl_surface *surface);
 void vk_destroy_surface(VkSurfaceKHR surface);
-void vk_open_output(struct output *o, uint32_t w, uint32_t h);
+bool vk_open_output(struct output *o, uint32_t w, uint32_t h);   // false: not enough memory for a swapchain
 void vk_close_output(struct output *o);     // waits for the GPU; the compositor keeps showing the last frame
 
 VkBuffer vk_buffer(VkDeviceSize size, VkBufferUsageFlags usage);
 // One block for all of them, because the NVIDIA driver rounds every block up to 2 MiB. The buffer may be NULL.
 VkDeviceMemory vk_allocate(struct image *images, int n, VkBuffer buffer);
+bool vk_try_allocate(struct image *images, int n, VkBuffer buffer, VkDeviceMemory *memory);   // false: not enough memory
 void vk_destroy_images(struct image *images, int n);
 VkDeviceMemory vk_map(VkBuffer buffer, void **data);
 VkPipeline vk_pipeline(const struct pipeline *p);   // NULL when the driver does not accept the shaders

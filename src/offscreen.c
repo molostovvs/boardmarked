@@ -39,6 +39,7 @@ static bool open_scene(void) {
 static void start(int w, int h) {
     vk_open_output(&out, w, h);
     scene->type->start(scene, &out);
+    if (scene->out_of_memory) die("not enough GPU memory for the images of this scene");
 }
 
 static void stop(void) {

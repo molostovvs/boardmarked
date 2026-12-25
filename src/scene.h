@@ -33,6 +33,7 @@ char **scene_list(void);
 struct scene {                     // the first member of every engine's own struct
     const struct scene_type *type;
     bool remembers;                // the picture depends on the frames before it
+    bool out_of_memory;            // start could not allocate the images, and there is nothing to stop
 };
 
 struct moment {

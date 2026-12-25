@@ -18,6 +18,7 @@ struct monitor *monitors;
 
 static const double LINGER = 1;      // seconds to keep the images after a change of settings: a slider sends many
 static const double RATE_OF_CHANGES = 30;   // frames per second that show changes of the settings
+static const double MEMORY_RETRY = 5;   // seconds until the next try to open images that found no memory
 static const double PATIENCE = 1;    // seconds without interest from the compositor until the images go
 
 static double seconds_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
@@ -38,14 +39,19 @@ static void image_size(const struct monitor *m, uint32_t *w, uint32_t *h) {
     *h = m->viewport ? fmax(1, round(m->h * m->info.scale)) : m->logical_h;
 }
 
-static void open_images(struct monitor *m) {
+static bool open_images(struct monitor *m) {
     uint32_t w, h;
     image_size(m, &w, &h);
     if (m->viewport) wp_viewport_set_destination(m->viewport, m->logical_w, m->logical_h);
-    vk_open_output(&m->out, w, h);
+    if (!vk_open_output(&m->out, w, h)) return false;
     m->scene->type->start(m->scene, &m->out);
+    if (m->scene->out_of_memory) {
+        vk_close_output(&m->out);
+        return false;
+    }
     m->open = true;
     m->misfit = false;
+    return true;
 }
 
 // ---- surface
@@ -175,7 +181,10 @@ static const struct scene_type *engine(const char *name) {
 
 static void *open_scene(void *data) {
     struct opening *o = data;
+    struct crash_stack stack;
+    crash_use_stack(&stack);
     o->scene = engine(o->info.engine)->open(&o->info, o->error, sizeof o->error);
+    crash_leave_stack();
     o->done = true;
     eventfd_write(desktop.loaded, 1);
     return NULL;
@@ -516,8 +525,18 @@ static double tick_after(double now, double rate) { return (floor(now * rate + 1
 
 static bool is_moving(const struct monitor *m) { return m->scene && monitor_rate(m) > 0 && monitor_visible(m) && !desktop.paused; }
 
+static const char OUT_OF_MEMORY[] = "not enough GPU memory for the wallpaper, the last picture stays";
+
 static void draw(struct monitor *m, double now, bool moving) {
-    if (!m->open) open_images(m);
+    if (!m->open) {
+        bool was_out_of_memory = m->out_of_memory;
+        m->out_of_memory = !open_images(m);
+        if (m->out_of_memory) {
+            m->next = now + MEMORY_RETRY;
+            if (!was_out_of_memory) fprintf(stderr, "%s: %s\n", m->name, OUT_OF_MEMORY);
+            return;
+        }
+    }
     double rate = monitor_rate(m);
     m->next = tick_after(now, moving ? rate : RATE_OF_CHANGES);
     int image = vk_acquire(&m->out);
@@ -558,7 +577,7 @@ double monitor_update(struct monitor *m, double now, bool *events) {
     }
     if (!m->scene || !m->logical_w) return rotation;
 
-    if (moving && m->dirty && m->next > now + 3 / RATE_OF_CHANGES) {
+    if (moving && m->dirty && !m->out_of_memory && m->next > now + 3 / RATE_OF_CHANGES) {
         m->next = tick_after(now, RATE_OF_CHANGES);
         m->between_ticks = true;
     }
@@ -575,6 +594,8 @@ double monitor_update(struct monitor *m, double now, bool *events) {
 const char *monitor_state(const struct monitor *m) {
     return !m->enabled ? "disabled" : desktop.paused ? "paused" : !(m->fps > 0) && m->scene ? "still" : monitor_visible(m) ? "running" : "covered";
 }
+
+const char *monitor_error(const struct monitor *m) { return !*m->error && m->out_of_memory ? OUT_OF_MEMORY : m->error; }
 
 double monitor_gpu_ms(struct monitor *m) {
     double ms = m->open ? vk_gpu_ms(&m->out) : -1;

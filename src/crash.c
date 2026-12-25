@@ -19,7 +19,12 @@ static void on_crash(int signal) {
     raise(signal);                   // SA_RESETHAND: this time it ends the process
 }
 
+void crash_use_stack(struct crash_stack *stack) { sigaltstack(&(stack_t){.ss_sp = stack->bytes, .ss_size = sizeof stack->bytes}, NULL); }
+void crash_leave_stack(void) { sigaltstack(&(stack_t){.ss_flags = SS_DISABLE}, NULL); }
+
 void crash_open(const char *runtime_dir) {
+    static struct crash_stack stack_of_the_first_thread;
+    crash_use_stack(&stack_of_the_first_thread);
     snprintf(path, sizeof path, "%s/boardmarked.crash", runtime_dir);
     FILE *f = fopen(path, "r");
     if (f) {
@@ -27,7 +32,7 @@ void crash_open(const char *runtime_dir) {
         fclose(f);
     }
     static const int signals[] = {SIGSEGV, SIGBUS, SIGABRT, SIGILL, SIGFPE};
-    struct sigaction a = {.sa_handler = on_crash, .sa_flags = SA_RESETHAND};
+    struct sigaction a = {.sa_handler = on_crash, .sa_flags = SA_RESETHAND | SA_ONSTACK};
     for (size_t i = 0; i < sizeof signals / sizeof *signals; i++) sigaction(signals[i], &a, NULL);
 }
 

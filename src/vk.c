@@ -8,7 +8,7 @@
 enum { TIMED_EVERY = 64 };      // frames
 
 struct vk vk;
-void (*vk_lost)(void);
+void (*vk_failed)(void);
 
 static VkInstance instance;
 static VkPhysicalDevice gpu;
@@ -19,9 +19,11 @@ static float ns_per_stamp;
 static PFN_vkCmdBeginDebugUtilsLabelEXT begin_label;
 static PFN_vkCmdEndDebugUtilsLabelEXT end_label;
 
+static bool is_missing_memory(VkResult r) { return r == VK_ERROR_OUT_OF_DEVICE_MEMORY || r == VK_ERROR_OUT_OF_HOST_MEMORY; }
+
 void vk_check(VkResult r, const char *call) {
     if (r == VK_SUCCESS) return;
-    if (r == VK_ERROR_DEVICE_LOST && vk_lost) vk_lost();
+    if (!is_missing_memory(r) && vk_failed) vk_failed();
     char message[512];
     snprintf(message, sizeof message, "Vulkan error %d in %s", r, call);
     die(message);
@@ -129,7 +131,7 @@ static void create_view(struct image *im) {
     VK(vkCreateImageView(vk.dev, &ci, NULL, &im->view));
 }
 
-VkDeviceMemory vk_allocate(struct image *images, int n, VkBuffer buffer) {
+bool vk_try_allocate(struct image *images, int n, VkBuffer buffer, VkDeviceMemory *memory) {
     VkDeviceSize offset[n + 1], end = 0;
     VkMemoryRequirements r;
     uint32_t types = ~0u;
@@ -153,15 +155,26 @@ VkDeviceMemory vk_allocate(struct image *images, int n, VkBuffer buffer) {
     }
     VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = end,
                                .memoryTypeIndex = memory_type(types, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)};
-    VkDeviceMemory m;
-    VK(vkAllocateMemory(vk.dev, &ai, NULL, &m));
+    VkResult result = vkAllocateMemory(vk.dev, &ai, NULL, memory);
+    if (is_missing_memory(result)) {
+        *memory = NULL;
+        for (int i = 0; i < n; i++) vkDestroyImage(vk.dev, images[i].image, NULL);
+        return false;
+    }
+    vk_check(result, "vkAllocateMemory");
     vk.allocated += ai.allocationSize;
     for (int i = 0; i < n; i++) {
-        VK(vkBindImageMemory(vk.dev, images[i].image, m, offset[i]));
+        VK(vkBindImageMemory(vk.dev, images[i].image, *memory, offset[i]));
         create_view(&images[i]);
     }
-    if (buffer) VK(vkBindBufferMemory(vk.dev, buffer, m, offset[n]));
-    return m;
+    if (buffer) VK(vkBindBufferMemory(vk.dev, buffer, *memory, offset[n]));
+    return true;
+}
+
+VkDeviceMemory vk_allocate(struct image *images, int n, VkBuffer buffer) {
+    VkDeviceMemory memory;
+    if (!vk_try_allocate(images, n, buffer, &memory)) die("not enough GPU memory");
+    return memory;
 }
 
 void vk_destroy_images(struct image *images, int n) {
@@ -183,27 +196,36 @@ VkDeviceMemory vk_map(VkBuffer buffer, void **data) {
     return m;
 }
 
-static void open_swapchain(struct output *o, uint32_t w, uint32_t h) {
+static bool open_swapchain(struct output *o, uint32_t w, uint32_t h) {
     VkSurfaceCapabilitiesKHR caps;
     VK(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(gpu, o->surface, &caps));
     VkSwapchainCreateInfoKHR ci = {VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR, .surface = o->surface, .minImageCount = caps.minImageCount,
         .imageFormat = VK_FORMAT_B8G8R8A8_UNORM, .imageColorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR, .imageExtent = {w, h},
         .imageArrayLayers = 1, .imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, .preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR,
         .compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, .presentMode = VK_PRESENT_MODE_FIFO_KHR, .clipped = 1};
-    VK(vkCreateSwapchainKHR(vk.dev, &ci, NULL, &o->swapchain));
+    VkResult result = vkCreateSwapchainKHR(vk.dev, &ci, NULL, &o->swapchain);
+    if (is_missing_memory(result)) return false;
+    vk_check(result, "vkCreateSwapchainKHR");
     VkImage images[MAX_IMAGES];
     o->count = MAX_IMAGES;
-    VK(vkGetSwapchainImagesKHR(vk.dev, o->swapchain, &o->count, images));
+    result = vkGetSwapchainImagesKHR(vk.dev, o->swapchain, &o->count, images);
+    if (is_missing_memory(result)) {
+        vkDestroySwapchainKHR(vk.dev, o->swapchain, NULL);
+        return false;
+    }
+    vk_check(result, "vkGetSwapchainImagesKHR");
     for (uint32_t i = 0; i < o->count; i++) {
         o->image[i] = (struct image){VK_FORMAT_B8G8R8A8_UNORM, w, h, 1, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, images[i], NULL};
         create_view(&o->image[i]);
     }
+    return true;
 }
 
-void vk_open_output(struct output *o, uint32_t w, uint32_t h) {
+bool vk_open_output(struct output *o, uint32_t w, uint32_t h) {
     o->out_of_date = o->suboptimal = false;
-    if (o->surface) open_swapchain(o, w, h);
-    else {
+    if (o->surface) {
+        if (!open_swapchain(o, w, h)) return false;
+    } else {
         o->count = 1;
         o->image[0] = (struct image){VK_FORMAT_B8G8R8A8_UNORM, w, h, 1, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, NULL, NULL};
         o->memory = vk_allocate(o->image, 1, NULL);
@@ -228,6 +250,7 @@ void vk_open_output(struct output *o, uint32_t w, uint32_t h) {
     for (uint32_t i = 0; i < o->count; i++) VK(vkCreateFence(vk.dev, &fi, NULL, &o->done[i]));
     for (uint32_t i = 0; o->surface && i < o->count; i++) VK(vkCreateSemaphore(vk.dev, &si, NULL, &o->rendered[i]));
     for (uint32_t i = 0; o->surface && i <= o->count; i++) VK(vkCreateSemaphore(vk.dev, &si, NULL, &o->acquired[i]));
+    return true;
 }
 
 void vk_close_output(struct output *o) {
