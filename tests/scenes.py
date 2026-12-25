@@ -27,7 +27,7 @@ class Scenes(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.dir)
         self.env = {"PATH": os.environ["PATH"], "HOME": self.dir, "XDG_DATA_HOME": f"{self.dir}/data", "XDG_CACHE_HOME": f"{self.dir}/cache",
                     "BOARDMARKED_DATA": f"{self.dir}/shipped"}
-        for name in ("VK_INSTANCE_LAYERS", "VK_LAYER_PATH", "VK_DRIVER_FILES", "VK_ICD_FILENAMES", "XDG_RUNTIME_DIR"):
+        for name in ("VK_INSTANCE_LAYERS", "VK_LAYER_PATH", "VK_DRIVER_FILES", "VK_ICD_FILENAMES", "XDG_RUNTIME_DIR", "LP_NUM_THREADS", "ASAN_OPTIONS", "UBSAN_OPTIONS"):
             if name in os.environ:
                 self.env[name] = os.environ[name]
 
@@ -277,6 +277,7 @@ class Scenes(unittest.TestCase):
         self.assertEqual(self.pixels()(5, 5), (255, 0, 0))
 
     def test_no_cube_maps(self):
+        self.need_gpu()
         why = "Channels are sampler2D: cube maps and 3D textures are not supported"
         for line in ("texture(iChannel0, vec3(1))", "textureLod(iChannel1, vec3(1), 0.0)", "texelFetch(iChannel2, ivec3(1), 0)", "sky(iChannel0)"):
             with self.subTest(line):
