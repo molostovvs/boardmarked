@@ -155,12 +155,14 @@ struct opening {
     struct opening *next;
     struct monitor *monitor;         // NULL: nobody wants the scene any more
     char name[PATH_MAX];
+    bool is_fallback;
     struct scene_info declared, info;
     struct scene *scene;
     char error[4096];
     atomic_bool done;
 };
 static struct opening *openings;
+enum { MOST_ABANDONED_OPENINGS = 2 };
 
 static const struct scene_type *engine(const char *name) {
     static const struct scene_type *const engines[] = {&terrain_scene, &shader_scene};
@@ -187,25 +189,42 @@ static const char *chosen(const struct monitor *m) {
     return m->list.count ? m->list.scenes[m->list.order[m->list.at]] : "terrain";
 }
 
+static size_t add_suspect(char *names, size_t size, size_t length, const char *name) {
+    if (!*name || !strcmp(name, "terrain") || length >= size) return length;
+    return length + snprintf(names + length, size - length, "%s\n", name);
+}
+
 static void name_suspects(void) {
     char names[8192] = "";
     size_t n = 0;
-    for (const struct monitor *m = monitors; m; m = m->next_monitor)
-        for (int i = 0; i < 3; i++) {
-            const struct opening *o = i == 1 ? m->opening : m->ready;
-            const char *name = !i ? m->on_screen : o ? o->name : "";
-            if (*name && strcmp(name, "terrain") && n < sizeof names) n += snprintf(names + n, sizeof names - n, "%s\n", name);
-        }
+    for (const struct monitor *m = monitors; m; m = m->next_monitor) {
+        n = add_suspect(names, sizeof names, n, m->on_screen);
+        if (m->ready) n = add_suspect(names, sizeof names, n, m->ready->name);
+    }
+    for (const struct opening *o = openings; o; o = o->next) n = add_suspect(names, sizeof names, n, o->name);
     crash_suspects(names);
 }
 
+static void abandon_opening(struct monitor *m) {
+    if (m->opening) m->opening->monitor = NULL;
+    m->opening = NULL;
+    m->again = false;
+}
+
+static bool may_abandon_opening(void) {
+    int abandoned = 0;
+    for (const struct opening *o = openings; o; o = o->next) abandoned += !o->monitor;
+    return abandoned < MOST_ABANDONED_OPENINGS;
+}
+
 // Lets a thread open a scene. Returns false with m->error when that cannot work.
-static bool begin(struct monitor *m, const char *name) {
+static bool begin(struct monitor *m, const char *name, bool is_fallback) {
     struct opening *o = calloc(1, sizeof *o);
     o->monitor = m;
+    o->is_fallback = is_fallback;
     snprintf(o->name, sizeof o->name, "%s", name);
     bool ok = scene_find(name, &o->declared, o->error, sizeof o->error);
-    snprintf(m->tried_dir, sizeof m->tried_dir, "%s", o->declared.dir);
+    if (!is_fallback) snprintf(m->tried_dir, sizeof m->tried_dir, "%s", o->declared.dir);
     o->info = o->declared;
     ok = ok && user_values(&o->info, o->error, sizeof o->error);
     if (ok && !engine(o->info.engine)) {
@@ -239,7 +258,8 @@ static void move_in_list(struct playlist *l, int by);
 
 // Opens the chosen scene, or the next one of the list that can be opened.
 static void load(struct monitor *m) {
-    if (m->opening) { m->again = true; return; }
+    if (m->opening && !may_abandon_opening()) { m->again = true; return; }
+    abandon_opening(m);
     if (!m->failures) *m->error = 0;
     while (m->failures <= m->list.count) {
         // After the whole list has failed, something has to be on the screen.
@@ -247,7 +267,7 @@ static void load(struct monitor *m) {
         if (last && m->scene) return;
         const char *name = last ? "terrain" : chosen(m);
         if (!last) snprintf(m->tried, sizeof m->tried, "%s", name);
-        if (begin(m, name)) return;
+        if (begin(m, name, last)) return;
         m->failures++;
         if (m->failures < m->list.count) move_in_list(&m->list, 1);
     }
@@ -279,12 +299,24 @@ static void throw_away(struct opening *o) {
     free(o);
 }
 
+static void drop_ready_scene(struct monitor *m) {
+    if (m->ready) throw_away(m->ready);
+    m->ready = NULL;
+}
+
 static void drop_scene(struct monitor *m) {
     if (!m->scene) return;
     close_images(m);
     m->scene->type->close(m->scene);
     m->scene = NULL;
     *m->on_screen = 0;
+}
+
+static void drop_all_scenes(struct monitor *m) {
+    abandon_opening(m);
+    drop_ready_scene(m);
+    drop_scene(m);
+    name_suspects();
 }
 
 // Puts the scene that has finished opening on the screen. The images are closed.
@@ -299,7 +331,7 @@ static void swap(struct monitor *m) {
     snprintf(m->on_screen, sizeof m->on_screen, "%s", o->name);
     if (!edited) m->seconds = 0;
     m->frames = 0;
-    m->failures = 0;
+    if (!o->is_fallback) m->failures = 0;
     m->dirty = true;
     m->next = 0;
     m->keep = seconds_now() + LINGER;
@@ -317,13 +349,12 @@ void monitor_finish(void) {
         *at = o->next;
         struct monitor *m = o->monitor;
         if (m) m->opening = NULL;
-        if (!m || m->again || !m->enabled) {
+        if (!m) throw_away(o);
+        else if (m->again) {
             throw_away(o);
-            if (!m) continue;
-            m->again = false;
-            if (m->enabled) load(m);
+            load(m);
         } else if (o->scene) {
-            if (m->ready) throw_away(m->ready);
+            drop_ready_scene(m);
             m->ready = o;
         } else {
             snprintf(m->error, sizeof m->error, "%s", o->error);
@@ -333,6 +364,7 @@ void monitor_finish(void) {
             load(m);
         }
     }
+    name_suspects();
 }
 
 bool monitor_busy(void) {
@@ -432,13 +464,12 @@ void monitor_apply(struct monitor *m, bool reopen) {
     m->every = s.every;
     m->pause = s.pause;
     m->enabled = s.enabled;
-    reopen |= m->changed;
+    reopen |= m->changed || m->failures;
     m->changed = false;
     if (!m->enabled) {
         destroy_surface(m);
-        drop_scene(m);
-        if (m->ready) throw_away(m->ready);
-        m->ready = NULL;
+        drop_all_scenes(m);
+        m->failures = 0;
         *m->tried = *m->error = 0;
         return;
     }
@@ -447,10 +478,8 @@ void monitor_apply(struct monitor *m, bool reopen) {
         m->failures = 0;
         if (reopen || strcmp(chosen(m), m->on_screen)) load(m);
         else {                       // back to the scene on screen, before another one was ready
-            if (m->opening) m->opening->monitor = NULL;
-            if (m->ready) throw_away(m->ready);
-            m->opening = m->ready = NULL;
-            m->again = false;
+            abandon_opening(m);
+            drop_ready_scene(m);
             *m->error = 0;
             snprintf(m->tried, sizeof m->tried, "%s", m->on_screen);
         }
@@ -462,10 +491,8 @@ void monitor_remove(struct monitor *m) {
     struct monitor **at = &monitors;
     while (*at != m) at = &(*at)->next_monitor;
     *at = m->next_monitor;
-    if (m->opening) m->opening->monitor = NULL;
     destroy_surface(m);
-    drop_scene(m);
-    if (m->ready) throw_away(m->ready);
+    drop_all_scenes(m);
     free_list(&m->list);
     if (wl_output_get_version(m->output) >= WL_OUTPUT_RELEASE_SINCE_VERSION) wl_output_release(m->output);
     else wl_output_destroy(m->output);
