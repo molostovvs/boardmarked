@@ -9,7 +9,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
-#include <sys/timerfd.h>
 #include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
@@ -174,37 +173,37 @@ static int run(double fps, double seconds) {
     int w = W, h = H;
     terrain_open_outputs(w, h);
 
-    int tfd = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC);
-    long ns = 1e9 / fps;
-    struct itimerspec its = {{ns / 1000000000, ns % 1000000000}, {ns / 1000000000, ns % 1000000000}};
-    static const struct itimerspec stop;
     find_hyprland(wl);
     int ev = getenv("NO_PAUSE") ? -1 : hypr_socket(".socket2.sock"), hidden = ev >= 0 && covered();
     if (ev < 0) fprintf(stderr, "warning: no Hyprland event socket, drawing even when covered\n");
     else fprintf(stderr, hidden ? "covered: stopped\n" : "visible: running\n");
-    timerfd_settime(tfd, 0, hidden ? &stop : &its, NULL);
-    struct pollfd pfd[3] = {{wl_display_get_fd(wl), POLLIN, 0}, {tfd, POLLIN, 0}, {ev, POLLIN, 0}};
+    struct pollfd pfd[2] = {{wl_display_get_fd(wl), POLLIN, 0}, {ev, POLLIN, 0}};
+    double period = 1 / fps, next = now() + period;
     draw(vk_acquire(), 0);              // a first frame even when hidden, so the layer is never empty
     double start = now(), report = start, t = 0;
     int frames = 0, skipped = 0;
     while (seconds <= 0 || now() - start < seconds) {
         while (wl_display_prepare_read(wl)) wl_display_dispatch_pending(wl);
         wl_display_flush(wl);
-        poll(pfd, 3, seconds > 0 ? 1000 : -1);
+        double wait = hidden ? 3600 : next - now();
+        if (seconds > 0) wait = fmin(wait, start + seconds - now());
+        wait = fmax(wait, 0);
+        ppoll(pfd, 2, &(struct timespec){wait, fmod(wait, 1) * 1e9}, NULL);
         if (pfd[0].revents & POLLIN) wl_display_read_events(wl); else wl_display_cancel_read(wl);
         if (wl_display_dispatch_pending(wl) < 0) die("wayland connection lost");
-        if (pfd[2].revents) {
+        if (pfd[1].revents) {
             char junk[4096];
-            if (read(ev, junk, sizeof junk) <= 0) pfd[2].fd = -1;
+            if (read(ev, junk, sizeof junk) <= 0) pfd[1].fd = -1;
             int h = covered();
             if (h != hidden) {
                 hidden = h;
-                timerfd_settime(tfd, 0, hidden ? &stop : &its, NULL);
+                next = now() + period;
                 fprintf(stderr, hidden ? "covered: stopped\n" : "visible: running\n");
             }
         }
-        uint64_t ticks;
-        if (pfd[1].revents & POLLIN && read(tfd, &ticks, 8) == 8) {
+        double late = now() - next;
+        if (!hidden && late >= 0) {
+            next += period * (1 + floor(late / period));
             if (vk.stale || w != W || h != H) {
                 terrain_close_outputs();
                 terrain_open_outputs(w = W, h = H);
@@ -216,7 +215,7 @@ static int run(double fps, double seconds) {
                 waiting = 1;
                 wl_callback_add_listener(wl_surface_frame(surf), &cb_l, NULL);
                 draw(output, t);
-                t += 1 / fps;           // a hidden wallpaper resumes where it stopped
+                t += period;            // a hidden wallpaper resumes where it stopped
                 frames++;
             }
         }
