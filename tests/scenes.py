@@ -273,7 +273,7 @@ class Scenes(unittest.TestCase):
         self.assertEqual(at(5, 5), (29, 8, 90))
 
     def test_every_loop_ends(self):
-        for loop in ("while (true)", "for (int i = 0; i < 9; i -= 1)", "for (int i = 0; i < 5; i++) for (int k = 0; k < 2000000000; k++)"):
+        for loop in ("while (true)", "for (int i = 0; i < 9; i -= 1)", "for (int i = 0; i < 5; i++, i--)", "for (int i = 0; i < 5; i++) for (int k = 0; k < 2000000000; k++)"):
             with self.subTest(loop):
                 at = self.draw("float n; %s n += 1.0; o = vec4(n > 60000.0 && n < 66000.0, 0, 0, 1);" % loop)
                 self.assertEqual(at(5, 5), (255, 0, 0))
