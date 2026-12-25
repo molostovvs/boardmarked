@@ -1,5 +1,3 @@
-//! The trash of the desktop: <https://specifications.freedesktop.org/trash-spec/>. File managers can restore from it.
-
 use std::fmt::Write as _;
 use std::fs::{self, DirBuilder, File};
 use std::io::{self, ErrorKind, Write as _};
@@ -14,24 +12,23 @@ pub fn put(dir: &Path, trash: &Path) -> io::Result<()> {
         DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
     }
     let name = dir.file_name().unwrap_or_default().to_string_lossy();
-    // The specification asks for local time, which the standard library does not know.
-    let date = Command::new("date").arg("+%Y-%m-%dT%H:%M:%S").output()?.stdout;
-    let note = format!("[Trash Info]\nPath={}\nDeletionDate={}\n", escape(dir), String::from_utf8_lossy(&date).trim());
+    let local_time = Command::new("date").arg("+%Y-%m-%dT%H:%M:%S").output()?.stdout;
+    let note =
+        format!("[Trash Info]\nPath={}\nDeletionDate={}\n", escape(dir), String::from_utf8_lossy(&local_time).trim());
     let mut number = 1;
     loop {
         let unique = if number == 1 { name.to_string() } else { format!("{name}.{number}") };
         number += 1;
         let path = notes.join(format!("{unique}.trashinfo"));
-        // Creating the note reserves the name, also from other programs.
-        let mut file = match File::create_new(&path) {
+        let mut reserved_name = match File::create_new(&path) {
             Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
-            file => file?,
+            reserved => reserved?,
         };
         if files.join(&unique).symlink_metadata().is_ok() {
             fs::remove_file(&path)?;
             continue;
         }
-        let moved = file.write_all(note.as_bytes()).and_then(|()| fs::rename(dir, files.join(&unique)));
+        let moved = reserved_name.write_all(note.as_bytes()).and_then(|()| fs::rename(dir, files.join(&unique)));
         if moved.is_err() {
             let _ = fs::remove_file(&path);
         }

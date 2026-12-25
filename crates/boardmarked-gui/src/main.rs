@@ -1,5 +1,3 @@
-//! The window of boardmarked: scenes and their settings. It runs only while it is open.
-
 mod app;
 mod color;
 mod crisp;
@@ -20,7 +18,7 @@ use std::time::Instant;
 use std::{fs, thread};
 
 use app::{App, Control, Effect, Message};
-use boardmarked::{Dirs, files, ipc};
+use boardmarked::{Dirs, ipc};
 use disk::Disk;
 use iced::futures::channel::mpsc::{UnboundedSender, unbounded};
 use iced::futures::executor::ThreadPool;
@@ -34,12 +32,11 @@ fn main() -> iced::Result {
     let dirs = Dirs::from_env();
     let (sender, receiver) = unbounded();
     let mut app = App::new(dirs.clone(), Disk::read(&dirs), SIZE);
-    app.costs = read_costs();
+    app.frame_gpu_ms = read_costs();
     let desk = Desk { dirs, sender };
     desk.start();
-    // iced calls it once, but asks for a function that could run again.
-    let first = RefCell::new(Some(((app, desk), Task::stream(receiver))));
-    iced::application(move || first.take().expect("one window"), update, view)
+    let started_once = RefCell::new(Some(((app, desk), Task::stream(receiver))));
+    iced::application(move || started_once.take().expect("one window"), update, view)
         .title("boardmarked")
         .subscription(|_| {
             let events = window::events().filter_map(|(_, event)| {
@@ -50,7 +47,6 @@ fn main() -> iced::Result {
             Subscription::batch([events, keyboard::listen().map(Message::Key)])
         })
         .theme(|_: &(App, Desk)| Theme::Dark)
-        // One unit of iced is one pixel of the screen; see `crisp`.
         .scale_factor(|(app, _)| 1.0 / app.scale)
         .style(|_, _| theme::Style { background_color: style::PAPER, text_color: style::TEXT })
         .font(include_bytes!("../fonts/B612-Regular.ttf").as_slice())
@@ -80,18 +76,16 @@ fn update((app, desk): &mut (App, Desk), message: Message) -> Task<Message> {
     Task::batch(effects.into_iter().map(|effect| desk.run(app, effect)))
 }
 
-/// Does the work that waits: files, processes and the socket. Every result comes back as a message.
 struct Desk {
     dirs: Dirs,
     sender: UnboundedSender<Message>,
 }
 
 impl Desk {
-    /// The threads that sleep until something changes.
     fn start(&self) {
         let (scenes, to_draw) = std::sync::mpsc::channel();
         self.spawn(move |_, send| {
-            pictures::work(&to_draw, &pictures::cache_dir(), |id, picture| {
+            pictures::draw_missing(&to_draw, &pictures::cache_dir(), |id, picture| {
                 send(Message::Picture(id, picture));
             });
         });
@@ -127,8 +121,8 @@ impl Desk {
     fn run(&self, app: &App, effect: Effect) -> Task<Message> {
         match effect {
             Effect::Write(edits) => self.spawn(move |dirs, send| {
-                let (disk, error) = disk::write(&dirs, &edits);
-                send(Message::Written(disk, error));
+                let (disk, failure) = disk::write(&dirs, &edits);
+                send(Message::Written { disk, failure });
             }),
             Effect::WakeAfter(time) => self.spawn(move |_, send| {
                 thread::sleep(time);
@@ -155,14 +149,14 @@ impl Desk {
                     send(Message::Failed(format!("No program opens {target}")));
                 }
             }),
-            Effect::Focus(control) => return focus(app, &control),
+            Effect::FocusAndReveal(control) => return focus(app, &control),
             Effect::Blur => return operation::focus(Id::new("nothing")),
-            Effect::Measure => {
+            Effect::MeasureWindow => {
                 let size = window::latest().and_then(window::size);
                 return size.map(|size| Message::Window(window::Event::Resized(size)));
             }
             Effect::Exit => {
-                write_costs(&app.costs);
+                write_costs(&app.frame_gpu_ms);
                 return iced::exit();
             }
         }
@@ -170,9 +164,8 @@ impl Desk {
     }
 }
 
-/// Gives the keys to a text field, or takes them from it, and scrolls until the control is in sight.
 fn focus(app: &App, control: &Control) -> Task<Message> {
-    let target = match (control, &app.cursor) {
+    let target = match (control, &app.grid_cursor) {
         (Control::Grid, Some(scene)) => view::card_id(scene),
         _ => view::id(control),
     };
@@ -208,7 +201,6 @@ fn costs_file() -> PathBuf {
     pictures::cache_dir().join("gpu-ms")
 }
 
-/// Lines of a scene and its milliseconds.
 fn read_costs() -> HashMap<String, f64> {
     let text = fs::read_to_string(costs_file()).unwrap_or_default();
     let line = |line: &str| line.split_once(' ').and_then(|(scene, ms)| Some((scene.to_owned(), ms.parse().ok()?)));
@@ -217,11 +209,9 @@ fn read_costs() -> HashMap<String, f64> {
 
 fn write_costs(costs: &HashMap<String, f64>) {
     let text: String = costs.iter().map(|(scene, ms)| format!("{scene} {ms}\n")).collect();
-    // Only a cache: the next measurement is a better one anyway.
-    let _ = files::write(&costs_file(), text.as_bytes());
+    pictures::try_to_cache(&costs_file(), text.as_bytes());
 }
 
-/// iced's own pool has one thread for each core, and only ever has our streams to run.
 struct OneThread(ThreadPool);
 
 impl iced::Executor for OneThread {

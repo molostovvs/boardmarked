@@ -1,4 +1,3 @@
-/// Hue in degrees, saturation and value in percent. A gray keeps its hue here, which `#rrggbb` cannot.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Hsv(pub [f64; 3]);
 

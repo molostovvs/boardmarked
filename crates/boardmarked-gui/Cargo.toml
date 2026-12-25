@@ -8,7 +8,6 @@ rust-version.workspace = true
 
 [dependencies]
 boardmarked.workspace = true
-# The software renderer: the window is still most of the time, and a GPU context would cost more memory than all of it.
 iced = { version = "0.14", default-features = false, features = [
     "advanced",
     "crisp",

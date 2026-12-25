@@ -1,7 +1,3 @@
-//! Thin lines need whole pixels, and the software renderer blurs a line that lies between two of them.
-//!
-//! So the window measures in pixels of the screen, not in logical ones, and every widget starts and ends at a pixel.
-
 use std::cell::Cell;
 
 use iced::advanced::layout::{Limits, Node};
@@ -13,23 +9,19 @@ thread_local! {
     static SCALE: Cell<f32> = const { Cell::new(1.0) };
 }
 
-/// Pixels of the screen for one unit, in this view.
 pub fn set_scale(scale: f32) {
     SCALE.set(scale);
 }
 
-/// A length in whole pixels.
 pub fn px(units: f32) -> f32 {
     let pixels = (units * SCALE.get()).round();
     if units > 0.0 { pixels.max(1.0) } else { pixels }
 }
 
-/// The size of a font, which has no reason to be whole.
 pub fn pt(units: f32) -> f32 {
     units * SCALE.get()
 }
 
-/// Moves every widget inside to whole pixels.
 pub struct Crisp<'a, Message>(pub Element<'a, Message>);
 
 fn snap(node: &Node) -> Node {

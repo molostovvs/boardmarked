@@ -1,5 +1,3 @@
-//! Near black, thin lines and one color: a chosen thing is bright, what can be chosen is gray.
-
 use iced::border::Radius;
 use iced::widget::{button, container, scrollable, slider, text_input};
 use iced::{Background, Border, Color, Font, Shadow, Theme, Vector, color, font};
@@ -27,7 +25,6 @@ fn line(color: Color) -> Border {
     Border { color, width: px(1.0), radius: Radius::new(0) }
 }
 
-/// The frame that shows where the keyboard is: white, because the color means a choice. It always takes its place, so nothing moves.
 pub fn focus(focused: bool) -> impl Fn(&Theme) -> container::Style {
     move |_| container::Style { border: line(if focused { TEXT } else { Color::TRANSPARENT }), ..Default::default() }
 }
@@ -58,7 +55,6 @@ pub fn action(color: Color) -> impl Fn(&Theme, button::Status) -> button::Style 
     }
 }
 
-/// The background shows only around the picture, as its frame.
 pub fn card(on_screen: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_, status| {
         let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);

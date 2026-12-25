@@ -1,5 +1,3 @@
-//! A small picture of every scene, drawn once by the daemon's program and kept in the cache directory.
-
 use std::collections::HashMap;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
@@ -13,23 +11,18 @@ use iced::widget::image::Handle;
 use crate::disk;
 
 pub const SIZE: (u32, u32) = (384, 216);
-/// Drawn larger and averaged: a line of one pixel would be too heavy in a picture this small.
-const FINER: u32 = 3;
-/// The animation time of the picture. At 0 many shaders have not begun yet.
-const MOMENT: f64 = 20.0;
+const SUPERSAMPLING: u32 = 3;
+const PREVIEW_SECONDS: f64 = 20.0;
 
 #[derive(Debug, Clone)]
 pub enum Picture {
-    /// RGB pixels in [`SIZE`].
-    Ready(Vec<u8>),
+    ReadyRgb(Vec<u8>),
     Failed(String),
 }
 
-/// The picture in the size in which the window shows it. The software renderer would place a picture that it has to
-/// scale up to a pixel beside its frame, and draw it slower and rougher.
 pub fn scale(rgb: &[u8], (width, height): (u32, u32)) -> Handle {
     let (from, to) = ((SIZE.0 as usize, SIZE.1 as usize), (width as usize, height as usize));
-    let columns = weights(from.0, to.0);
+    let columns = covered_pixels_and_weights(from.0, to.0);
     let mut narrow = vec![0f32; to.0 * from.1 * 3];
     for (row, target) in rgb.chunks_exact(from.0 * 3).zip(narrow.chunks_exact_mut(to.0 * 3)) {
         for ((first, weights), pixel) in columns.iter().zip(target.as_chunks_mut::<3>().0) {
@@ -40,7 +33,7 @@ pub fn scale(rgb: &[u8], (width, height): (u32, u32)) -> Handle {
     }
     let mut pixels = Vec::with_capacity(to.0 * to.1 * 4);
     let mut line = vec![0f32; to.0 * 3];
-    for (first, weights) in weights(from.1, to.1) {
+    for (first, weights) in covered_pixels_and_weights(from.1, to.1) {
         line.fill(0.0);
         for (row, weight) in narrow[first * to.0 * 3..].chunks_exact(to.0 * 3).zip(weights) {
             line.iter_mut().zip(row).for_each(|(sum, value)| *sum += value * weight);
@@ -55,8 +48,7 @@ pub fn scale(rgb: &[u8], (width, height): (u32, u32)) -> Handle {
     Handle::from_rgba(width, height, pixels)
 }
 
-/// For every new pixel, the first old one that it covers and the part that each of them has.
-fn weights(from: usize, to: usize) -> Vec<(usize, Vec<f32>)> {
+fn covered_pixels_and_weights(from: usize, to: usize) -> Vec<(usize, Vec<f32>)> {
     let ratio = from as f32 / to as f32;
     let reach = ratio.max(1.0);
     let weigh = |new: usize| {
@@ -70,44 +62,45 @@ fn weights(from: usize, to: usize) -> Vec<(usize, Vec<f32>)> {
     (0..to).map(weigh).collect()
 }
 
+pub fn try_to_cache(file: &Path, content: &[u8]) {
+    let _ = files::write(file, content);
+}
+
 pub fn cache_dir() -> PathBuf {
     base_dir("XDG_CACHE_HOME", ".cache").join("boardmarked")
 }
 
-/// A directory of the XDG specification.
 pub fn base_dir(variable: &str, in_home: &str) -> PathBuf {
     let home = || PathBuf::from(env::var_os("HOME").unwrap_or_default()).join(in_home);
     env::var_os(variable).map(PathBuf::from).filter(|dir| dir.is_absolute()).unwrap_or_else(home)
 }
 
-/// Makes the pictures of every list of scenes that comes in. What is in the cache comes first.
-pub fn work(scenes: &Receiver<Vec<Scene>>, cache: &Path, mut done: impl FnMut(String, Picture)) {
+pub fn draw_missing(scenes: &Receiver<Vec<Scene>>, cache: &Path, mut done: impl FnMut(String, Picture)) {
     let mut known: HashMap<String, u64> = HashMap::new();
     let mut next = scenes.recv().ok();
     while let Some(list) = next.take() {
-        // One that is gone gets its picture again when it comes back.
         known.retain(|id, _| list.iter().any(|scene| scene.id == *id));
         let mut missing = Vec::new();
         for scene in list {
-            let version = disk::version(&scene.dir);
-            if known.get(&scene.id) == Some(&version) {
+            let fingerprint = disk::fingerprint(&scene.dir);
+            if known.get(&scene.id) == Some(&fingerprint) {
                 continue;
             }
-            let file = cache.join(format!("{}-{version:016x}.png", scene.id));
+            let file = cache.join(format!("{}-{fingerprint:016x}.png", scene.id));
             match fs::read(&file).ok().and_then(|png| decode(&png).ok()) {
                 Some((SIZE, pixels)) => {
-                    known.insert(scene.id.clone(), version);
-                    done(scene.id, Picture::Ready(pixels));
+                    known.insert(scene.id.clone(), fingerprint);
+                    done(scene.id, Picture::ReadyRgb(pixels));
                 }
-                _ => missing.push((scene, version, file)),
+                _ => missing.push((scene, fingerprint, file)),
             }
         }
-        for (scene, version, file) in missing {
+        for (scene, fingerprint, file) in missing {
             if let Ok(newer) = scenes.try_recv() {
                 next = Some(newer);
                 break;
             }
-            known.insert(scene.id.clone(), version);
+            known.insert(scene.id.clone(), fingerprint);
             done(
                 scene.id.clone(),
                 draw(&scene, cache, &file).unwrap_or_else(|error| Picture::Failed(error.to_string())),
@@ -120,8 +113,8 @@ pub fn work(scenes: &Receiver<Vec<Scene>>, cache: &Path, mut done: impl FnMut(St
 }
 
 fn draw(scene: &Scene, cache: &Path, file: &Path) -> Result<Picture> {
-    let size = (SIZE.0 * FINER, SIZE.1 * FINER);
-    let png = render::preview(scene, &Preview { size, seconds: MOMENT, scale: 1.0, params: &[] })?;
+    let size = (SIZE.0 * SUPERSAMPLING, SIZE.1 * SUPERSAMPLING);
+    let png = render::preview(scene, &Preview { size, seconds: PREVIEW_SECONDS, scale: 1.0, params: &[] })?;
     let ((width, height), pixels) = decode(&png)?;
     if (width, height) != size {
         return Err(Error::new("the picture has the wrong size"));
@@ -133,28 +126,29 @@ fn draw(scene: &Scene, cache: &Path, file: &Path) -> Result<Picture> {
             let _ = fs::remove_file(old.path());
         }
     }
-    // Without a cache the window still has its picture.
-    let _ = files::write(file, &encode(&pixels));
-    Ok(Picture::Ready(pixels))
+    try_to_cache(file, &encode(&pixels));
+    Ok(Picture::ReadyRgb(pixels))
 }
 
 fn shrink(pixels: &[u8]) -> Vec<u8> {
-    let row = (SIZE.0 * FINER * 3) as usize;
+    let row = (SIZE.0 * SUPERSAMPLING * 3) as usize;
     let mut small = Vec::with_capacity((SIZE.0 * SIZE.1 * 3) as usize);
     for y in 0..SIZE.1 as usize {
         for x in 0..SIZE.0 as usize {
             for channel in 0..3 {
-                let block = (0..FINER as usize).flat_map(|dy| (0..FINER as usize).map(move |dx| (dx, dy)));
-                let at = |(dx, dy)| (y * FINER as usize + dy) * row + (x * FINER as usize + dx) * 3 + channel;
+                let block =
+                    (0..SUPERSAMPLING as usize).flat_map(|dy| (0..SUPERSAMPLING as usize).map(move |dx| (dx, dy)));
+                let at = |(dx, dy)| {
+                    (y * SUPERSAMPLING as usize + dy) * row + (x * SUPERSAMPLING as usize + dx) * 3 + channel
+                };
                 let sum: u32 = block.map(|offset| u32::from(pixels[at(offset)])).sum();
-                small.push((sum / (FINER * FINER)) as u8);
+                small.push((sum / (SUPERSAMPLING * SUPERSAMPLING)) as u8);
             }
         }
     }
     small
 }
 
-/// Size and RGB pixels.
 fn decode(data: &[u8]) -> Result<((u32, u32), Vec<u8>)> {
     let bad = |error: png::DecodingError| Error::new(error.to_string());
     let mut reader = png::Decoder::new(Cursor::new(data)).read_info().map_err(bad)?;
@@ -188,7 +182,6 @@ mod tests {
             assert_eq!((width, height), size);
             assert!(pixels.as_chunks::<4>().0.iter().all(|pixel| *pixel == [10, 200, 255, 255]));
         }
-        // Left half black, right half white.
         let halves: Vec<u8> =
             (0..SIZE.0 * SIZE.1).flat_map(|i| [if i % SIZE.0 < SIZE.0 / 2 { 0 } else { 255 }; 3]).collect();
         let Handle::Rgba { pixels, .. } = scale(&halves, (100, 56)) else { panic!("pixels") };

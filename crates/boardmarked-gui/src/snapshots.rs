@@ -1,8 +1,3 @@
-//! Draws the window without a compositor, with the renderer that the program uses.
-//!
-//! `SNAPSHOTS=/some/dir cargo test -p boardmarked-gui -- --ignored draws` writes pictures of the window as it is with
-//! the scenes and the config that the XDG variables point to.
-
 use std::env;
 use std::path::PathBuf;
 use std::sync::mpsc;
@@ -34,13 +29,12 @@ pub fn renderer() -> Renderer {
     iced::futures::executor::block_on(renderer).expect("the software renderer always works")
 }
 
-/// RGBA pixels of the window.
 pub fn draw(app: &App, renderer: &mut Renderer) -> (Size<u32>, Vec<u8>) {
-    let mut ui = UserInterface::build(view::view(app), app.size, Cache::new(), renderer);
+    let mut ui = UserInterface::build(view::view(app), app.size_px, Cache::new(), renderer);
     let event = Event::Window(window::Event::RedrawRequested(Instant::now()));
     let _ = ui.update(&[event], mouse::Cursor::Unavailable, renderer, &mut clipboard::Null, &mut Vec::new());
     ui.draw(renderer, &Theme::Dark, &Style { text_color: style::TEXT }, mouse::Cursor::Unavailable);
-    let size = Size::new(app.size.width as u32, app.size.height as u32);
+    let size = Size::new(app.size_px.width as u32, app.size_px.height as u32);
     (size, renderer.screenshot(size, 1.0, style::PAPER))
 }
 
@@ -95,7 +89,6 @@ impl Operation for Ids {
     }
 }
 
-/// The order of the Tab key and the view are written in two places.
 #[test]
 fn every_control_of_the_tab_key_is_in_the_window() {
     let mut renderer = renderer();
@@ -117,15 +110,15 @@ fn every_control_of_the_tab_key_is_in_the_window() {
                 status.error = Some("line 1: no".into());
                 app.update(Message::Daemon(Some(status)), now);
                 app.update(Message::Press(Control::Monitor(Some("DP-1".into()))), now);
-                app.update(Message::Pick("drift".into()), now);
+                app.update(Message::ShowScene("drift".into()), now);
                 app.update(Message::Slide(Control::Show, 1.0), now);
                 app.update(Message::Slide(Control::Speed, 2.0), now);
                 app.deleting = Some(("drift".into(), "/nonexistent".into()));
                 app.update(Message::Press(Control::Param("color".into())), now);
-                app.cursor = Some("drift".into());
+                app.grid_cursor = Some("drift".into());
             }
             let mut ids = Ids::default();
-            let mut ui = UserInterface::build(view::view(&app), app.size, Cache::new(), &mut renderer);
+            let mut ui = UserInterface::build(view::view(&app), app.size_px, Cache::new(), &mut renderer);
             ui.operate(&renderer, &mut ids);
             for control in app.controls() {
                 let id = if control == Control::Grid { view::card_id("drift") } else { view::id(&control) };
@@ -133,7 +126,7 @@ fn every_control_of_the_tab_key_is_in_the_window() {
                 assert!(found, "{control:?} is not in a window of {width}, page {page:?}");
             }
             assert_eq!(
-                app.controls().contains(&Control::Channel(2)),
+                app.controls().contains(&Control::HsvChannel(2)),
                 rich && !(app.is_narrow() && page == Page::Scenes)
             );
         }
@@ -151,13 +144,13 @@ fn draws_the_window_in_many_states() {
     let (sender, receiver) = mpsc::channel();
     sender.send(Disk::read(&dirs).scenes).unwrap();
     drop(sender);
-    pictures::work(&receiver, &pictures::cache_dir(), |id, picture| pictures.push((id, picture)));
+    pictures::draw_missing(&receiver, &pictures::cache_dir(), |id, picture| pictures.push((id, picture)));
     let open = |width: f32, height: f32| {
         let mut app = App::new(dirs.clone(), Disk::read(&dirs), Size::new(width, height));
         for (id, picture) in &pictures {
             app.update(Message::Picture(id.clone(), picture.clone()), now);
         }
-        app.costs = [("contours", 0.31), ("drift", 0.42), ("ink", 0.85)].map(|(id, ms)| (id.into(), ms)).into();
+        app.frame_gpu_ms = [("contours", 0.31), ("drift", 0.42), ("ink", 0.85)].map(|(id, ms)| (id.into(), ms)).into();
         app
     };
     let set = |app: &mut App, key: &str, value: &str| crate::app::apply(&mut app.config, key, Some(value)).unwrap();
@@ -186,7 +179,8 @@ fn draws_the_window_in_many_states() {
         for (i, scene) in app.scenes.iter().enumerate() {
             let picture = app.pictures.get(&app.scenes[i % 7].id).cloned();
             app.pictures.extend(picture.map(|picture| (scene.id.clone(), picture)));
-            app.scaled.extend(app.scaled.get(&app.scenes[i % 7].id).cloned().map(|handle| (scene.id.clone(), handle)));
+            app.grid_pictures
+                .extend(app.grid_pictures.get(&app.scenes[i % 7].id).cloned().map(|handle| (scene.id.clone(), handle)));
         }
         app.page = Page::Scenes;
         for _ in 0..5 {
@@ -220,13 +214,12 @@ fn draws_the_window_in_many_states() {
         let mut app = open(width, height);
         set(&mut app, "scene", "polyhedra");
         app.update(Message::Daemon(Some(status(&[("DP-1", "polyhedra", "running", None)]))), now);
-        // An agent writes a scene: first the directory, then a shader with an error, then one that works.
         let mut disk = Disk::read(&dirs);
-        let mut versions = disk.versions.clone();
+        let mut fingerprints = disk.fingerprints.clone();
         let mut write = |app: &mut App, id: &str, broken: Option<&str>| {
-            versions.insert(id.into(), versions.len() as u64);
-            disk.versions = versions.clone();
-            disk.at += 1000;
+            fingerprints.insert(id.into(), fingerprints.len() as u64);
+            disk.fingerprints = fingerprints.clone();
+            disk.sequence += 1000;
             let dir = dirs.user_scenes.join(id);
             disk.broken.extend(broken.map(|error| Broken { id: id.into(), dir: dir.clone(), error: error.into() }));
             if broken.is_none() {
@@ -247,7 +240,7 @@ fn draws_the_window_in_many_states() {
         save(&app, &mut renderer, &format!("{width}-agent"));
         app.scale = 1.5;
         app.update(Message::Window(window::Event::Resized(Size::new(width * 1.5, height * 1.5))), now);
-        app.update(Message::Delete("slow-rain".into()), now);
+        app.update(Message::AskToDelete("slow-rain".into()), now);
         save(&app, &mut renderer, &format!("{width}-delete-scale-1.5"));
     }
     let failed = pictures.iter().filter(|(_, picture)| matches!(picture, Picture::Failed(_)));

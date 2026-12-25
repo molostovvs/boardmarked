@@ -1,5 +1,3 @@
-//! What the window shows.
-
 use boardmarked::scenes::ParamValue;
 use iced::advanced::text::{Paragraph as _, Text};
 use iced::alignment::{Horizontal, Vertical};
@@ -8,29 +6,28 @@ use iced::widget::{
 };
 use iced::{Color, Element, Fill, Length, Padding, Pixels, Shrink, Size, mouse};
 
-use crate::app::{App, Card, Control, Message, Page, decimal, is};
+use crate::app::{App, Card, Control, Message, Page, decimal, is_named};
 use crate::color::{Hsv, rgb};
 use crate::crisp::{self, Crisp, pt, px};
 use crate::pictures::Picture;
 use crate::style::{self, ACCENT, BODY, EDGE, ERROR, FAINT, GRAY, LINE, PAPER, SMALL, TEXT, TITLE};
 
-/// Below this width the scenes and the settings take turns.
-pub const NARROW: f32 = 820.0;
-/// From this width on, the settings of the scene and the general ones stand side by side.
-const WIDE: f32 = 1500.0;
-const PANEL: f32 = 380.0;
-/// The width of a card, from and to.
-const CARD: f32 = 200.0;
-const WIDE_CARD: f32 = 300.0;
-/// The height of a card without its picture, with the gap to the next one.
-const CAPTION: f32 = 42.0;
-/// The height of what is above and below the cards.
-const AROUND_GRID: f32 = 170.0;
+pub const TWO_PAGES_BELOW_WIDTH: f32 = 820.0;
+const TWO_PANELS_FROM_WIDTH: f32 = 1500.0;
+const PANEL_WIDTH: f32 = 380.0;
+const MAX_PANEL_WIDTH: f32 = 620.0;
+const WIDEST_LETTER_EM: f32 = 0.75;
+const AVERAGE_LETTER_EM: f32 = 0.62;
+const LETTER_OF_A_FIGURE_EM: f32 = 0.66;
+const MIN_CARD_WIDTH: f32 = 200.0;
+const MAX_CARD_WIDTH: f32 = 300.0;
+const CARD_HEIGHT_BESIDE_PICTURE: f32 = 42.0;
+const HEIGHT_AROUND_GRID: f32 = 170.0;
 const GAP: f32 = 10.0;
 const EDGES: f32 = 16.0;
-/// The focus frame around a card.
-const FRAME: f32 = 4.0;
-const LABEL: f32 = 128.0;
+const FOCUS_FRAME: f32 = 4.0;
+const LABEL_WIDTH: f32 = 128.0;
+const LINE_HEIGHT_EM: f32 = 1.3;
 
 type Piece<'a> = Element<'a, Message>;
 
@@ -49,18 +46,16 @@ fn page(app: &App) -> Piece<'_> {
             Page::Scenes => scenes(app),
             Page::Settings => panel("settings", column![scene_settings(app), line(), general(app)].into(), Fill),
         }
-    } else if app.width() < WIDE {
+    } else if app.logical_width() < TWO_PANELS_FROM_WIDTH {
         let settings = column![scene_settings(app), line(), general(app)].into();
-        row![scenes(app), upright(), panel("settings", settings, px(PANEL).into())].into()
+        row![scenes(app), upright(), panel("settings", settings, px(PANEL_WIDTH).into())].into()
     } else {
-        let scene = panel("settings", scene_settings(app), px(PANEL).into());
-        row![scenes(app), upright(), scene, upright(), panel("general", general(app), px(PANEL).into())].into()
+        let scene = panel("settings", scene_settings(app), px(PANEL_WIDTH).into());
+        row![scenes(app), upright(), scene, upright(), panel("general", general(app), px(PANEL_WIDTH).into())].into()
     };
     page = page.push(container(body).height(Fill)).push(line()).push(shortcuts(app));
     container(page).style(style::fill(PAPER)).width(Fill).height(Fill).into()
 }
-
-// ---- pieces
 
 fn pad(vertical: f32, horizontal: f32) -> Padding {
     Padding::from([px(vertical), px(horizontal)])
@@ -78,7 +73,6 @@ fn words<'a>(content: impl text::IntoFragment<'a>, size: f32, color: Color) -> i
     text(content).size(pt(size)).color(color)
 }
 
-/// One line that ends with "…" when it is longer than `width` pixels.
 fn short<'a>(content: &str, size: f32, width: f32) -> iced::widget::Text<'a> {
     text(shorten(content, size, width)).size(pt(size)).wrapping(text::Wrapping::None)
 }
@@ -98,8 +92,8 @@ pub fn shorten(content: &str, size: f32, width: f32) -> String {
         })
         .min_width()
     };
-    // Measuring costs more than everything else in a view, and most texts are clearly short enough.
-    if content.chars().count() as f32 * pt(size) * 0.75 <= width || measure(content) <= width {
+    let clearly_fits = content.chars().count() as f32 * pt(size) * WIDEST_LETTER_EM <= width;
+    if clearly_fits || measure(content) <= width {
         return content.to_owned();
     }
     let ends: Vec<usize> = content.char_indices().map(|(at, _)| at).collect();
@@ -126,17 +120,14 @@ fn action<'a>(app: &App, control: Control, label: &'a str, color: Color) -> Piec
     focusable(app, &control, button(label).padding(pad(4.0, 9.0)).style(style::action(color)).on_press(pressed)).into()
 }
 
-/// One of several options: the chosen one is bright and underlined.
 fn option<'a>(label: String, chosen: bool, message: Message) -> Piece<'a> {
     let under = container(space().width(Fill).height(px(1.0))).style(style::fill(if chosen { ACCENT } else { PAPER }));
-    // As much above as below, so that it stays in line with the label beside it.
-    let label = column![space().height(px(1.0)), text(label).size(pt(BODY)).wrapping(text::Wrapping::None), under]
+    let balance = space().height(px(1.0));
+    let label = column![balance, text(label).size(pt(BODY)).wrapping(text::Wrapping::None), under]
         .spacing(px(2.0))
         .width(Shrink);
     button(label).padding(0).style(style::plain(if chosen { TEXT } else { FAINT })).on_press(message).into()
 }
-
-// ---- top
 
 fn top(app: &App) -> Piece<'_> {
     let mut left = row![].spacing(px(16.0)).align_y(Vertical::Center);
@@ -184,7 +175,6 @@ fn top(app: &App) -> Piece<'_> {
     column![container(bar).padding(pad(0.0, EDGES)).center_y(px(44.0))].push(below).into()
 }
 
-/// What the wallpaper does now.
 fn readout(app: &App) -> Piece<'_> {
     let Some(output) = app.output() else {
         let (state, color) = match (&app.daemon, app.starting) {
@@ -217,14 +207,13 @@ fn readout(app: &App) -> Piece<'_> {
     parts.wrap().into()
 }
 
-/// What needs attention.
 fn strips(app: &App) -> Vec<Piece<'_>> {
     let mut strips = Vec::new();
     if let Some((id, _)) = &app.deleting {
         let name = app.scenes.iter().find(|scene| scene.id == *id).map_or(id, |scene| &scene.name);
         let answers = row![
-            action(app, Control::Confirm, "Move to the trash", ACCENT),
-            action(app, Control::Keep, "Keep it", GRAY)
+            action(app, Control::ConfirmDelete, "Move to the trash", ACCENT),
+            action(app, Control::KeepScene, "Keep it", GRAY)
         ];
         strips.push(strip(format!("Delete {name}?"), TEXT, Some(answers.spacing(px(4.0)).into())));
     }
@@ -263,10 +252,9 @@ fn shortcuts(app: &App) -> Piece<'_> {
     }
     keys.push(("Ctrl+Q", "quit"));
     let mut list = row![].spacing(px(18.0));
-    let mut left = app.width() - 2.0 * EDGES;
+    let mut left = app.logical_width() - 2.0 * EDGES;
     for (key, meaning) in keys {
-        // About the width of the text; the list ends before the window does.
-        left -= (key.len() + meaning.len()) as f32 * SMALL * 0.62 + 24.0;
+        left -= (key.len() + meaning.len()) as f32 * SMALL * AVERAGE_LETTER_EM + 24.0;
         if left < 0.0 {
             break;
         }
@@ -275,40 +263,36 @@ fn shortcuts(app: &App) -> Piece<'_> {
     container(list).padding(pad(0.0, EDGES)).center_y(px(28.0)).into()
 }
 
-// ---- scenes
-
-/// Columns of the grid: as many as fit, but fewer while all scenes are in the window with larger pictures.
 pub fn columns(app: &App) -> usize {
-    let width = grid_width(app.width()) + GAP;
-    let most = (width / (CARD + GAP)).floor().max(1.0) as usize;
-    let least = (width / (WIDE_CARD + GAP)).ceil() as usize;
+    let width = grid_width(app.logical_width()) + GAP;
+    let most = (width / (MIN_CARD_WIDTH + GAP)).floor().max(1.0) as usize;
+    let least = (width / (MAX_CARD_WIDTH + GAP)).ceil() as usize;
     let fits = |columns: &usize| {
         let picture = (width / *columns as f32 - GAP) * 9.0 / 16.0;
-        (app.scenes.len() + app.broken.len()).div_ceil(*columns) as f32 * (picture + CAPTION)
-            <= app.size.height / app.scale - AROUND_GRID
+        (app.scenes.len() + app.broken.len()).div_ceil(*columns) as f32 * (picture + CARD_HEIGHT_BESIDE_PICTURE)
+            <= app.size_px.height / app.scale - HEIGHT_AROUND_GRID
     };
     (least..most).find(fits).unwrap_or(most)
 }
 
 fn grid_width(window: f32) -> f32 {
-    let panels = if window < NARROW {
+    let panels = if window < TWO_PAGES_BELOW_WIDTH {
         0.0
-    } else if window < WIDE {
-        PANEL + 1.0
+    } else if window < TWO_PANELS_FROM_WIDTH {
+        PANEL_WIDTH + 1.0
     } else {
-        2.0 * PANEL + 2.0
+        2.0 * PANEL_WIDTH + 2.0
     };
-    window - panels - 2.0 * (EDGES - FRAME)
+    window - panels - 2.0 * (EDGES - FOCUS_FRAME)
 }
 
 fn card_width(app: &App) -> f32 {
-    ((px(grid_width(app.width())) + px(GAP)) / columns(app) as f32 - px(GAP)).floor()
+    ((px(grid_width(app.logical_width())) + px(GAP)) / columns(app) as f32 - px(GAP)).floor()
 }
 
-/// Pixels of a picture in the grid.
 pub fn picture_size(app: &App) -> (u32, u32) {
     crisp::set_scale(app.scale);
-    let width = (card_width(app) - 2.0 * (px(FRAME) + px(1.0))).max(16.0);
+    let width = (card_width(app) - 2.0 * (px(FOCUS_FRAME) + px(1.0))).max(16.0);
     (width as u32, (width * 9.0 / 16.0).round() as u32)
 }
 
@@ -331,7 +315,7 @@ fn scenes(app: &App) -> Piece<'_> {
     let head = row![filter, words(label, BODY, FAINT)].spacing(px(12.0)).align_y(Vertical::Center);
 
     let columns = columns(app);
-    let members = app.members();
+    let members = app.rotation();
     let mut grid = column![].spacing(px(GAP));
     for cards in cards.chunks(columns) {
         let cards = cards.iter().map(|one| card(app, *one, members));
@@ -339,15 +323,15 @@ fn scenes(app: &App) -> Piece<'_> {
     }
     if cards.is_empty() && count > 0 {
         let hint = "No scene has this name, author or tag.";
-        grid = grid.push(container(words(hint, BODY, FAINT)).padding(px(FRAME)));
+        grid = grid.push(container(words(hint, BODY, FAINT)).padding(px(FOCUS_FRAME)));
     }
     let more = row![
         words("For more scenes, ask your agent. It learns how from", SMALL, FAINT),
         words("boardmarked guide", SMALL, GRAY)
     ];
-    grid = grid.push(container(more.spacing(px(5.0)).wrap()).padding(px(FRAME)));
-    let content = column![container(head).padding(pad(0.0, FRAME)), grid].spacing(px(12.0));
-    let area = container(content).padding(pad(12.0, EDGES - FRAME));
+    grid = grid.push(container(more.spacing(px(5.0)).wrap()).padding(px(FOCUS_FRAME)));
+    let content = column![container(head).padding(pad(0.0, FOCUS_FRAME)), grid].spacing(px(12.0));
+    let area = container(content).padding(pad(12.0, EDGES - FOCUS_FRAME));
     scrollable(area).id("scenes").width(Fill).height(Fill).style(style::scroll).direction(bar()).into()
 }
 
@@ -361,9 +345,9 @@ fn card<'a>(app: &'a App, card: Card<'a>, members: Option<&[String]>) -> Piece<'
     let (inner, height) = (inner as f32, height as f32);
     let fresh = app.fresh_word(id);
     let shown_on = scene.map(|scene| app.shown_on(scene)).unwrap_or_default();
-    // Without a daemon nothing is on screen, but the choice is still one.
-    let chosen = !shown_on.is_empty() || (app.daemon.is_none() && app.scene().is_some_and(|other| other.id == id));
-    let mut picture: Piece = match (app.scaled.get(id), app.pictures.get(id), error) {
+    let chosen_without_daemon = app.daemon.is_none() && app.scene().is_some_and(|other| other.id == id);
+    let chosen = !shown_on.is_empty() || chosen_without_daemon;
+    let mut picture: Piece = match (app.grid_pictures.get(id), app.pictures.get(id), error) {
         (Some(handle), _, None) => image(handle.clone()).width(inner).height(height).into(),
         (_, picture, error) => {
             let (message, color) = match (error, picture) {
@@ -371,13 +355,12 @@ fn card<'a>(app: &'a App, card: Card<'a>, members: Option<&[String]>) -> Piece<'
                 (_, Some(Picture::Failed(error))) => (error.as_str(), ERROR),
                 _ => (if fresh.is_some() { "Drawing" } else { "" }, FAINT),
             };
-            // The name is below, so the message can begin with the file.
             let place = dir.to_string_lossy();
             let message = message.replace(&format!("{place}/"), "").replace(&*place, id);
-            let message = message.strip_prefix(&format!("{id}/")).unwrap_or(&message);
+            let from_file_on = message.strip_prefix(&format!("{id}/")).unwrap_or(&message);
             let room = Size::new(inner, height) - Size::new(px(16.0), px(16.0));
-            let lines = (room.height / (pt(SMALL) * 1.3)).floor() - 1.0;
-            let message = shorten(message.lines().next().unwrap_or_default(), SMALL, room.width * lines.max(1.0));
+            let lines = (room.height / (pt(SMALL) * LINE_HEIGHT_EM)).floor() - 1.0;
+            let message = shorten(from_file_on.lines().next().unwrap_or_default(), SMALL, room.width * lines.max(1.0));
             container(words(message, SMALL, color).wrapping(text::Wrapping::WordOrGlyph))
                 .padding(px(8.0))
                 .width(inner)
@@ -391,27 +374,27 @@ fn card<'a>(app: &'a App, card: Card<'a>, members: Option<&[String]>) -> Piece<'
         let act = |label: &'static str, message| {
             button(text(label).size(pt(SMALL))).padding(pad(3.0, 6.0)).style(style::plain(GRAY)).on_press(message)
         };
-        let acts = row![act("folder", Message::Folder(id.into())), act("delete", Message::Delete(id.into()))];
+        let acts = row![act("folder", Message::OpenFolder(id.into())), act("delete", Message::AskToDelete(id.into()))];
         let acts = container(acts).style(style::fill(PAPER));
         picture = hover(picture, container(acts).align_right(Fill).align_bottom(Fill));
     }
-    let figure = match (app.costs.get(id), shown_on.as_slice()) {
+    let figure = match (app.frame_gpu_ms.get(id), shown_on.as_slice()) {
         (_, monitors) if app.outputs().len() > 1 && !monitors.is_empty() => monitors.join(", "),
         (Some(ms), _) => format!("{ms:.2} ms"),
         (None, _) => String::new(),
     };
     let mut caption = row![].spacing(px(7.0)).align_y(Vertical::Center);
     let right = figure.len() + fresh.map_or(0, |word| word.len() + 2);
-    let mut room = inner - px(right as f32 * SMALL * 0.66 + 10.0);
+    let mut room = inner - px(right as f32 * SMALL * LETTER_OF_A_FIGURE_EM + 10.0);
     if let (Some(members), Some(scene)) = (members, scene) {
-        let member = members.iter().any(|name| is(scene, name));
+        let member = members.iter().any(|name| is_named(scene, name));
         let mark =
             container(space().width(px(7.0)).height(px(7.0))).style(style::fill(if member { ACCENT } else { PAPER }));
         let mark = container(container(mark).padding(px(1.0)).style(style::fill(PAPER)))
             .padding(px(1.0))
             .style(style::fill(if member { ACCENT } else { EDGE }));
         caption = caption
-            .push(mouse_area(mark).on_press(Message::Member(id.into())).interaction(mouse::Interaction::Pointer));
+            .push(mouse_area(mark).on_press(Message::ToggleMember(id.into())).interaction(mouse::Interaction::Pointer));
         room -= px(18.0);
     }
     let name = scene.map_or(id, |scene| &scene.name);
@@ -422,17 +405,14 @@ fn card<'a>(app: &'a App, card: Card<'a>, members: Option<&[String]>) -> Piece<'
     let caption = container(caption).padding(Padding { top: px(6.0), right: px(1.0), bottom: px(2.0), left: px(1.0) });
     let content = column![container(picture).padding(px(1.0)), caption.style(style::fill(PAPER))];
     let in_grid = app.shows_focus(&Control::Grid) || app.shows_focus(&Control::Filter);
-    let focused = in_grid && app.cursor.as_deref() == Some(id);
+    let focused = in_grid && app.grid_cursor.as_deref() == Some(id);
     let card = button(content).padding(0).style(style::card(chosen));
-    let card = card.on_press_maybe(scene.map(|_| Message::Pick(id.into())));
-    container(card).id(card_id(id)).padding(px(FRAME)).width(card_width(app)).style(style::focus(focused)).into()
+    let card = card.on_press_maybe(scene.map(|_| Message::ShowScene(id.into())));
+    container(card).id(card_id(id)).padding(px(FOCUS_FRAME)).width(card_width(app)).style(style::focus(focused)).into()
 }
 
-// ---- settings
-
 fn panel<'a>(id: &'static str, content: Piece<'a>, width: Length) -> Piece<'a> {
-    // In a narrow window, a slider over the whole width would only be longer, not better.
-    let content = container(content).max_width(px(620.0));
+    let content = container(content).max_width(px(MAX_PANEL_WIDTH));
     scrollable(content).id(id).width(width).height(Fill).style(style::scroll).direction(bar()).into()
 }
 
@@ -453,7 +433,7 @@ fn scene_settings(app: &App) -> Piece<'_> {
         let problem = words(problem, BODY, GRAY).wrapping(text::Wrapping::WordOrGlyph);
         return section().push(container(problem).padding(pad(0.0, 4.0))).into();
     };
-    let mut head = column![title(&scene.name, px(PANEL - 2.0 * EDGES))].spacing(px(5.0));
+    let mut head = column![title(&scene.name, px(PANEL_WIDTH - 2.0 * EDGES))].spacing(px(5.0));
     if let Some(description) = &scene.description {
         head = head.push(container(words(description, BODY, GRAY)).padding(pad(0.0, 4.0)));
     }
@@ -503,9 +483,8 @@ fn link<'a>(app: &App, control: Control, label: String) -> Piece<'a> {
     focusable(app, &control, button.on_press(Message::Press(control.clone()))).padding(0).into()
 }
 
-/// A line of the settings: label, control, value, and "reset" when the value is not the author's.
 fn setting<'a>(app: &App, control: &Control, label: String, content: Piece<'a>, value: Piece<'a>) -> Piece<'a> {
-    let reset: Piece = if app.is_changed(control) && !matches!(control, Control::Channel(_)) {
+    let reset: Piece = if app.is_changed(control) && !matches!(control, Control::HsvChannel(_)) {
         button(text("reset").size(pt(SMALL)))
             .padding(0)
             .style(style::plain(FAINT))
@@ -515,7 +494,7 @@ fn setting<'a>(app: &App, control: &Control, label: String, content: Piece<'a>, 
         space().into()
     };
     let line = row![
-        words(label, BODY, GRAY).wrapping(text::Wrapping::WordOrGlyph).width(px(LABEL)),
+        words(label, BODY, GRAY).wrapping(text::Wrapping::WordOrGlyph).width(px(LABEL_WIDTH)),
         container(content).width(Fill),
         container(value).width(px(48.0)).align_x(Horizontal::Right),
         container(reset).width(px(32.0)).align_x(Horizontal::Right),
@@ -539,10 +518,13 @@ fn bare_dial<'a>(app: &App, control: Control) -> Piece<'a> {
     let changed = control.clone();
     slider(dial.min..=dial.max, dial.value, move |value| Message::Slide(changed.clone(), value))
         .step(dial.step)
-        // The rail lies on a pixel when both are even or both are odd.
-        .height(px(13.0) + (px(13.0) - px(1.0)) % 2.0)
+        .height(height_with_a_rail_on_whole_pixels(px(13.0), px(1.0)))
         .style(style::dial)
         .into()
+}
+
+fn height_with_a_rail_on_whole_pixels(height: f32, rail: f32) -> f32 {
+    height + (height - rail) % 2.0
 }
 
 fn options<'a>(control: &Control, labels: &[String], chosen: usize) -> Piece<'a> {
@@ -560,7 +542,7 @@ fn choice<'a>(app: &App, control: Control, label: String, labels: &[String], cho
 fn color<'a>(app: &'a App, control: Control, name: &str, label: String, value: &str) -> Piece<'a> {
     let [r, g, b] = rgb(value).unwrap_or_default();
     let swatch = container(space().width(px(28.0)).height(px(13.0))).style(style::fill(Color::from_rgb8(r, g, b)));
-    let typed = app.typing.as_ref().filter(|(typing, _)| typing == name).map(|(_, text)| text.as_str());
+    let typed = app.unfinished_color.as_ref().filter(|(typing, _)| typing == name).map(|(_, text)| text.as_str());
     let input = control.clone();
     let field = text_input("#rrggbb", typed.unwrap_or(value))
         .id(id(&control))
@@ -573,11 +555,11 @@ fn color<'a>(app: &'a App, control: Control, name: &str, label: String, value: &
     let swatch = mouse_area(swatch).on_press(Message::Press(control.clone())).interaction(mouse::Interaction::Pointer);
     let content = row![swatch, field].spacing(px(8.0)).align_y(Vertical::Center);
     let mut lines = column![setting(app, &control, label, content.into(), space().into())];
-    if let Some((open, hsv)) = &app.color
+    if let Some((open, hsv)) = &app.open_color
         && open == name
     {
         for (channel, label) in Hsv::NAMES.iter().enumerate() {
-            let control = Control::Channel(channel);
+            let control = Control::HsvChannel(channel);
             let value = words(format!("{:.0}", hsv.0[channel]), BODY, TEXT).into();
             lines = lines.push(setting(app, &control, format!("  {label}"), bare_dial(app, control.clone()), value));
         }
@@ -592,7 +574,7 @@ fn general(app: &App) -> Piece<'_> {
         None if app.outputs().len() > 1 => "All monitors".into(),
         None => "General".into(),
     };
-    let mut list = section().push(title(&name, px(PANEL - 2.0 * EDGES))).push(space().height(px(8.0)));
+    let mut list = section().push(title(&name, px(PANEL_WIDTH - 2.0 * EDGES))).push(space().height(px(8.0)));
     let chosen = |control: &Control| app.dial(control).map_or(0, |dial| dial.value as usize);
     if app.monitor.is_some() {
         let chosen = chosen(&Control::Enabled);
@@ -600,7 +582,7 @@ fn general(app: &App) -> Piece<'_> {
     }
     list = list.push(wide(app, Control::Show, "Show", &["one scene", "several", "all"], chosen(&Control::Show)));
     if app.rotates() {
-        if app.members().is_some() {
+        if app.rotation().is_some() {
             let hint = "The square below a picture adds its scene.";
             list = list.push(container(words(hint, SMALL, FAINT)).padding(pad(2.0, 4.0)));
         }
@@ -623,14 +605,12 @@ fn general(app: &App) -> Piece<'_> {
     list.into()
 }
 
-/// A choice that needs the place of the value, too.
 fn wide<'a>(app: &App, control: Control, label: &'a str, labels: &[&str], chosen: usize) -> Piece<'a> {
     let labels: Vec<String> = labels.iter().map(|label| (*label).to_owned()).collect();
-    let line = row![words(label, BODY, GRAY).width(px(LABEL)), options(&control, &labels, chosen)];
+    let line = row![words(label, BODY, GRAY).width(px(LABEL_WIDTH)), options(&control, &labels, chosen)];
     focusable(app, &control, line.spacing(px(8.0)).align_y(Vertical::Center)).padding(pad(4.0, 3.0)).width(Fill).into()
 }
 
-/// `every` in words that fit beside the slider.
 fn period(every: u32) -> String {
     match every {
         0 => "never".into(),

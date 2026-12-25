@@ -1,10 +1,8 @@
-//! The connection to `boardmarkedd`.
-
 use std::fs::{self, File};
 use std::mem::MaybeUninit;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 use std::{env, thread};
 
@@ -14,11 +12,11 @@ use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
 
 use crate::pictures;
 
-/// From the program to its socket: Vulkan and the first scene take a moment.
-const PATIENCE: Duration = Duration::from_secs(5);
+const START_TIMEOUT: Duration = Duration::from_secs(5);
+const A_GROUP_OF_ITS_OWN: i32 = 0;
+const ANSWER_RETRIES: u32 = 20;
+const ANSWER_RETRY_DELAY: Duration = Duration::from_millis(25);
 
-/// Calls `changed` with every new status, and with `None` when the daemon is gone. Never returns by itself: without a
-/// daemon it sleeps until a new socket appears.
 pub fn follow(dirs: &Dirs, mut changed: impl FnMut(Result<Option<Status>, Error>)) -> std::io::Result<()> {
     let runtime = dirs.socket.parent().map(PathBuf::from).unwrap_or_default();
     let inotify = inotify::init(CreateFlags::CLOEXEC)?;
@@ -26,14 +24,13 @@ pub fn follow(dirs: &Dirs, mut changed: impl FnMut(Result<Option<Status>, Error>
     let mut buffer = [MaybeUninit::uninit(); 4096];
     let mut reader = inotify::Reader::new(&inotify, &mut buffer);
     loop {
-        // The socket is there a moment before it answers.
-        for _ in 0..20 {
+        for _ in 0..ANSWER_RETRIES {
             match ipc::watch(dirs) {
                 Ok(answers) => {
                     answers.for_each(|answer| changed(answer.map(Some)));
                     break;
                 }
-                Err(Error::NotRunning) if dirs.socket.exists() => thread::sleep(Duration::from_millis(25)),
+                Err(Error::NotRunning) if dirs.socket.exists() => thread::sleep(ANSWER_RETRY_DELAY),
                 Err(_) => break,
             }
         }
@@ -42,7 +39,6 @@ pub fn follow(dirs: &Dirs, mut changed: impl FnMut(Result<Option<Status>, Error>
     }
 }
 
-/// Starts the systemd unit, or the program itself where the unit is not installed. Returns what went wrong.
 pub fn start(dirs: &Dirs) -> Result<(), Error> {
     let unit = Command::new("systemctl")
         .args(["--user", "start", "boardmarked.service"])
@@ -52,7 +48,7 @@ pub fn start(dirs: &Dirs) -> Result<(), Error> {
         .status();
     let begun = Instant::now();
     if unit.is_ok_and(|status| status.success()) {
-        while begun.elapsed() < PATIENCE {
+        while begun.elapsed() < START_TIMEOUT {
             if ipc::request(dirs, "status").is_ok() {
                 return Ok(());
             }
@@ -60,7 +56,6 @@ pub fn start(dirs: &Dirs) -> Result<(), Error> {
         }
         return Err(Error::new("boardmarked.service does not run. See `systemctl --user status boardmarked`."));
     }
-    // Not a pipe: nobody reads it after the start, and a full one would stop the daemon.
     let log = pictures::cache_dir().join("boardmarkedd.log");
     let _ = fs::create_dir_all(pictures::cache_dir());
     let output = File::create(&log).map_or_else(|_| Stdio::null(), Stdio::from);
@@ -69,16 +64,14 @@ pub fn start(dirs: &Dirs) -> Result<(), Error> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(output)
-        // It outlives the window, also when that was started in a terminal.
-        .process_group(0)
+        .process_group(A_GROUP_OF_ITS_OWN)
         .spawn()
         .map_err(|error| {
             Error::new(format!("Cannot start boardmarkedd: {error}. Is boardmarked installed completely?"))
         })?;
-    while begun.elapsed() < PATIENCE {
+    while begun.elapsed() < START_TIMEOUT {
         if ipc::request(dirs, "status").is_ok() {
-            // Reaps it, should it end before the window does.
-            thread::spawn(move || child.wait());
+            reap_when_it_ends(child);
             return Ok(());
         }
         if child.try_wait().ok().flatten().is_some() {
@@ -88,4 +81,8 @@ pub fn start(dirs: &Dirs) -> Result<(), Error> {
         thread::sleep(Duration::from_millis(50));
     }
     Err(Error::new("boardmarkedd has started but does not answer. Run it in a terminal to see why."))
+}
+
+fn reap_when_it_ends(mut child: Child) {
+    thread::spawn(move || child.wait());
 }
