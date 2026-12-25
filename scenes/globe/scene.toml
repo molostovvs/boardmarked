@@ -22,7 +22,7 @@ min = 0
 max = 80
 label = "Number of arcs"
 
-[[pass]]                 # the points
+[[pass]]
 vert = "points.vert"
 frag = "points.frag"
 topology = "triangle-strip"
@@ -30,10 +30,10 @@ vertices = 4
 instances = 30000
 blend = "add"
 
-[[pass]]                 # the arcs above them
+[[pass]]
 vert = "arcs.vert"
 frag = "arcs.frag"
 topology = "triangle-strip"
-vertices = 130           # an arc has 64 pieces
+vertices = 130
 instances = "arcs"
 blend = "add"

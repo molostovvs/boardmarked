@@ -21,6 +21,6 @@ label = "Number of lines"
 vert = "curve.vert"
 frag = "curve.frag"
 topology = "triangle-strip"
-vertices = 1202          # a curve has 600 pieces
+vertices = 1202
 instances = "lines"
 blend = "add"

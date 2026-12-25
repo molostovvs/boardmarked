@@ -1,7 +1,3 @@
-// Drawing without a desktop, for previews, tests and shaders that nobody has seen before:
-//   boardmarkedd render SCENE OUT_PREFIX [--size WxH] [--scale S] [--param name=value]... T...
-//   boardmarkedd check SCENE [--size WxH]
-//   boardmarkedd compile SCENE FILE        write the shaders.bin that ships with a scene; needs no GPU
 #define _GNU_SOURCE
 #include <math.h>
 #include <signal.h>
@@ -17,8 +13,8 @@
 #include "scene.h"
 #include "vk.h"
 
-enum { HISTORY = 60 };              // seconds that `render` draws before a moment, for buffers that remember
-enum { CHECK_SECONDS = 90 };        // a check that takes longer ends
+enum { HISTORY_SECONDS = 60 };
+enum { CHECK_SECONDS = 90 };
 static const double BUDGET_MS = 2, SAFE_MS = 50, LOWEST_SCALE = 0.1;
 
 static struct output out;
@@ -50,8 +46,7 @@ static void stop(void) {
     scene->type->stop(scene);
 }
 
-// Draws one frame and returns its GPU time in ms.
-static double draw(int64_t frame, double seconds) {
+static double draw_gpu_ms(int64_t frame, double seconds) {
     double fps = info.fps ? info.fps : 30;
     int image = vk_acquire(&out);
     scene->type->frame(scene, image, &(struct moment){seconds, 1 / fps, fps, frame});
@@ -119,10 +114,9 @@ static int render(int w, int h, const char *prefix, char **times, int count) {
     int64_t frame = 0;
     for (double last = 0, t; count--; last = t, times++) {
         t = atof(*times);
-        // The frames since the last moment, or since the start.
-        int64_t n = scene->remembers ? lround(fmin(t > last ? t - last : t, HISTORY) * fps) - (frame && t > last) : 0;
-        for (; n > 0; n--) draw(frame++, t - n / fps);
-        draw(frame++, t);
+        int64_t frames_between = scene->remembers ? lround(fmin(t > last ? t - last : t, HISTORY_SECONDS) * fps) - (frame && t > last) : 0;
+        for (; frames_between > 0; frames_between--) draw_gpu_ms(frame++, t - frames_between / fps);
+        draw_gpu_ms(frame++, t);
         read_pixels(&r);
         char name[PATH_MAX];
         snprintf(name, sizeof name, "%s-%s.ppm", prefix, *times);
@@ -140,7 +134,6 @@ static void print_string(FILE *to, const char *s, size_t n) {
     fputc('"', to);
 }
 
-// One object for each line, which is `file:line: message`, `file: message` or only a message.
 static void print_errors(FILE *to, char *lines) {
     char *line, *rest = lines, *comma = "";
     fputs("\"errors\": [", to);
@@ -170,20 +163,18 @@ static int failed(FILE *to, char *lines) {
     return 1;
 }
 
-// Draws for a while, so that the clocks of the GPU go up, and returns the median time of a frame.
-static double measure(double seconds) {
+static double median_gpu_ms_at_full_clocks(double seconds) {
     enum { N = 60 };
     static int64_t frame;
     double ms[N], begun = now();
     int n = 0;
-    do ms[n++ % N] = draw(frame, frame / 30.0), frame++; while (now() - begun < seconds);
+    do ms[n++ % N] = draw_gpu_ms(frame, frame / 30.0), frame++; while (now() - begun < seconds);
     n = n < N ? n : N;
     qsort(ms, n, sizeof *ms, by_value);
     return ms[n / 2];
 }
 
-// Writes warnings about the picture, and returns how many of 1000 pixels have a loop that had to be ended.
-static int look_at_picture(FILE *warnings, int w, int h) {
+static int warn_about_picture_and_count_endless_per_mille(FILE *warnings, int w, int h) {
     enum { FRAMES = 300, EARLY = 30, SAME = 2, DARK = 8 };
     double fps = info.fps ? info.fps : 30, begun = now();
     struct reader r = open_reader();
@@ -191,7 +182,7 @@ static int look_at_picture(FILE *warnings, int w, int h) {
     uint8_t *early = malloc(n), low[3] = {255, 255, 255}, high[3] = {0};
     int moved = 0;
     for (int i = 0; i < FRAMES && (i <= EARLY || now() - begun < 2); i++) {
-        draw(i, i / fps);
+        draw_gpu_ms(i, i / fps);
         if (i != EARLY) continue;
         read_pixels(&r);
         memcpy(early, r.pixels, n);
@@ -224,10 +215,10 @@ static void size_at(double scale, int w, int h, int *sw, int *sh) {
     *sh = fmax(1, round(h * scale));
 }
 
-static double measure_at(int w, int h, double seconds) {
+static double gpu_ms_at(int w, int h, double seconds) {
     start(w, h);
-    double ms = draw(0, 1);
-    if (ms < SAFE_MS) ms = measure(seconds);
+    double ms = draw_gpu_ms(0, 1);
+    if (ms < SAFE_MS) ms = median_gpu_ms_at_full_clocks(seconds);
     stop();
     return ms;
 }
@@ -250,25 +241,22 @@ static int measure_scene(FILE *to, int full_w, int full_h) {
     double vram_mb = (vk.allocated - before) / 1048576.0;
     stop();
 
-    // Nobody knows how slow this shader is, and a long draw stops the whole desktop. So the picture grows as long as the
-    // next size looks harmless. Few pixels do not fill the GPU, so an estimate from a small size is too high.
-    const int widths[] = {64, 240, 720, 1720, w};
+    const int growing_widths[] = {64, 240, 720, 1720, w};
     double ms = 0, pixels = 0;
-    for (size_t i = 0; i < sizeof widths / sizeof *widths && pixels < (double)w * h; i++) {
-        size_at(fmin(1, (double)widths[i] / w), w, h, &sw, &sh);
+    for (size_t i = 0; i < sizeof growing_widths / sizeof *growing_widths && pixels < (double)w * h; i++) {
+        size_at(fmin(1, (double)growing_widths[i] / w), w, h, &sw, &sh);
         if (ms * sw * sh / fmax(pixels, 1) > SAFE_MS) break;
         pixels = (double)sw * sh;
-        ms = measure_at(sw, sh, pixels < (double)w * h ? 0.1 : 1);
+        ms = gpu_ms_at(sw, sh, pixels < (double)w * h ? 0.1 : 1);
     }
     bool measured = pixels == (double)w * h;
     ms *= (double)w * h / pixels;
 
-    // The largest scale within the budget, first from the number of pixels, then from a measurement.
     double scale = 1, there = ms * full_w * full_h / ((double)w * h);
     while (scales && there > BUDGET_MS && scale > LOWEST_SCALE) {
         scale = fmax(LOWEST_SCALE, fmin(scale - 0.05, floor(scale * sqrt(BUDGET_MS / there) * 20 + 0.01) / 20));
         size_at(scale, full_w, full_h, &sw, &sh);
-        there = measure_at(sw, sh, 0.2);
+        there = gpu_ms_at(sw, sh, 0.2);
     }
     char message[256];
     if (scales && there > BUDGET_MS * 2) {
@@ -277,10 +265,10 @@ static int measure_scene(FILE *to, int full_w, int full_h) {
     }
     size_at(fmin(1, 720.0 / full_w) * fmin(1, scale * 2), full_w, full_h, &sw, &sh);
     start(sw, sh);
-    int endless = look_at_picture(warnings, sw, sh);
+    int endless_per_mille = warn_about_picture_and_count_endless_per_mille(warnings, sw, sh);
     stop();
-    if (endless) {
-        snprintf(message, sizeof message, "a loop does not end in %.1f %% of the pixels", endless / 10.0);
+    if (endless_per_mille) {
+        snprintf(message, sizeof message, "a loop does not end in %.1f %% of the pixels", endless_per_mille / 10.0);
         return failed(to, message);
     }
     scene->type->close(scene);
@@ -296,7 +284,6 @@ static int measure_scene(FILE *to, int full_w, int full_h) {
     return 0;
 }
 
-// The drawing happens in a process of its own, because a bad shader can take the graphics driver down with it.
 static int check(int w, int h) {
     fflush(stdout);
     int result = memfd_create("result", MFD_CLOEXEC), messages = memfd_create("messages", MFD_CLOEXEC), status = 0;

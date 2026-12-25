@@ -21,6 +21,6 @@ label = "Number of strands"
 vert = "strands.vert"
 frag = "strands.frag"
 topology = "triangle-strip"
-vertices = 1802          # a strand has 900 pieces
+vertices = 1802
 instances = "strands"
 blend = "add"

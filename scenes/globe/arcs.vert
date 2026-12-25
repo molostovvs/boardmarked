@@ -1,45 +1,42 @@
 #include "globe.glsl"
-// One instance is one arc between two cities. When its light has arrived, it starts again between two others.
-layout(location = 0) out float across;        // from the middle of the line, in pixels
-layout(location = 1) out float along;         // 0 to 1
-layout(location = 2) out float light;
-layout(location = 3) flat out float head;     // where the light is, in the units of `along`
+layout(location = 0) out float pixels_from_middle;
+layout(location = 1) out float along;
+layout(location = 2) out float visibility;
+layout(location = 3) flat out float head;
 
-const float PIECES = 64.0;                    // vertices / 2 - 1 in scene.toml
-const float TRIPS = 50.0;                     // of an arc in a loop
-const float REACH = 3.0;                      // half width of the drawn strip in pixels
+const float PIECES_PER_ARC = 64.0, HALF_STRIP_PIXELS = 3.0;
+const uint TRIPS_PER_LOOP = 50u, TRIES_TO_FIND_LAND = 6u;
 
-// A city on land. Some tries in a row find the sea; then the last one has to do.
-vec3 city(uint n) {
+vec3 city(uint seed) {
     vec3 p;
-    for (uint i = 0u; i < 6u; i++) {
-        vec3 r = random(n * 6u + i);
-        float y = r.x * 1.7 - 0.85;
-        p = vec3(sqrt(1.0 - y * y) * vec2(cos(r.y * TAU), sin(r.y * TAU)), y).xzy;
-        if (land(p) > 0.1) break;
+    for (uint i = 0u; i < TRIES_TO_FIND_LAND; i++) {
+        vec3 r = random(seed * TRIES_TO_FIND_LAND + i);
+        p = on_sphere(r.x * 1.7 - 0.85, r.y * TAU);
+        if (height_above_sea(p) > 0.1) break;
     }
     return p;
 }
 
-vec3 arc(vec3 a, vec3 b, float s) {
-    float angle = acos(clamp(dot(a, b), -0.999, 0.999));
-    vec3 p = (a * sin((1.0 - s) * angle) + b * sin(s * angle)) / sin(angle);
-    return view(p * (1.002 + 0.55 * angle / TAU * 4.0 * s * (1.0 - s)));
+vec3 arc(vec3 from, vec3 to, float s) {
+    float angle = acos(clamp(dot(from, to), -0.999, 0.999));
+    vec3 on_ground = (from * sin((1.0 - s) * angle) + to * sin(s * angle)) / sin(angle);
+    float longer_is_higher = 0.55 * angle / TAU * 4.0 * s * (1.0 - s);
+    return seen_by_camera(on_ground * (1.002 + longer_is_higher));
 }
 
 void main() {
     uint arc_number = uint(gl_InstanceIndex);
-    float trip = TRIPS * iTime / LOOP + random(arc_number + 9000u).x;
-    uint n = arc_number * uint(TRIPS) + uint(trip) % uint(TRIPS);
-    vec3 a = city(n * 2u), b = normalize(mix(a, city(n * 2u + 1u), 0.7));
-    head = fract(trip) * 1.8 - 0.2;
+    float trips = float(TRIPS_PER_LOOP) * iTime / LOOP_SECONDS + random(arc_number + 9000u).x;
+    uint trip = arc_number * TRIPS_PER_LOOP + uint(trips) % TRIPS_PER_LOOP;
+    vec3 from = city(trip * 2u), to = normalize(mix(from, city(trip * 2u + 1u), 0.7));
+    head = fract(trips) * 1.8 - 0.2;
 
-    along = float(gl_VertexIndex >> 1) / PIECES;
-    vec3 p = arc(a, b, along);
-    vec2 pixel = to_pixel(p), next = to_pixel(arc(a, b, along + 0.01)), way = normalize(next - pixel + 1e-4);
-    light = mix(0.04, 1.0, in_front(p));
+    along = float(gl_VertexIndex >> 1) / PIECES_PER_ARC;
+    vec3 seen = arc(from, to, along);
+    vec2 pixel = to_pixel(seen), direction = normalize(to_pixel(arc(from, to, along + 0.01)) - pixel + 1e-4);
+    visibility = mix(0.04, 1.0, on_the_visible_side(seen));
 
-    across = (gl_VertexIndex & 1) == 0 ? -REACH : REACH;
-    pixel += vec2(-way.y, way.x) * across;
+    pixels_from_middle = (gl_VertexIndex & 1) == 0 ? -HALF_STRIP_PIXELS : HALF_STRIP_PIXELS;
+    pixel += vec2(-direction.y, direction.x) * pixels_from_middle;
     gl_Position = vec4(pixel / iResolution.xy * 2.0 - 1.0, 0.0, 1.0);
 }
