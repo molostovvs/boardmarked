@@ -487,7 +487,7 @@ void desktop_open(void) {
 void desktop_close(void) {
     if (desktop.daemon) {
         kill(desktop.daemon, SIGTERM);
-        end_of_daemon();
+        CHECK(end_of_daemon() == 0);
     }
     if (failures) print_log();
     remove_files();
@@ -498,7 +498,7 @@ static pid_t spawn_daemon(const char *const *arguments, const char *const *extra
     char path[128], home[96], runtime[96], config[96], data[96], shared[512], search[512];
     const char *argv[16] = {DAEMON}, *environment[32] = {home, runtime, config, data, shared, search, "WAYLAND_DISPLAY=wayland-0",
         "BOARDMARKED_DATA=" BUILD_ROOT, "VK_DRIVER_FILES=" SOFTWARE_VULKAN, "VK_LOADER_LAYERS_DISABLE=~implicit~", "LP_NUM_THREADS=0",
-        "MESA_SHADER_CACHE_DIR=" CACHE, "UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1"};
+        "MESA_SHADER_CACHE_DIR=" CACHE, "UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1", "ASAN_OPTIONS=" ASAN_OPTIONS};
     snprintf(home, sizeof home, "HOME=%s", desktop.dir);
     snprintf(runtime, sizeof runtime, "XDG_RUNTIME_DIR=%s", desktop.dir);
     snprintf(config, sizeof config, "XDG_CONFIG_HOME=%s/config", desktop.dir);
@@ -521,6 +521,7 @@ static pid_t spawn_daemon(const char *const *arguments, const char *const *extra
     dup2(log, 1);
     dup2(log, 2);
     if (chdir("/")) _exit(1);
+    alarm(LIMIT_SECONDS);
     execve(DAEMON, (char *const *)argv, (char *const *)environment);
     _exit(127);
 }

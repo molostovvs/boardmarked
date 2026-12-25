@@ -479,6 +479,28 @@ static void monitors_that_come_and_go_quickly_do_no_harm(void) {
     wait_for_frames(s, 5);
 }
 
+static void write_probe_that_takes_long_to_open(const char *id, int number) {
+    char text[2048];
+    snprintf(text, sizeof text, "%sconst float NOT_IN_THE_CACHE = %f;\n", probe_shader, seconds_now());
+    write_probe(id, number);
+    write_shader(id, text);
+}
+
+static void monitor_that_leaves_while_its_scene_opens_does_no_harm(void) {
+    write_probe_that_takes_long_to_open("slow", 4);
+    write_probe_that_takes_long_to_open("slower", 5);
+    struct screen *s = start("scene = \"one\"\nfps = 240\n[outputs.DP-2]\nscene = \"slow\"\n[outputs.DP-3]\nscene = \"slower\"\n");
+    struct screen *leaves = plug("DP-2", W, H);
+    WAIT(leaves->surface);
+    unplug(leaves);
+    WAIT(!leaves->surface);
+    CHECK(leaves->frames == 0);
+    struct screen *opens_later = plug("DP-3", W, H);
+    WAIT(opens_later->frames > 0);
+    CHECK(shown(opens_later, ID) == 5);
+    wait_for_frames(s, 5);
+}
+
 static void new_size_of_a_monitor_gives_a_picture_of_that_size(void) {
     struct screen *s = start("scene = \"one\"\nfps = 60\n");
     resize(s, 96, 54);
