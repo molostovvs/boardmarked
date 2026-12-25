@@ -28,7 +28,6 @@ struct pipeline {
 
 extern struct vk {
     VkDevice dev;
-    VkQueue queue;
     _Atomic uint64_t allocated;           // bytes that vk_allocate gave out since the start
 } vk;
 

@@ -11,6 +11,7 @@ void (*vk_lost)(void);
 static VkInstance instance;
 static VkPhysicalDevice gpu;
 static uint32_t family;
+static VkQueue queue;
 static VkCommandPool pool;
 static float ns_per_stamp;
 static PFN_vkCmdBeginDebugUtilsLabelEXT begin_label;
@@ -56,13 +57,10 @@ void vk_open(struct wl_display *display) {
     const char *ie[] = {VK_EXT_DEBUG_UTILS_EXTENSION_NAME, VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME};
     VkInstanceCreateInfo ici = {VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo = &app,
                                 .enabledExtensionCount = display ? 3 : 1, .ppEnabledExtensionNames = ie};
-    VkResult r = vkCreateInstance(&ici, NULL, &instance);
-    if (r == VK_ERROR_INCOMPATIBLE_DRIVER || r == VK_ERROR_EXTENSION_NOT_PRESENT) die("no Vulkan driver that can draw to Wayland");
-    VK(r);
+    if (vkCreateInstance(&ici, NULL, &instance) != VK_SUCCESS) die("no Vulkan driver that can draw to Wayland");
     VkPhysicalDevice d[16];
     uint32_t n = 16;
-    r = vkEnumeratePhysicalDevices(instance, &n, d);
-    if (r != VK_INCOMPLETE) VK(r);
+    if (vkEnumeratePhysicalDevices(instance, &n, d) < 0) n = 0;    // an error when a driver finds none of its devices
     int f = -1;
     for (uint32_t i = 0; i < n && f < 0; i++) f = usable_family(gpu = d[i], display);
     if (f < 0) die("no device with Vulkan 1.3 that can draw to this display");
@@ -82,7 +80,7 @@ void vk_open(struct wl_display *display) {
     VkDeviceCreateInfo di = {VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &f13, .queueCreateInfoCount = 1, .pQueueCreateInfos = &qi,
                              .enabledExtensionCount = display ? 1 : 0, .ppEnabledExtensionNames = de, .pEnabledFeatures = &wanted};
     VK(vkCreateDevice(gpu, &di, NULL, &vk.dev));
-    vkGetDeviceQueue(vk.dev, family, 0, &vk.queue);
+    vkGetDeviceQueue(vk.dev, family, 0, &queue);
 
     uint32_t tools = 0;
     VK(vkGetPhysicalDeviceToolProperties(gpu, &tools, NULL));
@@ -288,8 +286,8 @@ void vk_end_once(VkCommandBuffer c) {
     VK(vkEndCommandBuffer(c));
     VkCommandBufferSubmitInfo ci = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, .commandBuffer = c};
     VkSubmitInfo2 si = {VK_STRUCTURE_TYPE_SUBMIT_INFO_2, .commandBufferInfoCount = 1, .pCommandBufferInfos = &ci};
-    VK(vkQueueSubmit2(vk.queue, 1, &si, NULL));
-    VK(vkQueueWaitIdle(vk.queue));
+    VK(vkQueueSubmit2(queue, 1, &si, NULL));
+    VK(vkQueueWaitIdle(queue));
     vkFreeCommandBuffers(vk.dev, pool, 1, &c);
 }
 
@@ -357,7 +355,7 @@ int vk_acquire(struct output *o) {
         VkResult r = vkAcquireNextImageKHR(vk.dev, o->swapchain, 0, free, NULL, &i);
         if (r == VK_NOT_READY || r == VK_TIMEOUT) return -1;
         if (r == VK_ERROR_OUT_OF_DATE_KHR) { o->stale = 1; return -1; }
-        if (r == VK_SUBOPTIMAL_KHR) o->stale = 1; else VK(r);
+        if (r == VK_SUBOPTIMAL_KHR) o->stale = 1; else vk_check(r, "vkAcquireNextImageKHR");
         // The fence below proves that the submission that waited on the output's old semaphore is over.
         o->acquired[o->count] = o->acquired[i];
         o->acquired[i] = free;
@@ -374,14 +372,14 @@ void vk_submit(struct output *o, uint32_t i) {
     uint32_t semaphores = o->surface ? 1 : 0;
     VkSubmitInfo2 si = {VK_STRUCTURE_TYPE_SUBMIT_INFO_2, .waitSemaphoreInfoCount = semaphores, .pWaitSemaphoreInfos = &wait,
                         .commandBufferInfoCount = 1, .pCommandBufferInfos = &ci, .signalSemaphoreInfoCount = semaphores, .pSignalSemaphoreInfos = &signal};
-    VK(vkQueueSubmit2(vk.queue, 1, &si, o->done[i]));
+    VK(vkQueueSubmit2(queue, 1, &si, o->done[i]));
     o->drawn |= 1u << i;
     o->last = i;
     if (!o->surface) return;
     VkPresentInfoKHR pi = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .waitSemaphoreCount = 1, .pWaitSemaphores = &o->rendered[i],
                            .swapchainCount = 1, .pSwapchains = &o->swapchain, .pImageIndices = &i};
-    VkResult r = vkQueuePresentKHR(vk.queue, &pi);
-    if (r == VK_SUBOPTIMAL_KHR || r == VK_ERROR_OUT_OF_DATE_KHR) o->stale = 1; else VK(r);
+    VkResult r = vkQueuePresentKHR(queue, &pi);
+    if (r == VK_SUBOPTIMAL_KHR || r == VK_ERROR_OUT_OF_DATE_KHR) o->stale = 1; else vk_check(r, "vkQueuePresentKHR");
 }
 
 double vk_wait(struct output *o, uint32_t i) {
