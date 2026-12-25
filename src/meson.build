@@ -17,7 +17,7 @@ endforeach
 tomlc17 = static_library('tomlc17', '../third_party/tomlc17/tomlc17.c', c_args: '-w')
 toml = declare_dependency(link_with: tomlc17, include_directories: include_directories('../third_party/tomlc17'))
 
-boardmarkedd = executable('boardmarkedd', 'main.c', 'offscreen.c', 'terrain.c', 'vk.c', protocol_sources, shaders,
+boardmarkedd = executable('boardmarkedd', 'main.c', 'library.c', 'offscreen.c', 'terrain.c', 'vk.c', protocol_sources, shaders,
   c_args: ['-DDATA_DIR="@0@"'.format(data_dir)],
   dependencies: [toml, dependency('wayland-client'), dependency('vulkan'), cc.find_library('m')],
   install: true)
