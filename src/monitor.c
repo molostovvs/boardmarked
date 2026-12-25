@@ -16,30 +16,28 @@
 struct desktop desktop;
 struct monitor *monitors;
 
-static const double LINGER = 1;      // seconds to keep the images after a change of settings: a slider sends many
-static const double RATE_OF_CHANGES = 30;   // frames per second that show changes of the settings
-static const double MEMORY_RETRY = 5;   // seconds until the next try to open images that found no memory
-static const double PATIENCE = 1;    // seconds without interest from the compositor until the images go
+static const double SECONDS_TO_KEEP_IMAGES_FOR_MORE_CHANGES = 1;
+static const double FRAMES_PER_SECOND_OF_CHANGES = 30;
+static const double SECONDS_BETWEEN_TRIES_FOR_MEMORY = 5;
+static const double SECONDS_UNTIL_IGNORED_BY_COMPOSITOR = 1;
 
 static double seconds_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
 
-// ---- images
-
 static void close_images(struct monitor *m) {
-    if (!m->open) return;
-    m->gpu_ms = monitor_gpu_ms(m);
+    if (!m->has_images) return;
+    m->gpu_ms_of_closed_images = monitor_gpu_ms(m);
     vk_close_output(&m->out);
     m->scene->type->stop(m->scene);
-    m->open = false;
+    m->has_images = false;
 }
 
 static void image_size(const struct monitor *m, uint32_t *w, uint32_t *h) {
-    // Without a viewport the compositor takes one pixel for each unit of its layout.
-    *w = m->viewport ? fmax(1, round(m->w * m->info.scale)) : m->logical_w;
-    *h = m->viewport ? fmax(1, round(m->h * m->info.scale)) : m->logical_h;
+    bool compositor_can_scale = m->viewport;
+    *w = compositor_can_scale ? fmax(1, round(m->seen_w * m->configured.scale)) : m->logical_w;
+    *h = compositor_can_scale ? fmax(1, round(m->seen_h * m->configured.scale)) : m->logical_h;
 }
 
-static bool open_images(struct monitor *m) {
+static enough_memory open_images(struct monitor *m) {
     uint32_t w, h;
     image_size(m, &w, &h);
     if (m->viewport) wp_viewport_set_destination(m->viewport, m->logical_w, m->logical_h);
@@ -49,12 +47,10 @@ static bool open_images(struct monitor *m) {
         vk_close_output(&m->out);
         return false;
     }
-    m->open = true;
-    m->misfit = false;
+    m->has_images = true;
+    m->images_have_wrong_size = false;
     return true;
 }
-
-// ---- surface
 
 static void on_configure(void *data, struct zwlr_layer_surface_v1 *layer, uint32_t serial, uint32_t w, uint32_t h) {
     struct monitor *m = data;
@@ -62,12 +58,12 @@ static void on_configure(void *data, struct zwlr_layer_surface_v1 *layer, uint32
     if (m->logical_w == w && m->logical_h == h) return;
     m->logical_w = w;
     m->logical_h = h;
-    m->dirty = m->misfit = true;
+    m->needs_a_frame = m->images_have_wrong_size = true;
 }
 
 static void forget_callback(struct monitor *m) {
-    if (m->shown) wl_callback_destroy(m->shown);
-    m->shown = NULL;
+    if (m->frame_callback) wl_callback_destroy(m->frame_callback);
+    m->frame_callback = NULL;
 }
 
 static void destroy_surface(struct monitor *m) {
@@ -92,7 +88,7 @@ static void create_surface(struct monitor *m) {
     zwlr_layer_surface_v1_set_anchor(m->layer, 15);
     zwlr_layer_surface_v1_set_exclusive_zone(m->layer, -1);
     zwlr_layer_surface_v1_add_listener(m->layer, &layer_listener, m);
-    if (desktop.viewporter) m->viewport = wp_viewporter_get_viewport(desktop.viewporter, m->surface);
+    if (desktop.viewporter_or_null) m->viewport = wp_viewporter_get_viewport(desktop.viewporter_or_null, m->surface);
     struct wl_region *none = wl_compositor_create_region(desktop.compositor), *all = wl_compositor_create_region(desktop.compositor);
     wl_region_add(all, 0, 0, 1 << 20, 1 << 20);
     wl_surface_set_input_region(m->surface, none);
@@ -101,19 +97,17 @@ static void create_surface(struct monitor *m) {
     wl_region_destroy(all);
     wl_surface_commit(m->surface);
     m->out = (struct output){.surface = vk_surface(desktop.display, m->surface)};
-    m->dirty = true;                 // also when covered, so that the monitor is never without a picture
-    m->asleep = false;
+    m->needs_a_frame = true;
+    m->ignored_by_compositor = false;
 }
 
 static void on_shown(void *data, struct wl_callback *callback, uint32_t time) {
     struct monitor *m = data;
     wl_callback_destroy(callback);
-    m->shown = NULL;
-    m->asleep = false;
+    m->frame_callback = NULL;
+    m->ignored_by_compositor = false;
 }
 static const struct wl_callback_listener shown_listener = {on_shown};
-
-// ---- output
 
 static void on_geometry(void *data, struct wl_output *o, int x, int y, int width_mm, int height_mm, int subpixel, const char *make, const char *model, int transform) {
     ((struct monitor *)data)->transform = transform;
@@ -131,10 +125,10 @@ static void on_done(void *data, struct wl_output *o) {
     struct monitor *m = data;
     bool turned = m->transform & 1;
     int w = turned ? m->mode_h : m->mode_w, h = turned ? m->mode_w : m->mode_h;
-    if (w != m->w || h != m->h) m->dirty = m->misfit = true;
-    m->w = w;
-    m->h = h;
-    m->fresh = true;
+    if (w != m->seen_w || h != m->seen_h) m->needs_a_frame = m->images_have_wrong_size = true;
+    m->seen_w = w;
+    m->seen_h = h;
+    m->needs_apply = true;
 }
 
 static void on_scale(void *data, struct wl_output *o, int factor) {}
@@ -147,8 +141,8 @@ static const struct wl_output_listener output_listener = {on_geometry, on_mode, 
 
 struct monitor *monitor_add(struct wl_registry *registry, uint32_t id, uint32_t version) {
     struct monitor *m = calloc(1, sizeof *m), **end = &monitors;
-    m->id = id;
-    m->gpu_ms = -1;
+    m->global_id = id;
+    m->gpu_ms_of_closed_images = GPU_TIME_UNKNOWN;
     m->cover = COVER_UNKNOWN;
     snprintf(m->name, sizeof m->name, "output-%u", id);
     m->output = wl_registry_bind(registry, id, &wl_output_interface, version < 4 ? version : 4);
@@ -157,14 +151,12 @@ struct monitor *monitor_add(struct wl_registry *registry, uint32_t id, uint32_t 
     return *end = m;
 }
 
-// ---- opening scenes
-
 struct opening {
     struct opening *next;
-    struct monitor *monitor;         // NULL: nobody wants the scene any more
+    struct monitor *monitor_or_null_when_abandoned;
     char name[PATH_MAX];
     bool is_fallback;
-    struct scene_info declared, info;
+    struct scene_info declared, configured;
     struct scene *scene;
     char error[4096];
     atomic_bool done;
@@ -183,21 +175,22 @@ static void *open_scene(void *data) {
     struct opening *o = data;
     struct crash_handler_stack stack;
     crash_enter_thread(&stack);
-    o->scene = engine(o->info.engine)->open(&o->info, o->error, sizeof o->error);
+    o->scene = engine(o->configured.engine)->open(&o->configured, o->error, sizeof o->error);
     crash_leave_thread();
     o->done = true;
-    eventfd_write(desktop.loaded, 1);
+    eventfd_write(desktop.event_scene_has_opened, 1);
     return NULL;
 }
 
-static bool user_values(struct scene_info *info, char *error, size_t size) {
+static bool take_values_of_user(struct scene_info *info, char *error, size_t size) {
     if (!config_scene(&desktop.config, info, error, size)) return false;
-    if (!strcmp(info->engine, "terrain")) info->scale = 1;     // its lines are one pixel wide
+    bool lines_are_one_pixel_wide = !strcmp(info->engine, "terrain");
+    if (lines_are_one_pixel_wide) info->scale = 1;
     return true;
 }
 
 static const char *chosen(const struct monitor *m) {
-    return m->list.count ? m->list.scenes[m->list.order[m->list.at]] : "terrain";
+    return m->list.count ? playlist_chosen(&m->list) : "terrain";
 }
 
 static size_t add_suspect(char *names, size_t size, size_t length, const char *name) {
@@ -209,37 +202,36 @@ static void name_suspects(void) {
     char names[8192] = "";
     size_t n = 0;
     for (const struct monitor *m = monitors; m; m = m->next_monitor) {
-        n = add_suspect(names, sizeof names, n, m->on_screen);
-        if (m->ready) n = add_suspect(names, sizeof names, n, m->ready->name);
+        n = add_suspect(names, sizeof names, n, m->name_on_screen);
+        if (m->opened_and_waiting) n = add_suspect(names, sizeof names, n, m->opened_and_waiting->name);
     }
     for (const struct opening *o = openings; o; o = o->next) n = add_suspect(names, sizeof names, n, o->name);
     crash_name_suspects(names);
 }
 
 static void abandon_opening(struct monitor *m) {
-    if (m->opening) m->opening->monitor = NULL;
+    if (m->opening) m->opening->monitor_or_null_when_abandoned = NULL;
     m->opening = NULL;
-    m->again = false;
+    m->load_again_when_opened = false;
 }
 
 static bool may_abandon_opening(void) {
     int abandoned = 0;
-    for (const struct opening *o = openings; o; o = o->next) abandoned += !o->monitor;
+    for (const struct opening *o = openings; o; o = o->next) abandoned += !o->monitor_or_null_when_abandoned;
     return abandoned < MOST_ABANDONED_OPENINGS;
 }
 
-// Lets a thread open a scene. Returns false with m->error when that cannot work.
-static bool begin(struct monitor *m, const char *name, bool is_fallback) {
+static bool begin_opening(struct monitor *m, const char *name, bool is_fallback) {
     struct opening *o = calloc(1, sizeof *o);
-    o->monitor = m;
+    o->monitor_or_null_when_abandoned = m;
     o->is_fallback = is_fallback;
     snprintf(o->name, sizeof o->name, "%s", name);
     bool ok = scene_find(name, &o->declared, o->error, sizeof o->error);
-    if (!is_fallback) snprintf(m->tried_dir, sizeof m->tried_dir, "%s", o->declared.dir);
-    o->info = o->declared;
-    ok = ok && user_values(&o->info, o->error, sizeof o->error);
-    if (ok && !engine(o->info.engine)) {
-        snprintf(o->error, sizeof o->error, "%s: this program has no engine \"%s\"", name, o->info.engine);
+    if (!is_fallback) snprintf(m->dir_tried, sizeof m->dir_tried, "%s", o->declared.dir);
+    o->configured = o->declared;
+    ok = ok && take_values_of_user(&o->configured, o->error, sizeof o->error);
+    if (ok && !engine(o->configured.engine)) {
+        snprintf(o->error, sizeof o->error, "%s: this program has no engine \"%s\"", name, o->configured.engine);
         ok = false;
     }
     if (ok && crash_blames(name)) {
@@ -265,44 +257,39 @@ static bool begin(struct monitor *m, const char *name, bool is_fallback) {
     return true;
 }
 
-static void move_in_list(struct playlist *l, int by);
-
-// Opens the chosen scene, or the next one of the list that can be opened.
-static void load(struct monitor *m) {
-    if (m->opening && !may_abandon_opening()) { m->again = true; return; }
+static void open_chosen(struct monitor *m) {
+    if (m->opening && !may_abandon_opening()) { m->load_again_when_opened = true; return; }
     abandon_opening(m);
-    if (!m->failures) *m->error = 0;
-    while (m->failures <= m->list.count) {
-        // After the whole list has failed, something has to be on the screen.
-        bool last = m->failures == m->list.count;
-        if (last && m->scene) return;
-        const char *name = last ? "terrain" : chosen(m);
-        if (!last) snprintf(m->tried, sizeof m->tried, "%s", name);
-        if (begin(m, name, last)) return;
-        m->failures++;
-        if (m->failures < m->list.count) move_in_list(&m->list, 1);
+    if (!m->failures_in_a_row) *m->error = 0;
+    while (m->failures_in_a_row <= m->list.count) {
+        bool all_failed = m->failures_in_a_row == m->list.count;
+        if (all_failed && m->scene) return;
+        const char *name = all_failed ? "terrain" : chosen(m);
+        if (!all_failed) snprintf(m->name_tried, sizeof m->name_tried, "%s", name);
+        if (begin_opening(m, name, all_failed)) return;
+        m->failures_in_a_row++;
+        if (m->failures_in_a_row < m->list.count) playlist_move(&m->list, 1);
     }
 }
 
 static void configure(struct monitor *m, const struct scene_info *info) {
-    if (!memcmp(info, &m->info, sizeof *info)) return;
-    if (info->scale != m->info.scale) m->misfit = true;
-    m->info = *info;
+    if (!memcmp(info, &m->configured, sizeof *info)) return;
+    if (info->scale != m->configured.scale) m->images_have_wrong_size = true;
+    m->configured = *info;
     m->scene->type->configure(m->scene, info);
-    m->dirty = true;
-    m->keep = seconds_now() + LINGER;
+    m->needs_a_frame = true;
+    m->keep_images_until = seconds_now() + SECONDS_TO_KEEP_IMAGES_FOR_MORE_CHANGES;
 }
 
-// Takes over the settings of the scene on screen.
-static void apply_scene(struct monitor *m) {
+static void apply_settings_of_scene(struct monitor *m) {
     if (!m->scene) return;
     struct scene_info info = m->declared;
-    char ignored[256];               // the config was checked against a newer scene.toml, which will be opened soon
-    if (user_values(&info, ignored, sizeof ignored)) configure(m, &info);
+    char error_of_a_newer_scene_that_opens_soon[256];
+    if (take_values_of_user(&info, error_of_a_newer_scene_that_opens_soon, sizeof error_of_a_newer_scene_that_opens_soon)) configure(m, &info);
     double fps = config_fps(&desktop.config, m->name, &m->declared);
-    if (fps != m->fps) m->next = 0;
+    if (fps != m->fps) m->next_frame_at = 0;
     m->fps = fps;
-    m->speed = config_speed(&desktop.config, m->info.id);
+    m->speed = config_speed(&desktop.config, m->configured.id);
 }
 
 static void throw_away(struct opening *o) {
@@ -310,193 +297,145 @@ static void throw_away(struct opening *o) {
     free(o);
 }
 
-static void drop_ready_scene(struct monitor *m) {
-    if (m->ready) throw_away(m->ready);
-    m->ready = NULL;
+static void drop_waiting_scene(struct monitor *m) {
+    if (m->opened_and_waiting) throw_away(m->opened_and_waiting);
+    m->opened_and_waiting = NULL;
 }
 
 static void drop_scene(struct monitor *m) {
     if (!m->scene) return;
     close_images(m);
-    m->gpu_ms = -1;
+    m->gpu_ms_of_closed_images = GPU_TIME_UNKNOWN;
     m->scene->type->close(m->scene);
     m->scene = NULL;
-    *m->on_screen = 0;
+    *m->name_on_screen = 0;
 }
 
 static void drop_all_scenes(struct monitor *m) {
     abandon_opening(m);
-    drop_ready_scene(m);
+    drop_waiting_scene(m);
     drop_scene(m);
     name_suspects();
 }
 
-// Puts the scene that has finished opening on the screen. The images are closed.
-static void swap(struct monitor *m) {
-    struct opening *o = m->ready;
-    m->ready = NULL;
-    bool edited = m->scene && !strcmp(m->on_screen, o->name);
+static void show_opened_scene(struct monitor *m) {
+    struct opening *o = m->opened_and_waiting;
+    m->opened_and_waiting = NULL;
+    bool edited = m->scene && !strcmp(m->name_on_screen, o->name);
     drop_scene(m);
     m->scene = o->scene;
     m->declared = o->declared;
-    m->info = o->info;
-    snprintf(m->on_screen, sizeof m->on_screen, "%s", o->name);
-    if (!edited) m->seconds = 0;
-    m->frames = 0;
-    if (!o->is_fallback) m->failures = 0;
-    m->dirty = true;
-    m->next = 0;
-    m->keep = seconds_now() + LINGER;
-    apply_scene(m);
+    m->configured = o->configured;
+    snprintf(m->name_on_screen, sizeof m->name_on_screen, "%s", o->name);
+    if (!edited) m->animation_seconds = 0;
+    m->frames_of_scene = 0;
+    if (!o->is_fallback) m->failures_in_a_row = 0;
+    m->needs_a_frame = true;
+    m->next_frame_at = 0;
+    m->keep_images_until = seconds_now() + SECONDS_TO_KEEP_IMAGES_FOR_MORE_CHANGES;
+    apply_settings_of_scene(m);
     free(o);
     name_suspects();
-    fprintf(stderr, "%s: %s\n", m->name, m->on_screen);
+    fprintf(stderr, "%s: %s\n", m->name, m->name_on_screen);
 }
 
-void monitor_finish(void) {
-    eventfd_read(desktop.loaded, &(eventfd_t){0});
+void monitor_take_opened_scenes(void) {
+    eventfd_read(desktop.event_scene_has_opened, &(eventfd_t){0});
     for (struct opening **at = &openings; *at;) {
         struct opening *o = *at;
         if (!o->done) { at = &o->next; continue; }
         *at = o->next;
-        struct monitor *m = o->monitor;
+        struct monitor *m = o->monitor_or_null_when_abandoned;
         if (m) m->opening = NULL;
         if (!m) throw_away(o);
-        else if (m->again) {
+        else if (m->load_again_when_opened) {
             throw_away(o);
-            load(m);
+            open_chosen(m);
         } else if (o->scene) {
-            drop_ready_scene(m);
-            m->ready = o;
+            drop_waiting_scene(m);
+            m->opened_and_waiting = o;
         } else {
             snprintf(m->error, sizeof m->error, "%s", o->error);
             fprintf(stderr, "%s: %s\n", m->name, m->error);
             free(o);
-            if (++m->failures < m->list.count) move_in_list(&m->list, 1);
-            load(m);
+            if (++m->failures_in_a_row < m->list.count) playlist_move(&m->list, 1);
+            open_chosen(m);
         }
     }
     name_suspects();
 }
 
-bool monitor_busy(void) {
+bool monitor_any_opens_a_scene(void) {
     for (const struct monitor *m = monitors; m; m = m->next_monitor)
-        if (m->opening || m->ready) return true;
+        if (m->opening || m->opened_and_waiting) return true;
     return false;
 }
 
-// ---- playlist
-
-static void shuffle(struct playlist *l) {
-    for (int i = l->count - 1; i > 0; i--) {
-        int k = arc4random_uniform(i + 1), t = l->order[i];
-        l->order[i] = l->order[k];
-        l->order[k] = t;
-    }
-}
-
-static void move_in_list(struct playlist *l, int by) {
-    if (!l->count) return;
-    l->at += by;
-    if (l->at < 0) l->at = l->count - 1;
-    if (l->at < l->count) return;
-    l->at = 0;
-    if (!l->shuffle || l->count < 2) return;
-    int last = l->order[l->count - 1];
-    do shuffle(l); while (*l->order == last);
-}
-
-static void free_list(struct playlist *l) {
-    for (char **s = l->scenes; s && *s; s++) free(*s);
-    free(l->scenes);
-    free(l->order);
-}
-
-// Goes on at the scene on screen when the new list has it. Takes over `scenes`.
-static void set_list(struct playlist *l, char **scenes, bool random, const char *on_screen) {
-    struct playlist new = {.scenes = scenes, .shuffle = random};
-    while (scenes[new.count]) new.count++;
-    bool same = new.count == l->count && random == l->shuffle;
-    for (int i = 0; same && i < new.count; i++) same = !strcmp(scenes[i], l->scenes[i]);
-    if (same && l->scenes) { free_list(&new); return; }
-    new.order = calloc(new.count + 1, sizeof *new.order);
-    for (int i = 0; i < new.count; i++) new.order[i] = i;
-    if (random) shuffle(&new);
-    for (int i = 0; i < new.count; i++)
-        if (!strcmp(scenes[new.order[i]], on_screen)) { new.at = i; break; }
-    free_list(l);
-    *l = new;
-}
-
 static void start_chosen(struct monitor *m) {
-    m->failures = 0;
-    m->counted = 0;
-    m->since = seconds_now();
-    load(m);
+    m->failures_in_a_row = 0;
+    m->counted_before = 0;
+    m->counts_since = seconds_now();
+    open_chosen(m);
 }
 
 void monitor_step(struct monitor *m, int by) {
     if (!m->enabled || m->list.count < 2) return;
-    move_in_list(&m->list, by);
+    playlist_move(&m->list, by);
     start_chosen(m);
 }
 
 bool monitor_show(struct monitor *m, const char *name) {
-    for (int i = 0; m->enabled && i < m->list.count; i++)
-        if (!strcmp(m->list.scenes[m->list.order[i]], name)) {
-            m->list.at = i;
-            start_chosen(m);
-            return true;
-        }
-    return false;
+    if (!m->enabled || !playlist_choose(&m->list, name)) return false;
+    start_chosen(m);
+    return true;
 }
 
 bool monitor_visible(const struct monitor *m) {
-    return !m->asleep && !(m->pause == PAUSE_COVERED && m->cover > COVER_NONE) && !(m->pause == PAUSE_FULLSCREEN && m->cover == COVER_FULLSCREEN);
+    return !m->ignored_by_compositor && !(m->pause == PAUSE_COVERED && m->cover > COVER_NONE) && !(m->pause == PAUSE_FULLSCREEN && m->cover == COVER_FULLSCREEN);
 }
 
-// Shows the next scene of the list when its time has come. Returns when that will be; only visible time counts.
-static double rotate(struct monitor *m, double now) {
-    bool counting = m->list.count > 1 && m->every > 0 && m->scene && monitor_visible(m) && !desktop.paused;
-    if (m->counting && !counting) m->counted += now - m->since;
-    if (counting && !m->counting) m->since = now;
-    m->counting = counting;
+static double move_when_time_has_come(struct monitor *m, double now) {
+    bool counting = m->list.count > 1 && m->every > 0 && m->scene && monitor_visible(m) && !desktop.paused_by_request;
+    if (m->counts_time_to_next_scene && !counting) m->counted_before += now - m->counts_since;
+    if (counting && !m->counts_time_to_next_scene) m->counts_since = now;
+    m->counts_time_to_next_scene = counting;
     if (!counting) return INFINITY;
-    if (now >= m->since + m->every - m->counted) monitor_step(m, 1);
-    return m->since + m->every - m->counted;
+    if (now >= m->counts_since + m->every - m->counted_before) monitor_step(m, 1);
+    return m->counts_since + m->every - m->counted_before;
 }
 
-// ---- settings
+static void stay_with_scene_on_screen(struct monitor *m) {
+    abandon_opening(m);
+    drop_waiting_scene(m);
+    *m->error = 0;
+    snprintf(m->name_tried, sizeof m->name_tried, "%s", m->name_on_screen);
+}
 
-void monitor_apply(struct monitor *m, bool reopen) {
-    if (!m->w) return;               // the compositor has not described it yet
+void monitor_apply(struct monitor *m, bool even_the_same_scene) {
+    bool is_described = m->seen_w;
+    if (!is_described) return;
     struct monitor_settings s = config_monitor(&desktop.config, m->name);
-    m->fresh = false;
-    set_list(&m->list, s.scenes, s.shuffle, m->on_screen);
+    m->needs_apply = false;
+    playlist_replace(&m->list, s.scenes, s.shuffle, m->name_on_screen);
     m->every = s.every;
     m->pause = s.pause;
     m->enabled = s.enabled;
-    reopen |= m->changed || m->failures;
-    m->changed = false;
+    bool reopen = even_the_same_scene || m->scene_files_changed || m->failures_in_a_row;
+    m->scene_files_changed = false;
     if (!m->enabled) {
         destroy_surface(m);
         drop_all_scenes(m);
-        m->failures = 0;
-        *m->tried = *m->error = 0;
+        m->failures_in_a_row = 0;
+        *m->name_tried = *m->error = 0;
         return;
     }
     if (!m->surface) create_surface(m);
-    if (reopen || strcmp(chosen(m), m->tried)) {
-        m->failures = 0;
-        if (reopen || strcmp(chosen(m), m->on_screen)) load(m);
-        else {                       // back to the scene on screen, before another one was ready
-            abandon_opening(m);
-            drop_ready_scene(m);
-            *m->error = 0;
-            snprintf(m->tried, sizeof m->tried, "%s", m->on_screen);
-        }
+    if (reopen || strcmp(chosen(m), m->name_tried)) {
+        m->failures_in_a_row = 0;
+        if (reopen || strcmp(chosen(m), m->name_on_screen)) open_chosen(m);
+        else stay_with_scene_on_screen(m);
     }
-    apply_scene(m);
+    apply_settings_of_scene(m);
 }
 
 void monitor_remove(struct monitor *m) {
@@ -505,99 +444,97 @@ void monitor_remove(struct monitor *m) {
     *at = m->next_monitor;
     destroy_surface(m);
     drop_all_scenes(m);
-    free_list(&m->list);
+    playlist_free(&m->list);
     if (wl_output_get_version(m->output) >= WL_OUTPUT_RELEASE_SINCE_VERSION) wl_output_release(m->output);
     else wl_output_destroy(m->output);
     free(m);
 }
 
 void monitor_watch(struct monitor *m, struct watcher *w) {
-    if (m->scene) watch_directory(w, m->info.dir, &m->changed);
-    if (*m->tried_dir && (!m->scene || strcmp(m->tried_dir, m->info.dir))) watch_directory(w, m->tried_dir, &m->changed);
+    if (m->scene) watch_directory(w, m->configured.dir, &m->scene_files_changed);
+    if (*m->dir_tried && (!m->scene || strcmp(m->dir_tried, m->configured.dir))) watch_directory(w, m->dir_tried, &m->scene_files_changed);
 }
-
-// ---- drawing
 
 double monitor_rate(const struct monitor *m) { return m->refresh > 0 ? fmin(m->fps, m->refresh) : m->fps; }
 
-// Ticks are multiples of the period, so that monitors with the same rate wake the daemon up together.
-static double tick_after(double now, double rate) { return (floor(now * rate + 1e-6) + 1) / rate; }
+static double common_tick_after(double now, double rate) { return (floor(now * rate + 1e-6) + 1) / rate; }
 
-static bool is_moving(const struct monitor *m) { return m->scene && monitor_rate(m) > 0 && monitor_visible(m) && !desktop.paused; }
+static bool is_moving(const struct monitor *m) { return m->scene && monitor_rate(m) > 0 && monitor_visible(m) && !desktop.paused_by_request; }
 
 static const char OUT_OF_MEMORY[] = "not enough GPU memory for the wallpaper, the last picture stays";
 
 static void draw(struct monitor *m, double now, bool moving) {
-    if (!m->open) {
+    if (!m->has_images) {
         bool was_out_of_memory = m->out_of_memory;
         m->out_of_memory = !open_images(m);
         if (m->out_of_memory) {
-            m->next = now + MEMORY_RETRY;
+            m->next_frame_at = now + SECONDS_BETWEEN_TRIES_FOR_MEMORY;
             if (!was_out_of_memory) fprintf(stderr, "%s: %s\n", m->name, OUT_OF_MEMORY);
             return;
         }
     }
     double rate = monitor_rate(m);
-    m->next = tick_after(now, moving ? rate : RATE_OF_CHANGES);
+    m->next_frame_at = common_tick_after(now, moving ? rate : FRAMES_PER_SECOND_OF_CHANGES);
     int image = vk_acquire(&m->out);
-    if (image < 0) return;
-    // Time comes from the frames, so a wallpaper that was hidden goes on where it stopped.
-    double step = moving && m->frames && !m->between_ticks ? m->speed / rate : 0;
-    m->between_ticks = false;
-    m->seconds += step;
-    m->drawn = now;
-    m->shown = wl_surface_frame(m->surface);
-    wl_callback_add_listener(m->shown, &shown_listener, m);
-    m->scene->type->frame(m->scene, image, &(struct moment){m->seconds, step, rate > 0 ? rate : 30, m->frames++});
+    if (image == NO_IMAGE) return;
+    double step = moving && m->frames_of_scene && !m->next_frame_keeps_the_time ? m->speed / rate : 0;
+    m->next_frame_keeps_the_time = false;
+    m->animation_seconds += step;
+    m->last_frame_at = now;
+    m->frame_callback = wl_surface_frame(m->surface);
+    wl_callback_add_listener(m->frame_callback, &shown_listener, m);
+    m->scene->type->frame(m->scene, image, &(struct moment){m->animation_seconds, step, rate > 0 ? rate : 30, m->frames_of_scene++});
     vk_submit(&m->out, image);
-    m->dirty = m->out.out_of_date;
-    // At the full rate of the monitor, the compositor sets the pace.
-    if (moving && m->refresh > 0 && rate >= m->refresh * 0.98) m->next = now;
+    m->needs_a_frame = m->out.out_of_date;
+    bool compositor_sets_the_pace = moving && m->refresh > 0 && rate >= m->refresh * 0.98;
+    if (compositor_sets_the_pace) m->next_frame_at = now;
 }
 
-double monitor_update(struct monitor *m, double now, bool *events) {
-    double rotation = rotate(m, now);
-    if (m->open && m->out.out_of_date) {
+static double ignored_from(const struct monitor *m) { return m->last_frame_at + SECONDS_UNTIL_IGNORED_BY_COMPOSITOR; }
+static bool last_frame_may_not_be_on_screen(const struct monitor *m, double now) { return m->frame_callback && now < ignored_from(m); }
+static void forget_callback_that_was_never_committed(struct monitor *m) { forget_callback(m); }
+
+double monitor_update(struct monitor *m, double now, bool *waits_for_compositor) {
+    double rotation = move_when_time_has_come(m, now);
+    if (m->has_images && m->out.out_of_date) {
         close_images(m);
-        forget_callback(m);          // a present that failed never committed it
+        forget_callback_that_was_never_committed(m);
     }
     bool moving = is_moving(m);
-    if (m->open && (m->ready || m->misfit || m->out.suboptimal || m->asleep || (!moving && !m->dirty && now >= m->keep))) {
-        // Hyprland 0.57 can stop updating the surface for good when a new swapchain replaces one whose last frame is not
-        // on the screen yet.
-        if (m->shown && now < m->drawn + PATIENCE) {
-            *events = true;
-            return m->drawn + PATIENCE;
+    if (m->has_images && (m->opened_and_waiting || m->images_have_wrong_size || m->out.suboptimal || m->ignored_by_compositor || (!moving && !m->needs_a_frame && now >= m->keep_images_until))) {
+        if (last_frame_may_not_be_on_screen(m, now)) {
+            *waits_for_compositor = true;
+            return ignored_from(m);
         }
         close_images(m);
     }
-    if (m->ready) {
-        swap(m);
+    if (m->opened_and_waiting) {
+        show_opened_scene(m);
         moving = is_moving(m);
     }
     if (!m->scene || !m->logical_w) return rotation;
 
-    if (moving && m->dirty && !m->out_of_memory && m->next > now + 3 / RATE_OF_CHANGES) {
-        m->next = tick_after(now, RATE_OF_CHANGES);
-        m->between_ticks = true;
+    if (moving && m->needs_a_frame && !m->out_of_memory && m->next_frame_at > now + 3 / FRAMES_PER_SECOND_OF_CHANGES) {
+        m->next_frame_at = common_tick_after(now, FRAMES_PER_SECOND_OF_CHANGES);
+        m->next_frame_keeps_the_time = true;
     }
-    if (!moving && !m->dirty) m->next = 0;
-    else if (now >= m->next && !m->shown) draw(m, now, moving);
-    if (!moving && !m->dirty) return m->open ? fmin(rotation, m->keep) : rotation;
-    if (now < m->next) return fmin(rotation, m->next);
-    *events = true;                  // the frame is due, but the compositor has not shown the last one yet
-    if (!m->open) return INFINITY;
-    m->asleep = now >= m->drawn + PATIENCE;
-    return m->asleep ? now : fmin(rotation, m->drawn + PATIENCE);
+    if (!moving && !m->needs_a_frame) m->next_frame_at = 0;
+    else if (now >= m->next_frame_at && !m->frame_callback) draw(m, now, moving);
+    if (!moving && !m->needs_a_frame) return m->has_images ? fmin(rotation, m->keep_images_until) : rotation;
+    if (now < m->next_frame_at) return fmin(rotation, m->next_frame_at);
+    *waits_for_compositor = true;
+    if (!m->has_images) return INFINITY;
+    m->ignored_by_compositor = now >= ignored_from(m);
+    return m->ignored_by_compositor ? now : fmin(rotation, ignored_from(m));
 }
 
 const char *monitor_state(const struct monitor *m) {
-    return !m->enabled ? "disabled" : desktop.paused ? "paused" : !(m->fps > 0) && m->scene ? "still" : monitor_visible(m) ? "running" : "covered";
+    return !m->enabled ? "disabled" : desktop.paused_by_request ? "paused" : !(m->fps > 0) && m->scene ? "still" : monitor_visible(m) ? "running" : "covered";
 }
 
 const char *monitor_error(const struct monitor *m) { return !*m->error && m->out_of_memory ? OUT_OF_MEMORY : m->error; }
 
 double monitor_gpu_ms(struct monitor *m) {
-    double ms = m->open ? vk_gpu_ms(&m->out) : -1;
-    return ms < 0 ? m->gpu_ms : ms;
+    double ms = m->has_images ? vk_gpu_ms(&m->out) : GPU_TIME_UNKNOWN;
+    return ms == GPU_TIME_UNKNOWN ? m->gpu_ms_of_closed_images : ms;
 }

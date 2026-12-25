@@ -7,6 +7,26 @@ so this is where to look when something seems pointless. Each entry starts with 
 
 - `hypr_ask`: Hyprland sends frame callbacks to a layer that windows cover completely, too. So the daemon has to ask what
   covers a monitor.
+- `last_frame_may_not_be_on_screen`: Hyprland 0.57 can stop updating a surface for good when a new swapchain replaces one
+  whose last frame is not on the screen yet. So the images stay until the frame callback has come.
+- `forget_callback_that_was_never_committed`: the driver commits the surface when it presents. A present that failed did not
+  commit the callback either, so it will never come.
+- `ignored_by_compositor`: a compositor sends no frame callbacks to a surface that nobody can see, for example on a monitor
+  that is off. That is the only sign of it outside of Hyprland.
+- `needs_a_frame` in `create_surface`: also a covered monitor gets one picture, so that it is never without one when a window
+  moves away.
+- `compositor_can_scale`: without a viewport a compositor takes one pixel of the image for each unit of its layout.
+- `animation_seconds` adds up the frames that were drawn instead of reading the clock, so a wallpaper that was hidden goes on
+  where it stopped.
+- `common_tick_after`: ticks are multiples of the period, so that monitors with the same rate wake the daemon up together.
+- `exit_without_handlers_of_the_driver`: the exit handlers of a graphics driver may hang after a lost device, or while a
+  thread still compiles in the driver.
+- `block_quit_signals_also_in_later_threads`: threads inherit the mask, so a signal interrupts only the `ppoll` that allows it.
+- `driver_has_read_events_for_us`: the Vulkan driver reads from the same Wayland connection.
+- `compositor_can_wait_for_the_next_frame`: an event that is not urgent is read together with the next frame, because each
+  wakeup costs more than reading it.
+- `SECONDS_FOR_EDITORS_TO_FINISH`: editors change a file in several steps.
+- `SECONDS_TO_KEEP_IMAGES_FOR_MORE_CHANGES`: a slider sends many changes, and new images for each one would be slow.
 - `hypr_find`: `HYPRLAND_INSTANCE_SIGNATURE` is not enough, because tmux and systemd can hand on the one of a dead session.
   The process at the other end of the Wayland socket is the right Hyprland.
 - `never_changes_the_cover`: these events come often, for example with every new title of a terminal. An event that is cut
