@@ -44,8 +44,9 @@ fn run(dirs: &Dirs, command: Command) -> Result<ExitCode> {
             let width = list.scenes.iter().map(|scene| scene.id.len()).max().unwrap_or(0);
             for scene in &list.scenes {
                 let about = scene.description.as_ref().unwrap_or(&scene.name);
-                let own = if scene.user { "  (yours)" } else { "" };
-                print(&format!("{:width$}  {about}{own}\n", scene.id));
+                let own = if scene.user { "yours, " } else { "" };
+                let license = license(scene.license.as_deref());
+                print(&format!("{:width$}  {about}  ({own}license: {license})\n", scene.id));
             }
             for broken in &list.broken {
                 eprintln!("error: {}: {}", broken.id, broken.error);
@@ -135,7 +136,8 @@ fn run(dirs: &Dirs, command: Command) -> Result<ExitCode> {
                 print_json(&check);
             } else {
                 print_check(&check);
-                if let Some(scale) = check.scale.filter(|scale| *scale < scene.scale) {
+                let current = Config::load(dirs)?.scene_settings(None, &scene).scale;
+                if let Some(scale) = check.scale.filter(|scale| *scale < current) {
                     print(&format!("make it cheaper: boardmarked set scenes.{}.scale {scale}\n", scene.id));
                 }
             }
@@ -164,27 +166,31 @@ fn import(dirs: &Dirs, options: cli::Import) -> Result<ExitCode> {
         );
         return Ok(ExitCode::SUCCESS);
     }
-    let name = options.name.as_deref();
-    let shaders = match options.source.as_deref() {
-        None => shadertoy::load(dirs, &clipboard()?, name)?,
+    let text = match options.source.as_deref() {
+        None => clipboard()?,
         Some("-") => {
             if io::stdin().is_terminal() {
                 eprintln!("Paste the shader and end it with Ctrl+D.");
             }
             let mut text = String::new();
             io::stdin().read_to_string(&mut text).map_err(|error| Error::new(format!("cannot read stdin: {error}")))?;
-            shadertoy::load(dirs, &text, name)?
+            text
         }
-        Some(source) => shadertoy::load(dirs, source, name)?,
+        Some(source) => source.to_owned(),
     };
-    let imports = actions::import(dirs, &shaders)?;
+    let imports = actions::import(dirs, &text, options.name.as_deref(), options.replace)?;
     let works = imports.iter().all(|import| import.check.as_ref().is_none_or(|check| check.ok));
     if options.json.json {
         print_json(&imports);
     } else {
         for import in &imports {
             let scene = &import.scene;
-            print(&format!("{}  {}\nlicense: {}\n", scene.id, scene.dir.display(), scene.license));
+            print(&format!("{}  {}\n", scene.id, scene.dir.display()));
+            if scene.existing {
+                print("already imported, nothing changed; --replace gets it again and drops your changes\n");
+                continue;
+            }
+            print(&format!("license: {}\n", license(scene.license.as_deref())));
             for note in &scene.notes {
                 print(&format!("note: {note}\n"));
             }
@@ -281,12 +287,11 @@ fn print_status(status: &Status) -> Result<ExitCode> {
 
 fn print_scene(scene: &Scene, settings: &boardmarked::config::SceneSettings) {
     let mut text = format!("{}  {}\n", scene.id, scene.name);
-    let source = scene.source.as_ref();
     for (label, value) in [
-        ("", scene.description.as_ref()),
-        ("author: ", scene.author.as_ref()),
-        ("license: ", scene.license.as_ref()),
-        ("source: ", source),
+        ("", scene.description.as_deref()),
+        ("author: ", scene.author.as_deref()),
+        ("license: ", Some(license(scene.license.as_deref()))),
+        ("source: ", scene.source.as_deref()),
     ] {
         if let Some(value) = value {
             text += &format!("{label}{value}\n");
@@ -306,6 +311,10 @@ fn print_scene(scene: &Scene, settings: &boardmarked::config::SceneSettings) {
         text += &format!("{prefix}.params.{} = {value}  # {}\n", param.name, about(param));
     }
     print(&text);
+}
+
+fn license(license: Option<&str>) -> &str {
+    license.filter(|license| !license.trim().is_empty()).unwrap_or("unknown")
 }
 
 fn about(param: &Param) -> String {

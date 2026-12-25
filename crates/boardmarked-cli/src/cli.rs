@@ -83,7 +83,7 @@ pub enum Command {
     /// Make a scene from a Shadertoy shader
     ///
     /// SOURCE is a file with GLSL or with the JSON of Shadertoy, "-" for stdin, or a Shadertoy link. A link uses the
-    /// Shadertoy.com API and needs an API key. Without a key, install the bookmark once (--bookmarklet); then a click
+    /// Shadertoy.com API and needs an API key, in $SHADERTOY_KEY or ~/.local/share/boardmarked/shadertoy-key. Without a key, install the bookmark once (--bookmarklet); then a click
     /// on a shader page and `boardmarked import --clipboard --use` are enough.
     Import(Import),
     /// Serve the Model Context Protocol on stdin and stdout, for AI agents
@@ -117,6 +117,9 @@ pub struct Import {
     /// Name of the scene, for GLSL code that has none
     #[arg(long)]
     pub name: Option<String>,
+    /// Import a shader of Shadertoy again and overwrite the changes in its scene
+    #[arg(long)]
+    pub replace: bool,
     /// Show the scene at once
     #[arg(long = "use")]
     pub show: bool,

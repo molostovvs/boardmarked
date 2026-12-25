@@ -40,7 +40,10 @@ fn pixels(data: &[u8]) -> Vec<u8> {
 fn one_pass_becomes_the_smallest_scene() {
     let home = Home::new("import_one_pass");
     let imported = import(&home, &sample("rings"));
-    assert_eq!((imported.id.as_str(), imported.license.as_str(), imported.notes.len()), ("rings-things", "MIT", 0));
+    assert_eq!(
+        (imported.id.as_str(), imported.license.as_deref(), imported.notes.len()),
+        ("rings-things", Some("MIT"), 0)
+    );
     assert_eq!(
         home.read("user/rings-things/scene.toml"),
         r#"name = "Rings & Things!"
@@ -61,7 +64,7 @@ frag = "image.frag"
 fn buffers_keep_their_order_and_feedback() {
     let home = Home::new("import_buffers");
     let imported = import(&home, &sample("ink"));
-    assert_eq!(imported.license, "CC BY-NC-SA 3.0");
+    assert_eq!(imported.license.unwrap(), "CC BY-NC-SA 3.0");
     assert_eq!(
         home.read("user/ink/scene.toml"),
         r#"name = "Ink"
@@ -97,7 +100,7 @@ channels = ["a"]
 fn inputs_that_a_wallpaper_does_not_have_get_stand_ins_and_notes() {
     let home = Home::new("import_inputs");
     let imported = import(&home, &sample("inputs"));
-    assert_eq!(imported.license, "CC BY 4.0");
+    assert_eq!(imported.license.unwrap(), "CC BY 4.0");
     let scene = home.read("user/inputs/scene.toml");
     let passes = r#"
 [[pass]]
@@ -160,12 +163,32 @@ fn only_textures_of_the_site_are_downloaded() {
 }
 
 #[test]
-fn the_same_shader_again_replaces_its_scene_and_another_one_does_not() {
+fn the_same_shader_again_keeps_the_changes_of_the_user() {
     let home = Home::new("import_again");
-    assert_eq!(import(&home, &sample("ink")).id, "ink");
+    assert!(!import(&home, &sample("ink")).existing);
+    let changed = home.read("user/ink/scene.toml").replace("CC BY-NC-SA 3.0", "asked the author");
+    home.write("user/ink/scene.toml", &changed);
+    home.write("user/ink/image.frag", "// mine");
+    // The author may have renamed the shader since.
+    let again = import(&home, &sample("ink").replace("\"Ink\"", "\"Ink II\""));
+    assert_eq!((again.id.as_str(), again.existing, again.license.as_deref()), ("ink", true, Some("asked the author")));
+    assert_eq!(home.read("user/ink/scene.toml"), changed);
+    assert_eq!(home.read("user/ink/image.frag"), "// mine");
+    assert_eq!(shadertoy::imported(&home.dirs, "tSt002").unwrap().id, "ink");
+    assert!(shadertoy::imported(&home.dirs, "tSt003").is_none());
+
+    let shaders = shadertoy::parse(&sample("ink"), None).unwrap();
     home.write("user/ink/old.png", "");
-    assert_eq!(import(&home, &sample("ink")).id, "ink");
+    let replaced = shadertoy::replace(&home.dirs, &shaders[0], offline).unwrap();
+    assert_eq!((replaced.id.as_str(), replaced.existing), ("ink", false));
+    assert!(home.read("user/ink/image.frag").contains("mainImage"));
     assert!(!home.root.join("user/ink/old.png").exists());
+}
+
+#[test]
+fn another_shader_with_the_same_name_gets_a_scene_of_its_own() {
+    let home = Home::new("import_names");
+    assert_eq!(import(&home, &sample("ink")).id, "ink");
     assert_eq!(import(&home, &sample("ink").replace("tSt002", "tSt009")).id, "ink-2");
     let glsl = "void mainImage(out vec4 c, in vec2 p) { c = vec4(1); }";
     let named = |name| {
@@ -181,15 +204,25 @@ fn a_license_notice_in_a_comment_counts() {
         let home = Home::new("import_license");
         import(&home, &format!("{comment}\nvoid mainImage(out vec4 c, in vec2 p) {{ float mit_license; }}")).license
     };
-    assert_eq!(license("// The MIT License"), "MIT");
+    let some = |text: &str| Some(text.to_owned());
+    assert_eq!(license("// The MIT License"), some("MIT"));
     assert_eq!(
         license("/* License Creative Commons Attribution-NonCommercial-ShareAlike 3.0 Unported License. */"),
-        "CC BY-NC-SA 3.0"
+        some("CC BY-NC-SA 3.0")
     );
-    assert_eq!(license("// License: CC BY-SA 4.0, see the site"), "CC BY-SA 4.0");
-    assert_eq!(license("// license: CC0"), "CC0-1.0");
-    assert_eq!(license("// My own license: ask me"), "see the notice in the code");
-    assert_eq!(license("// hello"), "CC BY-NC-SA 3.0");
+    assert_eq!(license("// License: CC BY-SA 4.0, see the site"), some("CC BY-SA 4.0"));
+    assert_eq!(license("// license: CC0"), some("CC0-1.0"));
+    assert_eq!(license("// My own license: ask me"), some("see the notice in the code"));
+    assert_eq!(license("// hello"), None);
+}
+
+#[test]
+fn text_from_a_shader_cannot_control_the_terminal() {
+    let home = Home::new("import_escape");
+    let text = sample("rings").replace("Five rings.", "Five \\u001b[31mrings.");
+    import(&home, &text);
+    let scene = scenes::find(&home.dirs, "rings-things").unwrap();
+    assert_eq!(scene.description.unwrap(), "Five [31mrings.");
 }
 
 #[test]

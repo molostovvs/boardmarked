@@ -7,7 +7,9 @@ change has to keep GPU time, video memory, RAM, CPU and wakeups at or below what
   swapchains, `scene.h` is the interface of an engine, `terrain.c` is one.
 - `scenes/` — the scenes that come with boardmarked.
 - `crates/` — Rust: `boardmarked` (library), `boardmarked-cli` (the `boardmarked` command and its MCP server),
-  `boardmarked-gui`.
+  `boardmarked-gui`. `generate.rs` writes the shell completions and the man pages; `boardmarked.5` comes from
+  `docs/config.md`, so write there only the Markdown it knows.
+- `skills/` — for agents of the users, not of this project.
 - `docs/config.md`, `docs/scenes.md`, `docs/ipc.md` — the formats. They are the contract between the parts: change
   the document and every reader of the format in the same commit.
 
@@ -16,9 +18,10 @@ The config file is the only state. Programs write settings there; the daemon onl
 ## Build and test
 
 ```sh
-meson setup build
-ninja -C build
+meson setup build          # -Dgui=false leaves out the window
+ninja -C build             # also the Rust programs, with a target directory of its own
 BOARDMARKED_DATA=$PWD/build build/src/boardmarkedd run
+cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
 ```
 
 ## Rules

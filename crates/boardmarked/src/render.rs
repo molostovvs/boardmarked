@@ -20,7 +20,7 @@ pub struct Check {
     pub gpu_ms: Option<f64>,
     pub vram_mb: Option<f64>,
     pub compile_ms: Option<f64>,
-    /// The drawing scale at which the scene is cheap enough.
+    /// The `scale` for `scene.toml` at which the scene is cheap enough.
     pub scale: Option<f64>,
     pub errors: Vec<Problem>,
     pub warnings: Vec<String>,
@@ -46,14 +46,17 @@ impl std::fmt::Display for Problem {
     }
 }
 
-/// Compiles a scene and measures it, for a screen of `size`.
+/// Compiles a scene and measures it at the scale of its `scene.toml`, for a screen of `size`.
 pub fn check(scene: &Scene, size: Option<(u32, u32)>) -> Result<Check> {
     let mut command = daemon("check", scene);
     if let Some((width, height)) = size {
         command.arg("--size").arg(format!("{width}x{height}"));
     }
     let output = run(&mut command)?;
-    serde_json::from_slice(&output.stdout).map_err(|_| failure("check", &output))
+    let mut check: Check = serde_json::from_slice(&output.stdout).map_err(|_| failure("check", &output))?;
+    // The daemon recommends a part of the scale at which it measured.
+    check.scale = check.scale.map(|part| (part * scene.scale * 100.0).round().max(10.0) / 100.0);
+    Ok(check)
 }
 
 /// Checks a scene of the user and writes the recommended scale into its `scene.toml`.
