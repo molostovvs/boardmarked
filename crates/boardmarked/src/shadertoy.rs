@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use serde::{Deserialize, Serialize};
@@ -139,8 +139,13 @@ pub fn fetch(dirs: &Dirs, id: &str) -> Result<Vec<Shader>> {
     parse(&String::from_utf8_lossy(&answer), None)
 }
 
-/// Gets the shaders from text that a user copied: a link to a shader, its id, JSON or GLSL.
+/// Gets the shaders from what a user gives: a file, a link to a shader, its id, or the JSON or GLSL text itself.
 pub fn load(dirs: &Dirs, text: &str, name: Option<&str>) -> Result<Vec<Shader>> {
+    let path = Path::new(text.trim());
+    if path.is_file() {
+        let text = fs::read_to_string(path).map_err(|error| Error::new(format!("{}: {error}", path.display())))?;
+        return parse(&text, name.or(path.file_stem().and_then(|stem| stem.to_str())));
+    }
     match shader_id(text) {
         Some(id) => fetch(dirs, id),
         None => parse(text, name),
@@ -152,7 +157,7 @@ pub fn parse(text: &str, name: Option<&str>) -> Result<Vec<Shader>> {
     let text = text.trim_start_matches('\u{feff}').trim();
     if !text.starts_with(['{', '[']) {
         if !text.contains("mainImage") {
-            return err!("this is neither a shader in the JSON format of Shadertoy nor GLSL code with mainImage");
+            return err!("this is neither a file, a Shadertoy link, JSON from Shadertoy nor GLSL code with mainImage");
         }
         let info = Info { name: name.unwrap_or("Imported shader").into(), ..Info::default() };
         let pass =

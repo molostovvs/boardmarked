@@ -160,6 +160,9 @@ pub fn write_files(dirs: &Dirs, id: &str, files: &[(&str, &str)]) -> Result<Scen
         }
     }
     let new = !dir.join("scene.toml").exists();
+    if new && dirs.system_scenes.join(id).exists() {
+        return err!("{id:?} came with boardmarked and stays as it is; write the changed copy under a new id");
+    }
     if new && !files.iter().any(|(file, _)| *file == "scene.toml") {
         return err!("there is no scene {id:?} of the user yet; a new one needs a scene.toml, too");
     }

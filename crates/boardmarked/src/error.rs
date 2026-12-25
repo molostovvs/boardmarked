@@ -21,7 +21,7 @@ impl Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
-            Error::NotRunning => f.write_str("boardmarked is not running; start it with `boardmarkedd run`"),
+            Error::NotRunning => f.write_str("boardmarked is not running; start it with `boardmarkedd`"),
             Error::Message(message) => f.write_str(message),
         }
     }

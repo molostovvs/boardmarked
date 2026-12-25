@@ -22,7 +22,7 @@ struct Server {
 
 pub fn serve(dirs: Dirs) -> Result<(), Error> {
     let failed = |error: &dyn std::fmt::Display| Error::new(format!("the MCP server stopped: {error}"));
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_io().build().map_err(|e| failed(&e))?;
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| failed(&e))?;
     runtime.block_on(async {
         let service = Server { dirs }.serve(rmcp::transport::stdio_pipes()).await.map_err(|e| failed(&e))?;
         service.waiting().await.map_err(|e| failed(&e))?;
@@ -94,7 +94,7 @@ struct WriteScene {
 
 #[derive(Deserialize, JsonSchema)]
 struct ImportShader {
-    /// Shader JSON from Shadertoy, GLSL code with mainImage, or a Shadertoy link
+    /// Path of a file with shader JSON from Shadertoy or GLSL code with mainImage, the text itself, or a Shadertoy link
     source: String,
     /// Name of the scene, for GLSL code that has none
     name: Option<String>,
@@ -279,7 +279,7 @@ impl Server {
     /// and may look different.
     ///
     /// A link uses the Shadertoy.com API and works only with an API key of the user. Without one, pass the JSON or the
-    /// code. Show the scene afterwards with change_settings.
+    /// code, or a file with it. Show the scene afterwards with change_settings.
     #[tool]
     async fn import_shader(&self, Parameters(request): Parameters<ImportShader>) -> Answer {
         let shaders = shadertoy::load(&self.dirs, &request.source, request.name.as_deref()).map_err(failed)?;

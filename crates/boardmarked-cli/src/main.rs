@@ -3,7 +3,6 @@ mod cli;
 mod mcp;
 
 use std::io::{self, IsTerminal, Read, Write};
-use std::path::Path;
 use std::process::ExitCode;
 use std::{fs, process};
 
@@ -176,13 +175,7 @@ fn import(dirs: &Dirs, options: cli::Import) -> Result<ExitCode> {
             io::stdin().read_to_string(&mut text).map_err(|error| Error::new(format!("cannot read stdin: {error}")))?;
             shadertoy::load(dirs, &text, name)?
         }
-        Some(path) if Path::new(path).is_file() => {
-            let text = fs::read_to_string(path).map_err(|error| Error::new(format!("cannot read {path}: {error}")))?;
-            let stem = Path::new(path).file_stem().and_then(|stem| stem.to_str());
-            shadertoy::parse(&text, name.or(stem))?
-        }
-        Some(link) if shadertoy::shader_id(link).is_some() => shadertoy::load(dirs, link, name)?,
-        Some(other) => return Err(Error::new(format!("{other:?} is neither a file nor a Shadertoy link"))),
+        Some(source) => shadertoy::load(dirs, source, name)?,
     };
     let imports = actions::import(dirs, &shaders)?;
     let works = imports.iter().all(|import| import.check.as_ref().is_none_or(|check| check.ok));
@@ -231,7 +224,7 @@ fn control(dirs: &Dirs, action: &str, output: Option<String>) -> Result<ExitCode
 /// Says what became of a change that is saved.
 fn after_change(status: Option<&Status>) -> ExitCode {
     let Some(status) = status else {
-        eprintln!("Saved. boardmarked is not running; start it with `boardmarkedd run`.");
+        eprintln!("Saved. boardmarked is not running; start it with `boardmarkedd`.");
         return ExitCode::SUCCESS;
     };
     let errors = actions::errors(status);

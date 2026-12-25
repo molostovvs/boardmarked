@@ -73,7 +73,8 @@ fn scene_files_stay_in_their_directory() {
     for id in ["../pulse", "..", "/tmp", ""] {
         assert!(write(id, "x.frag").unwrap_err().contains("not a scene id"), "{id:?}");
     }
-    assert!(write("orbits", "image.frag").unwrap_err().contains("needs a scene.toml"));
+    assert!(write("other", "image.frag").unwrap_err().contains("needs a scene.toml"));
+    assert!(write("orbits", "scene.toml").unwrap_err().contains("under a new id"));
 
     home.write("outside/x.frag", "old");
     symlink("../../outside/x.frag", home.root.join("user/pulse/x.frag")).unwrap();
