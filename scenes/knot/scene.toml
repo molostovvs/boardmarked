@@ -1,0 +1,26 @@
+name = "Knot"
+description = "Fine strands wound around a knot that turns in the dark"
+author = "boardmarked"
+license = "AGPL-3.0-or-later"
+tags = ["geometric", "lines", "calm"]
+loop = 900
+
+[params.color]
+type = "color"
+default = "#f0dcc4"
+label = "Line color"
+
+[params.strands]
+type = "int"
+default = 36
+min = 6
+max = 90
+label = "Number of strands"
+
+[[pass]]
+vert = "strands.vert"
+frag = "strands.frag"
+topology = "triangle-strip"
+vertices = 1802          # a strand has 900 pieces
+instances = "strands"
+blend = "add"
