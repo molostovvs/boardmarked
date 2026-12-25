@@ -11,6 +11,8 @@ pub struct Dirs {
     /// Scenes that come with boardmarked.
     pub system_scenes: PathBuf,
     pub socket: PathBuf,
+    /// The API key of the user. Not beside `config.toml`, because people publish their configuration.
+    pub shadertoy_key: PathBuf,
 }
 
 impl Dirs {
@@ -24,6 +26,7 @@ impl Dirs {
         Dirs {
             config: config.join("boardmarked/config.toml"),
             user_scenes: data.join("boardmarked/scenes"),
+            shadertoy_key: data.join("boardmarked/shadertoy-key"),
             system_scenes: system_data().join("scenes"),
             socket: runtime.join("boardmarked.sock"),
         }

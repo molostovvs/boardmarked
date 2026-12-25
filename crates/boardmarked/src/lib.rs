@@ -6,8 +6,10 @@ pub mod config;
 mod dirs;
 mod error;
 pub mod files;
+mod image;
 pub mod ipc;
 pub mod scenes;
+pub mod shadertoy;
 
 pub use config::Config;
 pub use dirs::Dirs;
