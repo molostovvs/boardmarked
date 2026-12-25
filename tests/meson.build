@@ -10,11 +10,22 @@ foreach name, parts : sources
 endforeach
 
 software_vulkan = get_option('software_vulkan')
-foreach file : ['/usr/share/vulkan/icd.d/lvp_icd.json', '/usr/share/vulkan/icd.d/lvp_icd.x86_64.json', '/usr/share/vulkan/icd.d/lvp_icd.aarch64.json']
+if software_vulkan != '' and not fs.exists(software_vulkan)
+  error('software_vulkan: there is no file ' + software_vulkan)
+endif
+foreach file : ['/usr/share/vulkan/icd.d/lvp_icd.json', '/usr/share/vulkan/icd.d/lvp_icd.' + host_machine.cpu_family() + '.json']
   if software_vulkan == '' and fs.exists(file)
     software_vulkan = file
   endif
 endforeach
+if software_vulkan == ''
+  warning('the software driver lavapipe is missing: the tests that draw are skipped')
+  software_vulkan = '/nonexistent'
+endif
+software = environment({'VK_DRIVER_FILES': software_vulkan, 'VK_LOADER_LAYERS_DISABLE': '~implicit~', 'LP_NUM_THREADS': '2',
+  'BOARDMARKED_DATA': meson.project_build_root()})
+gpu = environment({'BOARDMARKED_DATA': meson.project_build_root()})
+add_test_setup('default', is_default: true, exclude_suites: ['gpu'])
 
 server_protocols = []
 foreach xml : [meson.project_source_root() / 'protocol/wlr-layer-shell-unstable-v1.xml', protocols / 'stable/viewporter/viewporter.xml']
@@ -76,3 +87,14 @@ test_daemon = executable('test-daemon', 'test-daemon.c', 'desktop.c', server_pro
 foreach name : cases
   test(name, test_daemon, args: name, suite: 'daemon', depends: boardmarkedd, timeout: 120)
 endforeach
+
+test('scenes', python, args: [files('scenes.py'), boardmarkedd], env: software, timeout: 120)
+test('scenes on the GPU', python, args: [files('scenes.py'), boardmarkedd], env: gpu, suite: 'gpu', timeout: 300, is_parallel: false)
+
+cycle = executable('cycle', 'cycle.c', '../src/compile.c', '../src/library.c', '../src/shader.c', '../src/spirv.c', '../src/terrain.c', '../src/vk.c', shaders,
+  c_args: ['-DDATA_DIR="@0@"'.format(data_dir)], include_directories: ['../src', stb], link_with: stb_image,
+  dependencies: [toml, dependency('vulkan'), cc.find_library('m')])
+foreach id : ['terrain'] + shader_scenes
+  test('memory of ' + id + ' on the GPU', cycle, args: [id, '60'], env: gpu, suite: 'gpu', timeout: 120, is_parallel: false)
+endforeach
+test('memory of polyhedra', cycle, args: ['polyhedra', '60'], env: software, timeout: 120)
