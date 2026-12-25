@@ -45,8 +45,8 @@ error; `scene` is the one that it shows.
 `width` and `height` are pixels, after the rotation of the monitor.
 `state` is `running`, `covered`, `paused` (by request), `still` (`fps = 0`) or `disabled`.
 `gpu_ms` is the GPU time of a recent frame, `null` before the first one. At low rates the GPU lowers its clock, so the
-same scene takes longer than at full load. For `watch`, only a clear change of it counts: more than a quarter and
-0.05 ms, at most once a second.
+same scene takes longer than at full load. For `watch`, only a clear change of it counts: more than 0.1 ms and a
+quarter, at most once in three seconds.
 `scene`, `fps`, `scale` and `gpu_ms` are `null` while no scene is on the output.
 
 ## After a crash

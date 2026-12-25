@@ -231,15 +231,16 @@ static double answer_clients(struct ipc *ipc, double now) {
 }
 
 // Sends the status to the clients that watch, when it has changed. The cost is different in every frame, so only a clear
-// change of it counts, and not more than once a second.
+// change of it counts, and not more than once in three seconds: a window that shows it draws itself again.
 static void tell_watchers(struct ipc *ipc, double now) {
     for (int i = 0; i < IPC_CLIENTS; i++) {
         struct client *c = &ipc->client[i];
         if (!c->watching) continue;
         double cost = 0;
         for (struct monitor *m = monitors; m; m = m->next_monitor) cost += fmax(monitor_gpu_ms(m), 0);
+        bool first = cost > 0 && !(c->cost > 0), other = now - c->told_at >= 3 && fabs(cost - c->cost) > 0.1 + c->cost / 4;
         char *known = status(false);
-        if (c->told && !strcmp(c->told, known) && (now - c->told_at < 1 || fabs(cost - c->cost) <= (c->cost > 0 ? 0.05 + c->cost / 4 : 0))) {
+        if (c->told && !strcmp(c->told, known) && !first && !other) {
             free(known);
             continue;
         }

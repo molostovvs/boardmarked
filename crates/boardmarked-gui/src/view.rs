@@ -529,7 +529,7 @@ fn link<'a>(app: &App, control: Control, label: String) -> Piece<'a> {
 }
 
 /// A line of the settings: label, control, value, and "reset" when the value is not the author's.
-fn setting<'a>(app: &App, control: &Control, label: &str, content: Piece<'a>, value: Piece<'a>) -> Piece<'a> {
+fn setting<'a>(app: &App, control: &Control, label: String, content: Piece<'a>, value: Piece<'a>) -> Piece<'a> {
     let reset: Piece = if app.is_changed(control) && !matches!(control, Control::Channel(_)) {
         button(text("reset").size(pt(SMALL)))
             .padding(0)
@@ -540,7 +540,7 @@ fn setting<'a>(app: &App, control: &Control, label: &str, content: Piece<'a>, va
         space().into()
     };
     let line = row![
-        short(label, BODY, px(LABEL)).color(GRAY).width(px(LABEL)),
+        words(label, BODY, GRAY).wrapping(text::Wrapping::WordOrGlyph).width(px(LABEL)),
         container(content).width(Fill),
         container(value).width(px(48.0)).align_x(Horizontal::Right),
         container(reset).width(px(32.0)).align_x(Horizontal::Right),
@@ -556,7 +556,7 @@ fn dial<'a>(app: &App, control: Control, label: String, unit: &'static str) -> P
         _ => format!("{}{unit}", decimal(dial.value, dial.step)),
     };
     let color = if app.is_changed(&control) { TEXT } else { GRAY };
-    setting(app, &control, &label, bare_dial(app, control.clone()), words(value, BODY, color).into())
+    setting(app, &control, label, bare_dial(app, control.clone()), words(value, BODY, color).into())
 }
 
 fn bare_dial<'a>(app: &App, control: Control) -> Piece<'a> {
@@ -579,7 +579,7 @@ fn options<'a>(control: &Control, labels: &[String], chosen: usize) -> Piece<'a>
 
 fn choice<'a>(app: &App, control: Control, label: String, labels: &[String], chosen: usize) -> Piece<'a> {
     let options = options(&control, labels, chosen);
-    setting(app, &control, &label, options, space().into())
+    setting(app, &control, label, options, space().into())
 }
 
 fn color<'a>(app: &'a App, control: Control, name: &str, label: String, value: &str) -> Piece<'a> {
@@ -597,14 +597,14 @@ fn color<'a>(app: &'a App, control: Control, name: &str, label: String, value: &
         .style(style::field);
     let swatch = mouse_area(swatch).on_press(Message::Press(control.clone())).interaction(mouse::Interaction::Pointer);
     let content = row![swatch, field].spacing(px(8.0)).align_y(Vertical::Center);
-    let mut lines = column![setting(app, &control, &label, content.into(), space().into())];
+    let mut lines = column![setting(app, &control, label, content.into(), space().into())];
     if let Some((open, hsv)) = &app.color
         && open == name
     {
         for (channel, label) in Hsv::NAMES.iter().enumerate() {
             let control = Control::Channel(channel);
             let value = words(format!("{:.0}", hsv.0[channel]), BODY, TEXT).into();
-            lines = lines.push(setting(app, &control, &format!("  {label}"), bare_dial(app, control.clone()), value));
+            lines = lines.push(setting(app, &control, format!("  {label}"), bare_dial(app, control.clone()), value));
         }
     }
     lines.into()
@@ -633,7 +633,7 @@ fn general(app: &App) -> Piece<'_> {
         list = list.push(setting(
             app,
             &every,
-            "Next one after",
+            "Next one after".into(),
             bare_dial(app, Control::Every),
             words(period(settings.every), BODY, GRAY).into(),
         ));
