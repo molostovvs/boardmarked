@@ -146,7 +146,7 @@ so this is where to look when something seems pointless. Each entry starts with 
 - `desktop::follow` speaks D-Bus itself. The feature `linux-theme-detection` of iced does the same with 37 more crates and an
   executor of its own. The method `Read` of the portal is older than `ReadOne` and puts the answer into two variants, so
   `number_in_a_variant` looks for the inner one.
-- `LONGEST_WAIT_FOR_THE_THEME`: the portal answers in 1 to 3 ms, so the first picture has the right theme already. The first
+- `LONGEST_WAIT_FOR_THE_THEME`: the portal answers within a few ms, so the first picture has the right theme already. The first
   question of a session may have to start the portal, and the window does not wait for that.
 - `graphics_cards`: the times of the scenes were measured on the cards that are named there, so another card makes them void.
 - `OneThread`: the thread pool of iced starts one thread for each core, for the few streams that this window has.

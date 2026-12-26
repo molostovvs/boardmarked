@@ -12,7 +12,7 @@ const SETTINGS: Peer = Peer {
     path: "/org/freedesktop/portal/desktop",
     interface: "org.freedesktop.portal.Settings",
 };
-const CHANGES: &str = "type='signal',interface='org.freedesktop.portal.Settings',member='SettingChanged',\
+const CHANGES: &str = "type='signal',sender='org.freedesktop.portal.Desktop',interface='org.freedesktop.portal.Settings',member='SettingChanged',\
     arg0='org.freedesktop.appearance',arg1='color-scheme'";
 const PREFERS_LIGHT: u32 = 2;
 
