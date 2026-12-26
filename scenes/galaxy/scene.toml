@@ -1,0 +1,57 @@
+name = "Galaxy"
+description = "A tilted spiral of stars that move through its arms"
+author = "boardmarked"
+license = "AGPL-3.0-or-later"
+tags = ["space", "calm"]
+loop = 1200
+common = "common.glsl"
+
+[params.core]
+type = "color"
+default = "#f0d2a6"
+label = "Color of the old stars in the middle"
+
+[params.arms]
+type = "color"
+default = "#a9bfe0"
+label = "Color of the young stars in the arms"
+
+[params.stars]
+type = "int"
+default = 160000
+min = 20000
+max = 240000
+label = "Number of stars"
+
+[params.brightness]
+type = "float"
+default = 1.0
+min = 0.5
+max = 1.5
+label = "Brightness"
+
+[[pass]]
+target = "a"
+scale = 0.5
+frag = "disk.frag"
+
+[[pass]]
+frag = "plate.frag"
+channels = ["a"]
+
+[[pass]]
+vert = "stars.vert"
+frag = "stars.frag"
+topology = "triangle-strip"
+vertices = 4
+instances = "stars"
+blend = "over"
+channels = ["a"]
+
+[[pass]]
+vert = "marks.vert"
+frag = "marks.frag"
+topology = "triangle-strip"
+vertices = 66
+instances = 37
+blend = "over"

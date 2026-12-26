@@ -1,0 +1,68 @@
+name = "Meadow"
+description = "Wind runs through tall wild grass, at night with a few fireflies"
+author = "boardmarked"
+license = "AGPL-3.0-or-later"
+tags = ["nature", "wind", "night", "calm"]
+fps = 30
+loop = 1800
+common = "common.glsl"
+
+[params.color]
+type = "color"
+default = "#8fa89a"
+light = "#8a916c"
+label = "Color of the grass"
+
+[params.glow]
+type = "color"
+default = "#f0c465"
+label = "Color of the fireflies, which fly at night"
+
+[params.fireflies]
+type = "int"
+default = 9
+min = 0
+max = 24
+label = "Number of fireflies"
+
+[params.wind]
+type = "float"
+default = 1.0
+min = 0.4
+max = 1.6
+label = "Strength of the wind"
+
+[[pass]]
+frag = "distance.frag"
+
+[[pass]]
+vert = "far.vert"
+frag = "plants.frag"
+topology = "triangle-strip"
+vertices = 10
+instances = 30000
+blend = "over"
+
+[[pass]]
+vert = "middle.vert"
+frag = "plants.frag"
+topology = "triangle-strip"
+vertices = 16
+instances = 13000
+blend = "over"
+
+[[pass]]
+vert = "fireflies.vert"
+frag = "fireflies.frag"
+topology = "triangle-strip"
+vertices = 4
+instances = "fireflies"
+blend = "over"
+
+[[pass]]
+vert = "near.vert"
+frag = "plants.frag"
+topology = "triangle-strip"
+vertices = 30
+instances = 360
+blend = "over"

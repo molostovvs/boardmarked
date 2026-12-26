@@ -10,7 +10,7 @@ common = "common.glsl"
 [params.sand]
 type = "color"
 default = "#d9c19a"
-light = "#8d7760"
+light = "#a08a70"
 label = "Color of the sand"
 
 [params.count]
