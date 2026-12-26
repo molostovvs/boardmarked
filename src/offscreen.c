@@ -12,8 +12,8 @@
 #include "cost.h"
 #include "offscreen.h"
 #include "scene.h"
-#include "vk.h"
 #include "status.h"
+#include "vk.h"
 
 enum { HISTORY_SECONDS = 60 };
 enum { CHECK_SECONDS = 90, PICTURE_SECONDS = 25, MOST_SLOW_FRAMES = 20 };
@@ -276,7 +276,7 @@ static void add_changes_of_blocks(const uint8_t *before, const uint8_t *after, i
             change[y / BLOCK * columns + x / BLOCK] += (abs(after[0] - before[0]) + abs(after[1] - before[1]) + abs(after[2] - before[2])) / (3.0f * BLOCK * BLOCK);
 }
 
-static void find_jump_around(double moment, const struct reader *r, int w, int h, struct jump *worst) {
+static struct look find_jump_around(double moment, const struct reader *r, int w, int h, struct jump *worst) {
     static const double LEAST_CHANGE = 1, TIMES_THE_STEPS_BESIDE = 5;
     static int64_t frame;
     int columns = (w + BLOCK - 1) / BLOCK, blocks = columns * ((h + BLOCK - 1) / BLOCK), n = w * h * 4;
@@ -306,27 +306,36 @@ static void find_jump_around(double moment, const struct reader *r, int w, int h
         worst->y = fmin(1, (block / columns + 0.5) * BLOCK / h);
     }
     worst->moments += found;
+    struct look look = look_at_brightness(after, w * h);
     free(before);
     free(after);
     free(change);
+    return look;
 }
 
-static void warn_about_jumps(FILE *warnings, int w, int h) {
+static void warn_about_the_rest_of_the_loop(FILE *warnings, int w, int h, bool warned_about_brightness) {
     static const double LONGEST_SEARCH_SECONDS = 1;
-    static const double shares_of_the_loop[] = {1 / 2., 1 / 3., 2 / 3., 1 / 4., 3 / 4., 1 / 5., 2 / 5., 3 / 5., 4 / 5., 1 / 6., 5 / 6., 0.0713, 0.3691, 0.6287, 0.9319};
-    enum { MOMENTS = sizeof shares_of_the_loop / sizeof *shares_of_the_loop };
     static const char where[] = "%.0f %% from the left and %.0f %% from the top";
     char place[80];
     struct reader r = open_reader();
     struct jump end = {0}, middle = {0};
     double begun = now();
     find_jump_around(0, &r, w, h, &end);
-    for (int i = 0; i < MOMENTS && now() - begun < LONGEST_SEARCH_SECONDS; i++) find_jump_around(info.loop * shares_of_the_loop[i], &r, w, h, &middle);
+    double brightest_moment = 0, least_dark_share = 1;
+    for (int i = 0; i < MOMENTS && now() - begun < LONGEST_SEARCH_SECONDS; i++) {
+        double moment = info.loop * shares_of_the_loop[i], dark_share = find_jump_around(moment, &r, w, h, &middle).dark_share;
+        if (dark_share >= least_dark_share) continue;
+        least_dark_share = dark_share;
+        brightest_moment = moment;
+    }
     close_reader(&r);
     snprintf(place, sizeof place, where, end.x * 100, end.y * 100);
     if (end.moments) fprintf(warnings, "the picture jumps at the end of the loop, when iTime goes from %g back to 0, most of all %s\n", info.loop, place);
     snprintf(place, sizeof place, where, middle.x * 100, middle.y * 100);
     if (middle.moments) fprintf(warnings, "the picture jumps between two frames, at iTime = %.2f most of all %s\n", middle.seconds, place);
+    if (least_dark_share < LEAST_DARK_SHARE && !warned_about_brightness)
+        fprintf(warnings, "at iTime = %.2f the picture is too bright behind text and icons: only %.0f %% of it is below a quarter of full brightness\n",
+                brightest_moment, least_dark_share * 100);
 }
 
 static double gpu_ms_at(int w, int h, double at, double seconds) {
@@ -335,6 +344,22 @@ static double gpu_ms_at(int w, int h, double at, double seconds) {
     if (ms < SAFE_MS) ms = median_gpu_ms_at_full_clocks(at, seconds);
     stop();
     return ms;
+}
+
+static bool costs_clearly_more(double ms, double usual_ms) { return ms > usual_ms * 1.5 + 0.02; }
+
+static double costliest_moment(int w, int h) {
+    start(w, h);
+    double costliest = DEFAULT_MOMENT, usual_ms = fastest_ms_at(DEFAULT_MOMENT), most_ms = usual_ms;
+    for (int i = 0; i < MOMENTS; i++) {
+        double seconds = info.loop * shares_of_the_loop[i], ms = fastest_ms_at(seconds);
+        if (ms <= most_ms) continue;
+        most_ms = ms;
+        costliest = seconds;
+    }
+    bool sure = costs_clearly_more(most_ms, usual_ms) && costs_clearly_more(fastest_ms_at(costliest), fastest_ms_at(DEFAULT_MOMENT));
+    stop();
+    return sure ? costliest : DEFAULT_MOMENT;
 }
 
 static int measure_scene(FILE *to, int full_w, int full_h, double at) {
@@ -354,6 +379,8 @@ static int measure_scene(FILE *to, int full_w, int full_h, double at) {
     double vram_mb = (vk.bytes_allocated_since_start - before) / 1048576.0;
     stop();
 
+    bool search = at == THE_COSTLIEST_MOMENT;
+    if (search) at = DEFAULT_MOMENT;
     struct measured last[2] = {0};
     for (int i = 0; i <= sizes_that_grow && last[1].pixels < (double)w * h; i++) {
         size_at(i < sizes_that_grow ? fmin(1, (double)growing_widths[i] / w) : 1, w, h, &sw, &sh);
@@ -364,6 +391,11 @@ static int measure_scene(FILE *to, int full_w, int full_h, double at) {
     }
     bool measured = last[1].pixels == (double)w * h;
     double ms = expected_ms(last, (double)w * h);
+    if (search && measured && ms < SAFE_MS) {
+        size_at(fmin(1, (double)SMALL_WIDTH / w), w, h, &sw, &sh);
+        at = costliest_moment(sw, sh);
+        if (at != DEFAULT_MOMENT) ms = last[1].ms = gpu_ms_at(w, h, at, 0.6);
+    }
 
     double scale = 1, there = expected_ms(last, (double)full_w * full_h);
     while (there > BUDGET_MS && scale > LOWEST_SCALE) {
@@ -385,7 +417,7 @@ static int measure_scene(FILE *to, int full_w, int full_h, double at) {
         stop();
         if (info.fps && look.endless_share == 0) {
             start(small_w, small_h);
-            warn_about_jumps(warnings, small_w, small_h);
+            warn_about_the_rest_of_the_loop(warnings, small_w, small_h, look.dark_share < LEAST_DARK_SHARE);
             stop();
         }
     }
@@ -449,18 +481,25 @@ static int check(int w, int h, double at) {
     return failed(stdout, message);
 }
 
+const char offscreen_usage[] =
+    "       boardmarkedd check SCENE [--size WxH] [--param name=value]... [--at SECONDS]\n"
+    "       boardmarkedd render SCENE OUT_PREFIX [--size WxH] [--scale S] [--param name=value]... SECONDS...\n"
+    "       boardmarkedd compile SCENE FILE\n";
+
+_Noreturn static void die_with_usage(void) {
+    fputs("usage:\n", stderr);
+    die(offscreen_usage);
+}
+
 int offscreen(int argc, char **argv) {
-    static const char usage[] = "usage: boardmarkedd render SCENE OUT_PREFIX [--size WxH] [--scale S] [--param name=value]... T...\n"
-                                "       boardmarkedd check SCENE [--size WxH] [--param name=value]... [--at SECONDS]\n"
-                                "       boardmarkedd compile SCENE FILE";
     bool rendering = !strcmp(argv[1], "render"), checking = !strcmp(argv[1], "check");
     char *words[argc], *params[argc];
     int count = 0, param_count = 0, w = 3440, h = 1440;
-    double scale = 0, at = DEFAULT_MOMENT;
+    double scale = 0, at = THE_COSTLIEST_MOMENT;
     for (int i = 2; i < argc; i++) {
         bool more = i + 1 < argc;
         if (!strcmp(argv[i], "--size") && more) {
-            if (sscanf(argv[++i], "%dx%d", &w, &h) != 2 || w < 1 || h < 1 || w > 16384 || h > 16384) die(usage);
+            if (sscanf(argv[++i], "%dx%d", &w, &h) != 2 || w < 1 || h < 1 || w > 16384 || h > 16384) die_with_usage();
         } else if (!strcmp(argv[i], "--scale") && more && rendering) {
             if ((scale = atof(argv[++i])) < 0.1 || scale > 1) die("--scale goes from 0.1 to 1");
         } else if (!strcmp(argv[i], "--param") && more && (rendering || checking)) params[param_count++] = argv[++i];
@@ -469,10 +508,10 @@ int offscreen(int argc, char **argv) {
             at = strtod(argv[++i], &end);
             if (*end || !(at >= 0 && at <= LATEST_MOMENT)) die("--at needs a time in seconds");
         }
-        else if (!strncmp(argv[i], "--", 2)) die(usage);
+        else if (!strncmp(argv[i], "--", 2)) die_with_usage();
         else words[count++] = argv[i];
     }
-    if (count < (rendering ? 3 : checking ? 1 : 2) || (!rendering && count > (checking ? 1 : 2))) die(usage);
+    if (count < (rendering ? 3 : checking ? 1 : 2) || (!rendering && count > (checking ? 1 : 2))) die_with_usage();
     if (!find(words[0])) {
         if (checking) return failed(stdout, error);
         die(error);

@@ -7,6 +7,24 @@
 .Sh SYNOPSIS
 .Nm
 .Nm
+.Cm check
+.Ar scene
+.Op Fl -size Ar WxH
+.Op Fl -param Ar name=value
+.Op Fl -at Ar seconds
+.Nm
+.Cm render
+.Ar scene
+.Ar prefix
+.Op Fl -size Ar WxH
+.Op Fl -scale Ar scale
+.Op Fl -param Ar name=value
+.Ar seconds ...
+.Nm
+.Cm compile
+.Ar scene
+.Ar file
+.Nm
 .Fl -version | Fl -help
 .Sh DESCRIPTION
 .Nm
@@ -36,6 +54,16 @@ Where it does not, start
 in its autostart file, for example with
 .Ql exec-once = boardmarkedd
 in Hyprland.
+.Ss Without a desktop
+.Bl -tag -width Ds
+.It Cm check
+opens a scene, measures its cost and its brightness, and prints one JSON object with the result, the errors and the warnings.
+.It Cm render
+writes a picture of the scene for each time, as
+.Ar prefix Ns - Ns Ar seconds Ns .ppm .
+.It Cm compile
+writes the compiled shaders of the scene to a file, for packages of scenes.
+.El
 .Sh FILES
 .Bl -tag -width Ds
 .It Pa ~/.config/boardmarked/config.toml

@@ -616,6 +616,21 @@ void main() {
         self.assertEqual(len(warnings), 1)
         self.assertRegex(warnings[0], "^the picture jumps between two frames, at iTime = 7200.00 most of all (62|88) % from the left and (62|88) % from the top$")
 
+    def test_check_measures_the_costliest_moment_of_the_loop(self):
+        self.need_gpu()
+        self.scene(IMAGE, image_frag="void mainImage(out vec4 o, in vec2 f) { float x = f.x; if (abs(iTime - 7200.0) < 5.0) for (int i = 0; i < 2000; i++) x = sin(x) + 1.0;"
+                                     " o = vec4(0.2 + 0.1 * sin(f.x) + 1e-9 * x); }")
+        size = "32x18" if SOFTWARE else "3440x1440"
+        costliest, usual = self.check("--size", size), self.check("--size", size, "--at", "10")
+        self.assertEqual((costliest["at"], usual["at"]), (7200, 10))
+        self.assertGreater(costliest["gpu_ms"], 3 * usual["gpu_ms"])
+
+    def test_check_finds_a_bright_part_of_the_loop(self):
+        self.need_gpu()
+        self.scene(IMAGE, image_frag="void mainImage(out vec4 o, in vec2 f) { o = vec4(0.1 + 0.1 * sin(f.x + 2400.0 * %s) + smoothstep(100.0, 0.0, abs(iTime - 4800.0))); }" % self.TURN)
+        self.assertEqual(self.check("--size", "64x64")["warnings"],
+                         ["at iTime = 4800.00 the picture is too bright behind text and icons: only 0 % of it is below a quarter of full brightness"])
+
     def check_fails(self, body, size, message):
         self.need_gpu()
         self.scene(IMAGE, image_frag="void mainImage(out vec4 o, in vec2 f) { %s }" % body)

@@ -151,8 +151,9 @@ bottom left in a buffer.
 One pixel or vertex goes through loops at most about 65536 times in total, then its loops end. When a pass has many
 vertices, their loops end earlier: with 100000 vertices and 100 instructions in the loop after about 1700 times.
 
-One pixel or vertex goes through loops at most about 65536 times in total, then its loops end. So a loop without an end
-is slow, but it does not stop the desktop.
+boardmarked draws a scene that did not come with it in small sizes first. When a frame in the size of the monitor would
+take more than 100 ms (500 ms with a software driver), the monitor keeps the scene it shows, and `boardmarked status` says
+how slow the new one is.
 
 ## Trying a scene
 
@@ -170,7 +171,7 @@ boardmarkedd render orbits /tmp/orbits --size 1720x720 --param count=20 0 2.5 60
 | `ok` | false when there is an error. Then only `errors` and `warnings` follow |
 | `width`, `height` | the size that was measured: `--size` times the `scale` of `scene.toml` |
 | `device` | the name of the GPU |
-| `at` | the animation time of the picture in seconds, from `--at`. Default: 10 |
+| `at` | the animation time of the picture and of `gpu_ms` in seconds, from `--at`. Default: 10, or a moment where a frame takes clearly longer |
 | `gpu_ms` | the GPU time of a frame |
 | `vram_mb` | the memory of the buffers and images |
 | `compile_ms` | the time to open the scene |
@@ -186,7 +187,8 @@ even at the lowest scale is an error.
 A warning says that the picture is black, has one color or does not move; that it is too dark to see (`peak` below 40) or
 too bright behind text (`dark` below 0.5); that a frame takes more than 1 ms; or that the picture jumps. For jumps,
 `check` compares neighbouring frames at the end of the loop, and at 15 moments spread over it, such as a half, a third and
-a quarter of it. So it finds a loop that does not close, but not every jump that happens once in the middle.
+a quarter of it. So it finds a loop that does not close, but not every jump that happens once in the middle. At the same
+moments it looks for a frame that takes longer, and for a picture that is too bright behind text.
 
 `render` with `--scale 0.5` writes pictures of half the size: the desktop does the enlarging. It stops with a message and
 exit code 1 when a frame of a scene that did not come with boardmarked would take more than 100 ms (500 ms with a software
