@@ -30,24 +30,25 @@ Animated wallpapers for all Wayland compositors except GNOME, so cheap that you 
 <tr>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/leaf-shadows-light.webp"><img alt="leaf-shadows" src="docs/images/leaf-shadows-dark.webp"></picture><br>leaf-shadows</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/meadow-light.webp"><img alt="meadow" src="docs/images/meadow-dark.webp"></picture><br>meadow</td>
-<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/night-train-light.webp"><img alt="night-train" src="docs/images/night-train-dark.webp"></picture><br>night-train</td>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/next-word-light.webp"><img alt="next-word" src="docs/images/next-word-dark.webp"></picture><br>next-word</td>
 </tr>
 <tr>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/night-train-light.webp"><img alt="night-train" src="docs/images/night-train-dark.webp"></picture><br>night-train</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/ocean-light.webp"><img alt="ocean" src="docs/images/ocean-dark.webp"></picture><br>ocean</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/pendulums-light.webp"><img alt="pendulums" src="docs/images/pendulums-dark.webp"></picture><br>pendulums</td>
-<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/polyhedra-light.webp"><img alt="polyhedra" src="docs/images/polyhedra-dark.webp"></picture><br>polyhedra</td>
 </tr>
 <tr>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/polyhedra-light.webp"><img alt="polyhedra" src="docs/images/polyhedra-dark.webp"></picture><br>polyhedra</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/rain-light.webp"><img alt="rain" src="docs/images/rain-dark.webp"></picture><br>rain</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/sand-figures-light.webp"><img alt="sand-figures" src="docs/images/sand-figures-dark.webp"></picture><br>sand-figures</td>
-<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/snowfall-light.webp"><img alt="snowfall" src="docs/images/snowfall-dark.webp"></picture><br>snowfall</td>
 </tr>
 <tr>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/snowfall-light.webp"><img alt="snowfall" src="docs/images/snowfall-dark.webp"></picture><br>snowfall</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/solar-system-light.webp"><img alt="solar-system" src="docs/images/solar-system-dark.webp"></picture><br>solar-system</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/starlings-light.webp"><img alt="starlings" src="docs/images/starlings-dark.webp"></picture><br>starlings</td>
-<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/terrain-light.webp"><img alt="terrain" src="docs/images/terrain-dark.webp"></picture><br>terrain</td>
 </tr>
 <tr>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/terrain-light.webp"><img alt="terrain" src="docs/images/terrain-dark.webp"></picture><br>terrain</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/watch-light.webp"><img alt="watch" src="docs/images/watch-dark.webp"></picture><br>watch</td>
 </tr>
 </table>
