@@ -4,7 +4,7 @@ use std::sync::mpsc;
 use std::time::Instant;
 
 use boardmarked::ipc::Status;
-use boardmarked::scenes::{Broken, ParamValue};
+use boardmarked::scenes::Broken;
 use boardmarked::{Dirs, Theme, files};
 use iced::advanced::clipboard;
 use iced::advanced::graphics::text::font_system;
@@ -235,8 +235,6 @@ fn draw_in(theme: Theme) {
     for (width, height) in [(500.0, 700.0), (1100.0, 720.0), (1700.0, 900.0), (3000.0, 1300.0)] {
         let mut app = open(width, height);
         set(&mut app, "scene", "contours");
-        let contours = app.scenes.iter_mut().find(|scene| scene.id == "contours").unwrap();
-        contours.params[0].light = Some(ParamValue::Color("#2e4a8f".into()));
         app.update(running.clone(), now);
         save(&app, &mut renderer, &format!("{width}"));
         app.page = Page::Settings;
