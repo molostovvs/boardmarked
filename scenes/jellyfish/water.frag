@@ -3,7 +3,7 @@ const float THINNED = 0.85;
 const vec3 PAPER = vec3(0.972, 0.966, 0.950);
 
 vec3 water(vec2 p) {
-    float t = TAU * iTime / LOOP_SECONDS;
+    float t = 3.0 * TAU * iTime / LOOP_SECONDS;
     vec2 from_light = p - vec2(0.35 * iResolution.x / iResolution.y, 2.1);
     float bearing = from_light.x / -from_light.y;
     float shafts = 0.5 + 0.22 * sin(9.0 * bearing + 5.0 * t) + 0.16 * sin(17.0 * bearing - 8.0 * t + 1.0) + 0.12 * sin(31.0 * bearing + 11.0 * t + 2.0);
@@ -28,7 +28,7 @@ vec3 on_paper(vec2 p, vec2 uv) {
     vec2 pigment = mix(dry, wet, 0.25 + 0.45 * wetness) + 0.9 * max(dry - wet, 0.0) * (1.0 - 0.6 * wetness);
     pigment *= 0.72 + 0.56 * tooth;
     pigment *= THINNED / (1.0 + 0.55 * (pigment.r + pigment.g));
-    float t = TAU * iTime / LOOP_SECONDS;
+    float t = 3.0 * TAU * iTime / LOOP_SECONDS;
     vec2 warped = p + 0.5 * vec2(sin(1.7 * p.y + 1.1 * p.x + t), cos(1.3 * p.x - 1.9 * p.y - t));
     float cloud = value_noise(warped * 0.9 + 3.0 + 0.6 * vec2(sin(t), cos(t))) * 0.65 + value_noise(warped.yx * 2.3 + 11.0) * 0.25 + 0.10 * value_noise(p * 9.0);
     float wash = smoothstep(0.42, 0.62, cloud), rim_of_wash = exp(-pow((cloud - 0.47) / 0.022, 2.0));

@@ -4,7 +4,7 @@ author = "boardmarked"
 license = "AGPL-3.0-or-later"
 tags = ["sea", "nature", "calm"]
 fps = 30
-loop = 600
+loop = 1800
 common = "common.glsl"
 
 [params.color]
@@ -48,7 +48,7 @@ target = "a"
 vert = "arms.vert"
 frag = "arms.frag"
 topology = "triangle-strip"
-vertices = 36288
+vertices = 48384
 instances = "count"
 blend = "add"
 

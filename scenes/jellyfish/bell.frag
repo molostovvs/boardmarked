@@ -1,3 +1,4 @@
+#include "outline.glsl"
 layout(location = 0) in vec3 normal;
 layout(location = 1) in vec3 around;
 layout(location = 2) in vec2 place;
@@ -7,19 +8,16 @@ layout(location = 0) out vec4 density;
 
 const float LOBES = 32.0, RAYS = 16.0;
 
-float soft_step(float distance_, float width) { return clamp(0.5 + distance_ / width, 0.0, 1.0); }
-
 void main() {
     float u = place.x, angle = place.y, clearness = look.x;
     float lobes = 1.035 - 0.055 * pow(abs(cos(0.5 * LOBES * angle)), 6.0);
     float to_margin = lobes - u, u_pixel = max(fwidth(u), 1e-5);
-    float cover = soft_step(to_margin, 1.6 * u_pixel);
+    float cover = clamp(0.5 + to_margin / (1.6 * u_pixel), 0.0, 1.0);
 
     float folds = smoothstep(0.50, 0.95, u) * (0.25 + 0.75 * look.y);
     vec3 n = normalize(normalize(normal) + around * 0.42 * folds * sin(LOBES * angle));
     float smooth_facing = normalize(normal).z, facing = abs(n.z);
-    float squared = smooth_facing * smooth_facing;
-    cover *= smoothstep(0.0, 1.8, squared / max(fwidth(squared), 1e-6));
+    cover *= cover_at_outline(smooth_facing);
     float back = smooth_facing < 0.0 ? 1.0 : 0.0;
 
     float edge = pow(1.0 - facing, 3.0);

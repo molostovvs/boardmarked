@@ -1,5 +1,5 @@
 copies = []
-foreach f : ['scene.toml', 'common.glsl', 'bell.vert', 'bell.frag', 'arms.vert', 'arms.frag', 'tentacles.vert', 'tentacles.frag',
+foreach f : ['scene.toml', 'common.glsl', 'outline.glsl', 'bell.vert', 'bell.frag', 'arms.vert', 'arms.frag', 'tentacles.vert', 'tentacles.frag',
     'snow.vert', 'snow.frag', 'small.frag', 'blur.frag', 'water.frag']
   copies += fs.copyfile(f, install: true, install_dir: data_dir / 'scenes/jellyfish')
 endforeach
