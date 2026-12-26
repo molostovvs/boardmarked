@@ -121,6 +121,23 @@ fn a_new_scene_can_start_as_a_copy_of_another() {
 }
 
 #[test]
+fn a_copy_of_a_scene_takes_no_file_from_outside_of_it() {
+    let home = Home::new("create_from_links");
+    home.write("secret", "key");
+    home.write("user/unpacked/scene.toml", "frag = \"image.frag\"\n");
+    home.write("user/unpacked/image.frag", "shader");
+    symlink("image.frag", home.root.join("user/unpacked/same.frag")).unwrap();
+    let unpacked = scenes::find(&home.dirs, "unpacked").unwrap();
+    scenes::create(&home.dirs, "good-copy", Some(&unpacked)).unwrap();
+    assert_eq!(home.read("user/good-copy/same.frag"), "shader");
+
+    symlink("../../secret", home.root.join("user/unpacked/notes.txt")).unwrap();
+    let error = scenes::create(&home.dirs, "bad-copy", Some(&unpacked)).unwrap_err().to_string();
+    assert!(error.contains("notes.txt is a link to a file outside of the scene"), "{error}");
+    assert!(!home.root.join("user/bad-copy").exists());
+}
+
+#[test]
 fn a_scene_toml_that_never_ends_is_an_error() {
     let home = Home::new("special_files");
     for (id, target) in [("endless", "/dev/zero"), ("terminal", "/dev/tty")] {

@@ -19,7 +19,7 @@ fn main() -> ExitCode {
     match run(&Dirs::from_env(), command) {
         Ok(code) => code,
         Err(error) => {
-            eprintln!("error: {error}");
+            print_error(&format!("error: {error}"));
             ExitCode::FAILURE
         }
     }
@@ -49,7 +49,7 @@ fn run(dirs: &Dirs, command: Command) -> Result<ExitCode> {
                 print(&format!("{:width$}  {about}  ({own}license: {license})\n", scene.id));
             }
             for broken in &list.broken {
-                eprintln!("error: {}: {}", broken.id, broken.error);
+                print_error(&format!("error: {}: {}", broken.id, broken.error));
             }
         }
         Command::Show { scene, json } => {
@@ -78,7 +78,10 @@ fn run(dirs: &Dirs, command: Command) -> Result<ExitCode> {
                 for output in &status.outputs {
                     let own = format!("outputs.{}.scene", toml_key(&output.name));
                     if config.is_set(&own)? {
-                        eprintln!("{} keeps the scene of its own; use --output {0} to change it", output.name);
+                        print_error(&format!(
+                            "{} keeps the scene of its own; use --output {0} to change it",
+                            output.name
+                        ));
                     }
                 }
             }
@@ -95,7 +98,7 @@ fn run(dirs: &Dirs, command: Command) -> Result<ExitCode> {
                 Ok(())
             })?;
             if !was_set {
-                eprintln!("{key} was not set");
+                print_error(&format!("{key} was not set"));
             }
             return Ok(report_change(status.as_ref()));
         }
@@ -128,10 +131,10 @@ fn run(dirs: &Dirs, command: Command) -> Result<ExitCode> {
             let from = from.map(|name| find(dirs, &name)).transpose()?;
             let scene = scenes::create(dirs, &id, from.as_ref())?;
             print(&format!("{}\n", scene.dir.display()));
-            eprintln!(
+            print_error(&format!(
                 "Edit its files, then run `boardmarked check {id}` and `boardmarked preview {id}`.\n\
                  `boardmarked use {id}` shows it; from then on the wallpaper follows every file you save."
-            );
+            ));
         }
         Command::Check { scene, size, at, param, json } => {
             let scene = find(dirs, &scene)?;
@@ -177,12 +180,12 @@ fn control(dirs: &Dirs, action: &str, output: Option<String>) -> Result<ExitCode
 
 fn report_change(status: Option<&Status>) -> ExitCode {
     let Some(status) = status else {
-        eprintln!("Saved. boardmarked is not running; start it with `boardmarkedd`.");
+        print_error("Saved. boardmarked is not running; start it with `boardmarkedd`.");
         return ExitCode::SUCCESS;
     };
     let errors = actions::errors(status);
     for error in &errors {
-        eprintln!("error: {error}");
+        print_error(&format!("error: {error}"));
     }
     if errors.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
@@ -225,7 +228,7 @@ fn print_status(status: &Status) -> Result<ExitCode> {
     }
     let errors = actions::errors(status);
     for error in &errors {
-        eprintln!("error: {error}");
+        print_error(&format!("error: {error}"));
     }
     Ok(if errors.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
@@ -281,10 +284,10 @@ fn about(param: &Param) -> String {
 
 fn print_check(scene: &Scene, check: &Check) {
     for error in &check.errors {
-        eprintln!("error: {error}");
+        print_error(&format!("error: {error}"));
     }
     for warning in &check.warnings {
-        eprintln!("warning: {warning}");
+        print_error(&format!("warning: {warning}"));
     }
     if check.ok {
         let number = |value: Option<f64>| value.unwrap_or_default();
@@ -318,7 +321,15 @@ fn print_json(value: &impl Serialize) {
 }
 
 fn print(text: &str) {
-    if io::stdout().write_all(text.as_bytes()).is_err() {
+    if io::stdout().write_all(without_control_characters(text).as_bytes()).is_err() {
         process::exit(0);
     }
+}
+
+fn print_error(line: &str) {
+    eprintln!("{}", without_control_characters(line));
+}
+
+fn without_control_characters(text: &str) -> String {
+    text.replace(|c: char| c.is_control() && c != '\n' && c != '\t', "\u{fffd}")
 }

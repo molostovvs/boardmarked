@@ -164,10 +164,14 @@ fn copy(dirs: &Dirs, id: &str, name: &str, from: &Scene) -> Result<Scene> {
             document.insert("name", name.into());
         }
     }
+    let files: Vec<_> = files::visible_tree(&from.dir).files.into_iter().filter(|file| file.is_file()).collect();
+    if let Some(file) = files.iter().find(|file| !files::is_inside(file, &from.dir)) {
+        return err!("{} is a link to a file outside of the scene; put the file itself there first", file.display());
+    }
     let dir = dirs.user_scenes.join(id);
-    for file in files::visible_tree(&from.dir).files {
+    for file in files {
         let Ok(inside) = file.strip_prefix(&from.dir) else { continue };
-        if !file.is_file() || [Path::new("scene.toml"), Path::new(COMPILED_SHADERS)].contains(&inside) {
+        if [Path::new("scene.toml"), Path::new(COMPILED_SHADERS)].contains(&inside) {
             continue;
         }
         let content = fs::read(&file).map_err(|_| read_scene(&file))?;

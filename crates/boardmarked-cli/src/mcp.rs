@@ -149,8 +149,7 @@ fn text_files(scene: &Scene) -> BTreeMap<String, Option<String>> {
     let Ok(root) = scene.dir.canonicalize() else { return BTreeMap::new() };
     let text_or_none = |file: &Path| {
         let is_text = file.extension().is_some_and(|end| ["toml", "frag", "vert", "glsl"].iter().any(|e| end == *e));
-        let is_inside = file.canonicalize().is_ok_and(|target| target.starts_with(&root));
-        (is_text && is_inside).then(|| files::read_text(file).ok()).flatten()
+        (is_text && files::is_inside(file, &root)).then(|| files::read_text(file).ok()).flatten()
     };
     let name = |file: &Path| file.strip_prefix(&root).unwrap_or(file).to_string_lossy().into_owned();
     files::visible_tree(&root).files.iter().map(|file| (name(file), text_or_none(file))).collect()

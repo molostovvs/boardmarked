@@ -117,7 +117,9 @@ fn values_outside_the_document_are_refused() {
     assert!(refusal(&home, "scenes.orbits.params.count", 1.5).contains("whole number"));
     assert!(refusal(&home, "scenes.orbits.params.color", "red").contains("#rrggbb"));
     assert!(refusal(&home, "scenes.orbits.params.size", 1).contains("only: color, count, a"));
-    assert!(refusal(&home, "every", "soon").contains("90s"));
+    for not_a_time in ["soon", "+5m", "1000000000s", "m", "5"] {
+        assert!(refusal(&home, "every", not_a_time).contains("90s"), "{not_a_time}");
+    }
     assert!(refusal(&home, "pause", "sometimes").contains("fullscreen"));
     assert!(refusal(&home, "scene", "missing").contains("boardmarked list"));
     assert!(refusal(&home, "scene", "../terrain").contains("not a scene id"));

@@ -420,6 +420,8 @@ fn integer_if_whole(n: f64) -> Value {
     if n.fract() == 0.0 { (n as i64).into() } else { n.into() }
 }
 
+const MOST_DIGITS_OF_A_TIME: usize = 9;
+
 fn seconds(text: &str) -> Option<u32> {
     if text == "0" {
         return Some(0);
@@ -430,7 +432,11 @@ fn seconds(text: &str) -> Option<u32> {
         b'h' => 3600,
         _ => return None,
     };
-    text[..text.len() - 1].parse::<u32>().ok()?.checked_mul(unit)
+    let digits = &text[..text.len() - 1];
+    if digits.len() > MOST_DIGITS_OF_A_TIME || !digits.bytes().all(|digit| digit.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse::<u32>().ok()?.checked_mul(unit)
 }
 
 fn split(key: &str) -> Result<Vec<String>> {

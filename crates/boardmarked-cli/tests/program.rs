@@ -192,6 +192,17 @@ fn a_scene_without_a_license_says_so() {
     assert!(text.contains("license: unknown"), "{text}");
 }
 
+#[test]
+fn the_text_of_a_scene_cannot_control_the_terminal() {
+    let home = Home::new("cli_control");
+    home.write(
+        "data/boardmarked/scenes/loud/scene.toml",
+        "frag = \"image.frag\"\ndescription = \"\\u001b]0;title\\u0007 calm\"\n",
+    );
+    let (_, text) = home.run(&["list"]);
+    assert!(text.contains("\u{fffd}]0;title\u{fffd} calm"), "{text:?}");
+}
+
 fn call(tool: &str, arguments: Value) -> (&'static str, Value) {
     ("tools/call", json!({ "name": tool, "arguments": arguments }))
 }
