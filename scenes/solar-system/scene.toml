@@ -1,0 +1,90 @@
+name = "Solar system"
+description = "The planets on their real orbits, seen from a probe that glides among them"
+author = "boardmarked"
+license = "AGPL-3.0-or-later"
+tags = ["space", "night", "calm"]
+fps = 30
+loop = 26400
+common = "common.glsl"
+
+[params.orbit_color]
+type = "color"
+default = "#a9b4c2"
+light = "#3f4a58"
+label = "Color of the orbits"
+
+[params.planet_size]
+type = "float"
+default = 1.0
+min = 0.5
+max = 1.6
+label = "Size of the planets"
+
+[params.sun]
+type = "float"
+default = 1.0
+min = 0.3
+max = 1.4
+label = "Light of the sun"
+
+[params.asteroids]
+type = "int"
+default = 9000
+min = 0
+max = 30000
+label = "Number of asteroids"
+
+[[pass]]
+target = "a"
+scale = 0.25
+vert = "space.vert"
+frag = "milky-way.frag"
+topology = "triangles"
+vertices = 3
+
+[[pass]]
+vert = "space.vert"
+frag = "space.frag"
+topology = "triangles"
+vertices = 3
+channels = ["a"]
+
+[[pass]]
+vert = "stars.vert"
+frag = "stars.frag"
+topology = "triangle-strip"
+vertices = 4
+instances = 24000
+blend = "over"
+
+[[pass]]
+vert = "dial.vert"
+frag = "dial.frag"
+topology = "triangle-strip"
+vertices = 4
+instances = 720
+blend = "over"
+
+[[pass]]
+vert = "orbits.vert"
+frag = "orbits.frag"
+topology = "triangle-strip"
+vertices = 1442
+instances = 8
+blend = "over"
+
+[[pass]]
+vert = "asteroids.vert"
+frag = "asteroids.frag"
+topology = "triangle-strip"
+vertices = 4
+instances = "asteroids"
+blend = "over"
+
+[[pass]]
+vert = "bodies.vert"
+frag = "bodies.frag"
+topology = "triangle-strip"
+vertices = 4
+instances = 10
+blend = "over"
