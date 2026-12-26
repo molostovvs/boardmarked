@@ -224,8 +224,9 @@ so this is where to look when something seems pointless. Each entry starts with 
 
 ## Tests
 
-- `anonymous_kb`: the NVIDIA driver maps files whose pages come and go, so the resident size of a process says nothing
-  about a leak. Memory without a file does.
+- `anonymous_kb_without_free_heap`: the NVIDIA driver maps files whose pages come and go, so the resident size of a process
+  says nothing about a leak. Memory without a file does. `malloc` keeps about 1 MB of free heap and gives it back at moments
+  of its own. When that came just before the first reading, the test saw growth of 1 MB without a leak.
 - `ENDLESS_LOOPS` do not end by themselves. Without `LOOP_LIMIT` they stop the GPU of the desktop that runs the test.
 - `check.h` exists because `NDEBUG` removes `assert`.
 - `desktop.c` is a compositor with only `wl_shm`: lavapipe then sends its pictures as shared memory, so a test reads the
