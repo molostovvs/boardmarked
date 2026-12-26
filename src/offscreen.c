@@ -498,7 +498,7 @@ static int check(int w, int h, double at) {
         FILE *to = fdopen(result, "w");
         int code = measure_scene(to, w, h, at);
         fclose(to);
-        exit(code ? 3 : 0);
+        exit_without_handlers_of_the_driver(code ? 3 : 0);
     }
     waitpid(child, &status, 0);
     char text[8192];

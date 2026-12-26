@@ -36,7 +36,7 @@ static struct portal portal;
 static bool warned_about_hyprland;
 static volatile sig_atomic_t quit;
 
-_Noreturn static void exit_without_handlers_of_the_driver(int code) {
+void exit_without_handlers_of_the_driver(int code) {
     fflush(NULL);
     _exit(code);
 }
@@ -385,7 +385,7 @@ static int run(void) {
 }
 
 int main(int argc, char **argv) {
-    if (argc > 1 && (!strcmp(argv[1], "render") || !strcmp(argv[1], "check") || !strcmp(argv[1], "compile"))) return offscreen(argc, argv);
+    if (argc > 1 && (!strcmp(argv[1], "render") || !strcmp(argv[1], "check") || !strcmp(argv[1], "compile"))) exit_without_handlers_of_the_driver(offscreen(argc, argv));
     if (argc == 1) return run();
     bool help = !strcmp(argv[1], "--help") || !strcmp(argv[1], "-h");
     if (argc == 2 && !strcmp(argv[1], "--version")) { puts("boardmarkedd " VERSION); return 0; }
