@@ -21,13 +21,13 @@
 extern char **environ;
 
 enum { MAX_INCLUDES = 8, MAX_SOURCE = 4 << 20, CACHE_BYTES = 32 << 20 };
-enum { GLSLC_MIB = 512, GLSLC_CPU_SECONDS = 10, GLSLC_SECONDS = 20 };
+enum { GLSLC_MIB = 512, GLSLC_CPU_SECONDS = 10, GLSLC_SECONDS = 20, MOST_GLSLC_AT_ONCE = 4 };
 enum { LONGEST_GAP_IN_DIRECTIVE = 1000 };
 
 #define PATCH_VERSION "5"
 static const char compiler_options_and_patch_version[] = "-O0 --target-env=vulkan1.3 patch " PATCH_VERSION;
 
-struct job { struct shader *shader; const char *file; char *text; size_t length; bool vertex; pid_t pid; int in, out, err; };
+struct job { struct shader *shader; const char *file; char *text; size_t length; bool vertex, needs_glslc; pid_t pid; int64_t deadline; int in, out, err; };
 
 static char *read_file(const char *path, size_t *size) {
     FILE *f = fopen(path, "rb");
@@ -321,6 +321,12 @@ static char *read_all(int fd, size_t *size) {
     return data;
 }
 
+static int64_t now_ms(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1000ll + t.tv_nsec / 1000000;
+}
+
 static void limit_glslc(pid_t pid) {
     prlimit(pid, RLIMIT_AS, &(struct rlimit){(rlim_t)GLSLC_MIB << 20, (rlim_t)GLSLC_MIB << 20}, NULL);
     prlimit(pid, RLIMIT_CPU, &(struct rlimit){GLSLC_CPU_SECONDS, GLSLC_CPU_SECONDS}, NULL);
@@ -345,6 +351,7 @@ static void start_glslc(struct job *j, const char *glslc) {
     posix_spawnattr_setsigmask(&attributes, &none);
     if (write(j->in, j->text, j->length) != (ssize_t)j->length || lseek(j->in, 0, SEEK_SET) || posix_spawn(&j->pid, glslc, &files, &attributes, argv, environ)) j->pid = 0;
     if (j->pid) limit_glslc(j->pid);
+    j->deadline = now_ms() + GLSLC_SECONDS * 1000;
     posix_spawnattr_destroy(&attributes);
     posix_spawn_file_actions_destroy(&files);
 }
@@ -359,12 +366,6 @@ static void keep_only_error_lines(const char *source, char *text, char *error, s
             snprintf(error + n, size - n, "%s%.*s %s%s", n ? "\n" : "", (int)(mark - line), line, mark + 8 + strspn(mark + 8, " "),
                      texture ? ". Channels are sampler2D: cube maps and 3D textures are not supported" : "");
         }
-}
-
-static int64_t now_ms(void) {
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return t.tv_sec * 1000ll + t.tv_nsec / 1000000;
 }
 
 static bool ends_before(pid_t pid, int64_t deadline) {
@@ -382,10 +383,10 @@ static void explain_failure(int status, char *text, size_t size) {
     else snprintf(text, size, "glslc failed without a message. Maybe the shader needs more than %d MiB to compile: look for macros that contain each other", GLSLC_MIB);
 }
 
-static bool finish_glslc(struct job *j, int64_t deadline, const char *scene, char *error, size_t size) {
+static bool finish_glslc(struct job *j, const char *scene, char *error, size_t size) {
     int status = -1;
     size_t n = 0;
-    if (j->pid && !ends_before(j->pid, deadline)) kill(j->pid, SIGKILL);
+    if (j->pid && !ends_before(j->pid, j->deadline)) kill(j->pid, SIGKILL);
     if (j->pid) while (waitpid(j->pid, &status, 0) < 0 && errno == EINTR) {}
     char *code = status ? NULL : read_all(j->out, &n);
     struct shader raw = {0};
@@ -466,13 +467,18 @@ bool compile_shaders(const struct scene_info *info, const struct passes *passes,
         if (!have_glslc) {
             snprintf(error, size, "%s/%s: the program glslc is missing. Install the package shaderc (Arch, openSUSE) or glslc (Debian, Ubuntu, Fedora)", info->id, j->file);
             ok = false;
-        } else start_glslc(j, glslc);
+        } else j->needs_glslc = true;
     }
-    int64_t deadline = now_ms() + GLSLC_SECONDS * 1000;
-    for (int i = 0; i < count; i++) {
+    for (int i = 0, next = 0, running = 0; i < count; i++) {
         struct job *j = &jobs[i];
-        if (j->in) {
-            bool good = finish_glslc(j, deadline, info->id, error, size);
+        for (; next < count && running < MOST_GLSLC_AT_ONCE; next++)
+            if (jobs[next].needs_glslc) {
+                start_glslc(&jobs[next], glslc);
+                running++;
+            }
+        if (j->needs_glslc) {
+            bool good = finish_glslc(j, info->id, error, size);
+            running--;
             if (good && have_cache) store(cache, names[i], j->shader);
             stored |= good;
             ok &= good;

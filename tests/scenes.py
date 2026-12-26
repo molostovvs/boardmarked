@@ -221,6 +221,20 @@ class Scenes(unittest.TestCase):
                 self.pixels()
                 self.assertEqual(self.glslc_starts_since_last_call(), expected)
 
+    def test_at_most_four_compilers_run_at_once(self):
+        self.need_gpu()
+        shaders = 9
+        files = {f"p{i}_frag": GRAY + f"// {i}\n" for i in range(shaders)}
+        self.scene("".join(f'[[pass]]\nfrag = "p{i}.frag"\nblend = "add"\n' for i in range(shaders)), **files)
+        self.fake_glslc('sleep 0.1; "%s" "$@"; result=$?; echo end >> "%s/starts"; exit $result' % (GLSLC, self.dir))
+        self.pixels()
+        running, most = 0, 0
+        with open(f"{self.dir}/starts") as f:
+            for line in f:
+                running += 1 if line == "start\n" else -1
+                most = max(most, running)
+        self.assertEqual((running, most), (0, 4))
+
     def test_cache_ignores_a_damaged_file(self):
         self.need_gpu()
         self.scene(IMAGE, image_frag=GRAY)
