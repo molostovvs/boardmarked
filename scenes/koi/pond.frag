@@ -9,6 +9,9 @@ vec3 water(vec2 p, vec2 slope) {
     float pool = light_pool(p);
     vec3 color = mix(DEEP_WATER, HIGH_WATER, pool * smoothstep(-2.4, 1.6, p.y + 0.3 * p.x));
     vec2 ripple = vec2(0.10 * noise(p * 5.0 + 3.0 * sin(7.0 * day)), 6.0 * sin(5.0 * day));
+    vec2 seen_through = p + 0.006 * vec2(noise(p * 4.0 + 9.0 * sin(9.0 * day)), noise(p * 4.0 + 50.0 + 9.0 * cos(8.0 * day))) + 0.012 * slope;
+    vec2 uv = vec2(seen_through.x * iResolution.y / iResolution.x, seen_through.y) * 0.5 + 0.5;
+    color += texture(iChannel1, uv).rgb * param_clearness * 1.1 * smoothstep(0.30, 0.95, pool);
     float sheen = noise(p * vec2(1.3, 8.0) + ripple) * noise(p * vec2(2.9, 21.0) - ripple + 11.0);
     color += vec3(0.034, 0.046, 0.050) * sheen * smoothstep(0.35, 0.8, pool);
     float glint = dot(slope, normalize(vec2(0.35, 0.94)));

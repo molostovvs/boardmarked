@@ -45,8 +45,23 @@ instances = 5
 blend = "add"
 
 [[pass]]
+target = "b"
+scale = 0.35
+frag = "bottom.frag"
+
+[[pass]]
+target = "b"
+scale = 0.35
+vert = "shadows.vert"
+frag = "shadows.frag"
+topology = "triangle-strip"
+vertices = 30
+instances = "fish"
+blend = "over"
+
+[[pass]]
 frag = "pond.frag"
-channels = ["a"]
+channels = ["a", "b"]
 
 [[pass]]
 vert = "fish.vert"

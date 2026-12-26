@@ -7,14 +7,14 @@ const float VEINS = 15.0, HIDES_WHAT_IS_BELOW = 0.80;
 const vec2 SHADOW_FALLS = vec2(0.10, -0.12);
 
 float pad_edge(vec2 p, float key) {
-    float r = length(p), angle = atan(p.y, p.x);
+    float r = length(p), angle = atan(-p.y, -p.x);
     float rim = 0.965 + 0.05 * (noise(2.2 * p / max(r, 0.001) + key) - 0.5);
-    float notch = (abs(angle) - 0.13 - 0.05 * r) * r;
+    float notch = (0.5 * TAU - abs(angle) - 0.13 - 0.05 * r) * r;
     return min(rim - r, notch);
 }
 
 vec4 pad_on_water(vec2 p, float key, float pixel) {
-    float r = length(p), angle = atan(p.y, p.x);
+    float r = length(p), angle = atan(-p.y, -p.x);
     float inside = pad_edge(p, key);
     float cover = smoothstep(-pixel, pixel, inside);
     float vein_angle = angle / TAU * VEINS + 0.25 * (noise(p * 3.0 + key) - 0.5);
@@ -31,12 +31,14 @@ vec4 pad_on_water(vec2 p, float key, float pixel) {
 }
 
 vec4 pad_on_paper(vec2 p, float key, float pixel, vec3 sheet) {
-    float r = length(p), angle = atan(p.y, p.x);
+    float r = length(p), angle = atan(-p.y, -p.x);
     float rough = 0.05 * (noise(p * 13.0 + key) - 0.5);
     float inside = pad_edge(p, key) + rough;
     float cover = smoothstep(-2.0 * pixel, 3.0 * pixel, inside);
     float sector = angle / TAU * VEINS + 0.3 * (noise(p * 2.0 + key) - 0.5);
-    float stroke = hash(ivec2(int(floor(sector)) + 40, int(key)));
+    int blade = int(floor(sector)) + 40;
+    float edge_width = min(2.0 * pixel * VEINS / (TAU * max(r, 0.001)), 0.5);
+    float stroke = mix(hash(ivec2(blade, int(key))), hash(ivec2(blade + 1, int(key))), smoothstep(1.0 - edge_width, 1.0, fract(sector)));
     float between = smoothstep(0.01, 0.13, min(fract(sector), 1.0 - fract(sector)) * r);
     float wash = 0.6 * noise(p * 1.7 + key) + 0.4 * noise(p * 5.0 + key);
     float hair = noise(vec2(sector * 5.0, r * 2.0));
