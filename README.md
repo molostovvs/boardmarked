@@ -2,15 +2,55 @@
 
 Animated wallpapers for Hyprland and other Wayland compositors, so cheap that you can leave them on.
 
-![terrain](docs/images/terrain.webp)
+<p align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/aurora-light.webp"><img alt="aurora" src="docs/images/aurora-dark.webp"></picture><br>aurora</p>
 
-| | | |
-|---|---|---|
-| ![aurora](docs/images/aurora.webp) aurora | ![contours](docs/images/contours.webp) contours | ![drift](docs/images/drift.webp) drift |
-| ![globe](docs/images/globe.webp) globe | ![harmonograph](docs/images/harmonograph.webp) harmonograph | ![knot](docs/images/knot.webp) knot |
-| ![lattice](docs/images/lattice.webp) lattice | ![polyhedra](docs/images/polyhedra.webp) polyhedra | ![rain](docs/images/rain.webp) rain |
+<p align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/cloud-sea-light.webp"><img alt="cloud-sea" src="docs/images/cloud-sea-dark.webp"></picture><br>cloud-sea</p>
 
-These clips are small copies, `aurora` at three times its speed. The wallpaper itself is not a video: the GPU draws every
+<table>
+<tr>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/black-hole-light.webp"><img alt="black-hole" src="docs/images/black-hole-dark.webp"></picture><br>black-hole</td>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/contours-light.webp"><img alt="contours" src="docs/images/contours-dark.webp"></picture><br>contours</td>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/drift-light.webp"><img alt="drift" src="docs/images/drift-dark.webp"></picture><br>drift</td>
+</tr>
+<tr>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/frost-light.webp"><img alt="frost" src="docs/images/frost-dark.webp"></picture><br>frost</td>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/galaxy-light.webp"><img alt="galaxy" src="docs/images/galaxy-dark.webp"></picture><br>galaxy</td>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/globe-light.webp"><img alt="globe" src="docs/images/globe-dark.webp"></picture><br>globe</td>
+</tr>
+<tr>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/harmonograph-light.webp"><img alt="harmonograph" src="docs/images/harmonograph-dark.webp"></picture><br>harmonograph</td>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/jellyfish-light.webp"><img alt="jellyfish" src="docs/images/jellyfish-dark.webp"></picture><br>jellyfish</td>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/knot-light.webp"><img alt="knot" src="docs/images/knot-dark.webp"></picture><br>knot</td>
+</tr>
+<tr>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/koi-light.webp"><img alt="koi" src="docs/images/koi-dark.webp"></picture><br>koi</td>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/leaf-shadows-light.webp"><img alt="leaf-shadows" src="docs/images/leaf-shadows-dark.webp"></picture><br>leaf-shadows</td>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/meadow-light.webp"><img alt="meadow" src="docs/images/meadow-dark.webp"></picture><br>meadow</td>
+</tr>
+<tr>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/night-train-light.webp"><img alt="night-train" src="docs/images/night-train-dark.webp"></picture><br>night-train</td>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/ocean-light.webp"><img alt="ocean" src="docs/images/ocean-dark.webp"></picture><br>ocean</td>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/pendulums-light.webp"><img alt="pendulums" src="docs/images/pendulums-dark.webp"></picture><br>pendulums</td>
+</tr>
+<tr>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/polyhedra-light.webp"><img alt="polyhedra" src="docs/images/polyhedra-dark.webp"></picture><br>polyhedra</td>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/rain-light.webp"><img alt="rain" src="docs/images/rain-dark.webp"></picture><br>rain</td>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/sand-figures-light.webp"><img alt="sand-figures" src="docs/images/sand-figures-dark.webp"></picture><br>sand-figures</td>
+</tr>
+<tr>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/saturn-light.webp"><img alt="saturn" src="docs/images/saturn-dark.webp"></picture><br>saturn</td>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/snowfall-light.webp"><img alt="snowfall" src="docs/images/snowfall-dark.webp"></picture><br>snowfall</td>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/solar-system-light.webp"><img alt="solar-system" src="docs/images/solar-system-dark.webp"></picture><br>solar-system</td>
+</tr>
+<tr>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/starlings-light.webp"><img alt="starlings" src="docs/images/starlings-dark.webp"></picture><br>starlings</td>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/terrain-light.webp"><img alt="terrain" src="docs/images/terrain-dark.webp"></picture><br>terrain</td>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/watch-light.webp"><img alt="watch" src="docs/images/watch-dark.webp"></picture><br>watch</td>
+</tr>
+</table>
+
+Every scene has a dark and a light picture and follows the theme of your desktop: you see the ones for the theme that GitHub
+shows you. The clips are small copies, some faster than the scene. The wallpaper itself is not a video: the GPU draws every
 frame at the resolution of your monitor.
 
 ## Cost
@@ -48,7 +88,7 @@ compiles your own scenes.
 
 `boardmarked-gui` shows all scenes and settings:
 
-![The window with ten scenes and the settings of one](docs/images/window.png)
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/window-light.webp"><img alt="The window with the scenes and the settings of one" src="docs/images/window-dark.webp"></picture>
 
 The same from a terminal:
 
@@ -56,6 +96,7 @@ The same from a terminal:
 boardmarked use rain
 boardmarked use all
 boardmarked set every 20m
+boardmarked set theme dark
 boardmarked next
 ```
 

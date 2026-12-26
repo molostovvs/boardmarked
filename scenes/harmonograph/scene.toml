@@ -3,11 +3,12 @@ description = "One curve, drawn again and again with a small shift, as by a swin
 author = "boardmarked"
 license = "AGPL-3.0-or-later"
 tags = ["geometric", "lines", "calm"]
-loop = 1800
+loop = 900
 
 [params.color]
 type = "color"
 default = "#d8e2f2"
+light = "#243356"
 label = "Line color"
 
 [params.lines]
@@ -18,9 +19,14 @@ max = 200
 label = "Number of lines"
 
 [[pass]]
+vert = "paper.vert"
+frag = "paper.frag"
+vertices = 3
+
+[[pass]]
 vert = "curve.vert"
 frag = "curve.frag"
 topology = "triangle-strip"
 vertices = 1202
 instances = "lines"
-blend = "add"
+blend = "over"

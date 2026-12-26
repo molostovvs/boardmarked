@@ -35,6 +35,8 @@ pub struct Param {
     pub kind: ParamKind,
     pub default: ParamValue,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub light: Option<ParamValue>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub min: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max: Option<f64>,
@@ -75,6 +77,9 @@ const COMPILED_SHADERS: &str = "shaders.bin";
 const DAEMON_ID_BYTES: usize = 64;
 const LARGEST_INT_EXACT_IN_FLOAT: f64 = 16777216.0;
 const LARGEST_FLOAT: f64 = 1e30;
+const MOST_BYTES_OF_A_DESCRIPTION: u64 = 1 << 20;
+const MOST_PARAMS: usize = 16;
+const DAEMON_PARAM_NAME_BYTES: usize = 32;
 
 pub fn valid_id(id: &str) -> bool {
     (1..DAEMON_ID_BYTES).contains(&id.len())
@@ -149,7 +154,7 @@ pub fn create(dirs: &Dirs, id: &str, from: Option<&Scene>) -> Result<Scene> {
 fn copy(dirs: &Dirs, id: &str, name: &str, from: &Scene) -> Result<Scene> {
     let read_scene = |file: &Path| Error::new(format!("cannot read {}", file.display()));
     let toml_file = from.dir.join("scene.toml");
-    let text = files::read_text(&toml_file).map_err(|_| read_scene(&toml_file))?;
+    let text = files::read_text(&toml_file, MOST_BYTES_OF_A_DESCRIPTION).map_err(|_| read_scene(&toml_file))?;
     let mut document: DocumentMut = text.parse().map_err(|_| read_scene(&toml_file))?;
     match document.get_mut("name").and_then(|old| old.as_value_mut()) {
         Some(old) => {
@@ -227,16 +232,18 @@ fn read(dirs: &Dirs, dir: &Path) -> Result<Scene> {
         params: HashMap<String, FileParam>,
     }
     #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
     struct FileParam {
         r#type: ParamKind,
         default: ParamValue,
+        light: Option<ParamValue>,
         label: Option<String>,
         min: Option<f64>,
         max: Option<f64>,
     }
 
     let path = dir.join("scene.toml");
-    let text = files::read_text(&path).map_err(|error| match error.kind() {
+    let text = files::read_text(&path, MOST_BYTES_OF_A_DESCRIPTION).map_err(|error| match error.kind() {
         ErrorKind::NotFound => Error::new(format!("{} is not a scene: it has no scene.toml", dir.display())),
         _ => Error::new(format!("{}: {error}", path.display())),
     })?;
@@ -252,12 +259,21 @@ fn read(dirs: &Dirs, dir: &Path) -> Result<Scene> {
     let id = dir.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let mut params = Vec::new();
     for name in order {
-        let Some(FileParam { r#type: kind, default, label, min, max }) = file.params.remove(&name) else { continue };
-        let mut param = Param { name, label, kind, default: ParamValue::Bool(false), min, max };
-        param.default = param
-            .check(&default.into())
-            .map_err(|error| Error::new(format!("{}: params.{}.default: {error}", path.display(), param.name)))?;
-        params.push(param);
+        let Some(FileParam { r#type: kind, default, light, label, min, max }) = file.params.remove(&name) else {
+            continue;
+        };
+        let param = Param { name, label, kind, default, light, min, max };
+        params.push(param.checked().map_err(|error| Error::new(format!("{}: params.{error}", path.display())))?);
+    }
+    let wrong = |what: &str| err!("{}: {what}", path.display());
+    if params.len() > MOST_PARAMS {
+        return wrong("more than 16 parameters");
+    }
+    if file.fps.is_some_and(|fps| !(0.0..=240.0).contains(&fps)) {
+        return wrong("fps: use a number from 0 to 240");
+    }
+    if file.scale.is_some_and(|scale| !(0.1..=1.0).contains(&scale)) {
+        return wrong("scale: use a number from 0.1 to 1");
     }
     Ok(Scene {
         name: file.name.unwrap_or_else(|| id.clone()),
@@ -276,6 +292,29 @@ fn read(dirs: &Dirs, dir: &Path) -> Result<Scene> {
 }
 
 impl Param {
+    fn checked(mut self) -> Result<Self> {
+        let name = &self.name;
+        let known = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_';
+        if !(1..DAEMON_PARAM_NAME_BYTES).contains(&name.len()) || !name.bytes().all(known) || name.contains("__") {
+            return err!("{name}: a name has at most 31 lowercase letters, digits and single \"_\"");
+        }
+        let has_limits = self.min.is_some() || self.max.is_some();
+        if has_limits && matches!(self.kind, ParamKind::Bool | ParamKind::Color) {
+            return err!("{name}: only a number has min and max");
+        }
+        let (min, max) = self.limits();
+        let widest = self.widest();
+        if !(-widest..=widest).contains(&min) || !(min..=widest).contains(&max) {
+            return err!("{name}: min and max go from {} to {widest}, and max is not below min", -widest);
+        }
+        self.default =
+            self.check(&self.default.clone().into()).map_err(|e| Error::new(format!("{name}.default: {e}")))?;
+        if let Some(light) = &self.light {
+            self.light = Some(self.check(&light.clone().into()).map_err(|e| Error::new(format!("{name}.light: {e}")))?);
+        }
+        Ok(self)
+    }
+
     pub fn check(&self, value: &Value) -> Result<ParamValue> {
         let text = value.as_str().map(str::trim);
         let number = value.as_float().or(value.as_integer().map(|n| n as f64)).or_else(|| text?.parse().ok());
@@ -304,8 +343,12 @@ impl Param {
         (min..=max).contains(&n)
     }
 
+    fn widest(&self) -> f64 {
+        if self.kind == ParamKind::Int { LARGEST_INT_EXACT_IN_FLOAT } else { LARGEST_FLOAT }
+    }
+
     fn limits(&self) -> (f64, f64) {
-        let widest = if self.kind == ParamKind::Int { LARGEST_INT_EXACT_IN_FLOAT } else { LARGEST_FLOAT };
+        let widest = self.widest();
         (self.min.unwrap_or(-widest), self.max.unwrap_or(widest))
     }
 

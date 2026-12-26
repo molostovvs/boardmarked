@@ -3,11 +3,12 @@ description = "Thin lines over slow hills"
 author = "boardmarked"
 license = "AGPL-3.0-or-later"
 tags = ["lines", "calm"]
-loop = 3600
+loop = 1800
 
 [params.color]
 type = "color"
 default = "#fbfcff"
+light = "#23404e"
 label = "Line color"
 
 [params.spacing]

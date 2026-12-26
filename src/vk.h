@@ -7,7 +7,7 @@
 struct wl_display;
 struct wl_surface;
 
-enum { MAX_IMAGES = 8, RECORDINGS_OF_AN_IMAGE = 2 };
+enum { MAX_IMAGES = 8, RECORDINGS_OF_AN_IMAGE = 4 };
 enum { NO_IMAGE = -1, GPU_TIME_UNKNOWN = -1 };
 typedef bool enough_memory;
 
@@ -58,6 +58,7 @@ struct output {
 static inline bool is_on_a_monitor(const struct output *o) { return o->surface; }
 
 _Noreturn void die(const char *message);
+_Noreturn void exit_without_handlers_of_the_driver(int code);
 #define VK(call) vk_check(call, #call)
 void vk_check(VkResult result, const char *call);
 extern void (*vk_before_the_driver_ends_the_program)(void);

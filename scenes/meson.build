@@ -1,4 +1,31 @@
-scenes_with_shaders_bin = ['aurora', 'contours', 'drift', 'globe', 'harmonograph', 'knot', 'lattice', 'polyhedra', 'rain', 'terrain']
+scenes_with_shaders_bin = [
+  'aurora',
+  'black-hole',
+  'cloud-sea',
+  'contours',
+  'drift',
+  'frost',
+  'galaxy',
+  'globe',
+  'harmonograph',
+  'jellyfish',
+  'knot',
+  'koi',
+  'leaf-shadows',
+  'meadow',
+  'night-train',
+  'ocean',
+  'pendulums',
+  'polyhedra',
+  'rain',
+  'sand-figures',
+  'saturn',
+  'snowfall',
+  'solar-system',
+  'starlings',
+  'terrain',
+  'watch',
+]
 foreach id : scenes_with_shaders_bin
   subdir(id)
 endforeach

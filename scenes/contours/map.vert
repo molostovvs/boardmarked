@@ -2,7 +2,7 @@ layout(location = 0) out float height;
 layout(location = 1) out vec2 climb_per_pixel;
 layout(location = 2) out vec2 place;
 
-const float TAU = 6.2831853, GOLDEN_ANGLE = 2.3999632, LOOP_SECONDS = 2400.0;
+const float TAU = 6.2831853, GOLDEN_ANGLE = 2.3999632, LOOP_SECONDS = 1200.0;
 const float COLUMNS = 288.0, ROWS = 120.0;
 const int WAVES = 18;
 

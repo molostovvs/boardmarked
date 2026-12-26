@@ -12,7 +12,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
 
-use crate::actions;
+use crate::actions::{self, Look};
+use crate::cli::Theme;
 
 #[derive(Clone)]
 struct Server {
@@ -40,6 +41,12 @@ struct CheckScene {
     )]
     #[serde(default)]
     params: BTreeMap<String, Json>,
+    #[schemars(
+        description = "Measure in this theme; default the one of the wallpaper. `theme` in the answer says which"
+    )]
+    theme: Option<Theme>,
+    #[schemars(description = "Look for jumps as at this speed, 0 to 16, default 1. Try 16: the user can set it")]
+    speed: Option<f64>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -105,6 +112,13 @@ struct Preview {
     #[schemars(description = "Parameter values to try, without saving them, for example {\"color\": \"#ff0000\"}")]
     #[serde(default)]
     params: BTreeMap<String, Json>,
+    #[schemars(description = "Draw this theme; default the one of the wallpaper. The answer says which")]
+    theme: Option<Theme>,
+    #[schemars(
+        description = "Draw as at this speed, 0 to 16, default 1. The times stay the same, but iTimeDelta grows, with which \
+        scenes blur fast motion"
+    )]
+    speed: Option<f64>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -113,6 +127,10 @@ struct WriteScene {
     scene: String,
     #[schemars(description = "Complete content by file name. Files that are not named here stay as they are")]
     files: BTreeMap<String, String>,
+}
+
+fn look(theme: Option<Theme>, speed: Option<f64>, params: &[(String, Value)]) -> Look<'_> {
+    Look { theme: theme.map(Into::into), speed: speed.unwrap_or(actions::NORMAL_SPEED), params }
 }
 
 type Answer = Result<CallToolResult, CallToolResult>;
@@ -149,7 +167,9 @@ fn text_files(scene: &Scene) -> BTreeMap<String, Option<String>> {
     let Ok(root) = scene.dir.canonicalize() else { return BTreeMap::new() };
     let text_or_none = |file: &Path| {
         let is_text = file.extension().is_some_and(|end| ["toml", "frag", "vert", "glsl"].iter().any(|e| end == *e));
-        (is_text && files::is_inside(file, &root)).then(|| files::read_text(file).ok()).flatten()
+        (is_text && files::is_inside(file, &root))
+            .then(|| files::read_text(file, files::MOST_BYTES_OF_A_SHADER).ok())
+            .flatten()
     };
     let name = |file: &Path| file.strip_prefix(&root).unwrap_or(file).to_string_lossy().into_owned();
     files::visible_tree(&root).files.iter().map(|file| (name(file), text_or_none(file))).collect()
@@ -206,7 +226,9 @@ impl Server {
     }
 
     #[tool(
-        description = "Show one scene: author, license, parameters with ranges, the settings in force, and on request its files.",
+        description = "Show one scene: author, license, parameters with ranges, the settings in force, and on request its files.\n\
+        A parameter with `light` has two values: `params` has the one for the dark theme and `light_params` the one for \
+        the light theme.",
         annotations(read_only_hint = true)
     )]
     async fn show_scene(&self, Parameters(request): Parameters<ShowScene>) -> Answer {
@@ -228,9 +250,11 @@ impl Server {
         or \"0\" to change only by hand), `shuffle` (true/false), `fps` (0 to 240, 0 is a still picture), `pause` \
         (\"covered\",\n\
         \"fullscreen\" or \"never\": when to stop drawing). `outputs.NAME.KEY` sets one of these for one monitor;\n\
-        `outputs.NAME.enabled` = false leaves a monitor alone. `scenes.ID.fps`, `scenes.ID.speed` (0 to 10),\n\
+        `outputs.NAME.enabled` = false leaves a monitor alone. `theme` (\"auto\" follows the desktop, \"dark\" or \"light\")\n\
+        holds for all monitors. `scenes.ID.fps`, `scenes.ID.speed` (0 to 16, 1 is the speed of the author),\n\
         `scenes.ID.scale` (0.1 to 1, lower is cheaper and softer) and `scenes.ID.params.PARAM` belong to one \
-        scene.",
+        scene.\n\
+        A parameter that has `light` in show_scene has a second value for the light theme: `scenes.ID.light_params.PARAM`.",
         annotations(idempotent_hint = true, destructive_hint = false)
     )]
     async fn change_settings(&self, Parameters(request): Parameters<ChangeSettings>) -> Answer {
@@ -295,8 +319,12 @@ impl Server {
         if seconds.len() > 6 {
             return Err(failed(Error::new("use at most 6 times in one call")));
         }
-        let picture = actions::preview(&self.dirs, &scenes, size, crop, seconds, &params).map_err(failed)?;
-        Ok(CallToolResult::success(vec![ContentBlock::image(base64(&picture), "image/png")]))
+        let look = look(request.theme, request.speed, &params);
+        let (theme, picture) = actions::preview(&self.dirs, &scenes, size, crop, seconds, &look).map_err(failed)?;
+        Ok(CallToolResult::success(vec![
+            ContentBlock::image(base64(&picture), "image/png"),
+            ContentBlock::text(format!("in the {theme} theme")),
+        ]))
     }
 
     #[tool(
@@ -311,7 +339,7 @@ impl Server {
     async fn write_scene(&self, Parameters(request): Parameters<WriteScene>) -> Answer {
         let files: Vec<_> = request.files.iter().map(|(name, content)| (name.as_str(), content.as_str())).collect();
         let scene = scenes::write_files(&self.dirs, &request.scene, &files).map_err(failed)?;
-        let check = actions::check(&self.dirs, &scene, None, None, &[]).map_err(|error| {
+        let check = actions::check(&self.dirs, &scene, None, None, &look(None, None, &[])).map_err(|error| {
             failed(Error::new(format!("the files are written to {}, but not checked: {error}", scene.dir.display())))
         })?;
         answer(json!({ "dir": scene.dir, "check": check }))
@@ -320,17 +348,20 @@ impl Server {
     #[tool(
         description = "Compile a scene and measure it at the size of the monitor: GPU milliseconds per frame, video memory, \
         errors\n\
-        with file and line, the brightness (`mean` and `peak`, of 255; `dark`, the share below a quarter). `scale` is \
-        the\n\
-        drawing scale at which the scene is cheap: if it is lower than the scale in show_scene, find a cheaper technique \
-        in\n\
-        `guide`. Only for a scene that came with boardmarked, set `scenes.ID.scale` to it.",
+        with file and line, the brightness (`mean`, `peak` and `darkest`, of 255; `dark`, `dim` and `bright`, the shares \
+        below a\n\
+        quarter, below half and above three quarters). `scale` is the drawing scale at which the scene is cheap: if it is \
+        lower\n\
+        than the scale in show_scene, find a cheaper technique in `guide`. Only for a scene that came with boardmarked, \
+        set\n\
+        `scenes.ID.scale` to it. Check a scene that is made for both themes in both of them.",
         annotations(read_only_hint = true)
     )]
     async fn check_scene(&self, Parameters(request): Parameters<CheckScene>) -> Answer {
         let scene = self.scene(&request.scene)?;
         let params = settings(&request.params).map_err(failed)?;
-        answer(actions::check(&self.dirs, &scene, None, request.seconds, &params).map_err(failed)?)
+        let look = look(request.theme, request.speed, &params);
+        answer(actions::check(&self.dirs, &scene, None, request.seconds, &look).map_err(failed)?)
     }
 }
 

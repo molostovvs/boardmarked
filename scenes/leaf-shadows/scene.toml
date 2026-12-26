@@ -1,0 +1,79 @@
+name = "Leaf shadows"
+description = "Moonlight or sunlight through a birch and a window onto a plain wall"
+author = "boardmarked"
+license = "AGPL-3.0-or-later"
+tags = ["nature", "calm", "light"]
+fps = 30
+loop = 900
+common = "common.glsl"
+
+[params.light]
+type = "color"
+default = "#7f94b8"
+light = "#fffaf1"
+label = "Color of the light"
+
+[params.leaves]
+type = "float"
+default = 0.75
+min = 0.35
+max = 1.0
+label = "Amount of leaves"
+
+[params.wind]
+type = "float"
+default = 1.0
+min = 0.2
+max = 1.15
+label = "Strength of the wind"
+
+[params.window]
+type = "bool"
+default = true
+label = "The light falls through a window"
+
+[[pass]]
+target = "a"
+scale = 0.5
+format = "rgba8"
+vert = "twigs.vert"
+frag = "twigs.frag"
+topology = "triangle-strip"
+vertices = 24
+instances = 420
+blend = "add"
+
+[[pass]]
+target = "a"
+scale = 0.5
+format = "rgba8"
+vert = "leaves.vert"
+frag = "leaves.frag"
+topology = "triangle-strip"
+vertices = 4
+instances = 3528
+blend = "add"
+
+[[pass]]
+target = "b"
+scale = 0.5
+format = "rgba8"
+frag = "near.frag"
+channels = [{ source = "a", filter = "mipmap" }]
+
+[[pass]]
+target = "c"
+scale = 0.25
+format = "rgba8"
+frag = "far.frag"
+channels = [{ source = "a", filter = "mipmap" }]
+
+[[pass]]
+target = "d"
+format = "rgba8"
+still = true
+frag = "plaster.frag"
+
+[[pass]]
+frag = "wall.frag"
+channels = ["b", "c", { source = "d", filter = "nearest" }]

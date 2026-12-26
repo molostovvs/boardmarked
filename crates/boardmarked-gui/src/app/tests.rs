@@ -35,7 +35,7 @@ impl Desk {
             socket: root.join("socket"),
         };
         for id in ["dunes", "orbits", "rain"] {
-            let toml = "author = \"Me\"\nfrag = \"image.frag\"\nfps = 30\n[params.color]\ntype = \"color\"\ndefault = \"#7aa2f7\"\n\
+            let toml = "author = \"Me\"\nfrag = \"image.frag\"\nfps = 30\n[params.color]\ntype = \"color\"\ndefault = \"#7aa2f7\"\nlight = \"#2e4a8f\"\n\
                         [params.count]\ntype = \"int\"\ndefault = 12\nmin = 1\nmax = 64\n[params.wide]\ntype = \"bool\"\ndefault = false\n";
             fs::create_dir_all(dirs.user_scenes.join(id)).unwrap();
             fs::write(dirs.user_scenes.join(id).join("scene.toml"), toml).unwrap();
@@ -97,7 +97,11 @@ impl Desk {
     }
 
     fn speed(&self) -> f64 {
-        self.app.dial(&Control::Speed).unwrap().value
+        self.app.speed().unwrap()
+    }
+
+    fn move_speed_to(&mut self, speed: f64) -> Vec<Effect> {
+        self.send(Message::Slide(Control::Speed, position_of_speed(speed)))
     }
 }
 
@@ -115,7 +119,7 @@ fn status(outputs: &[(&str, &str)]) -> Status {
         error: None,
     };
     let outputs = outputs.iter().map(output).collect();
-    Status { version: String::new(), pid: 1, config: String::new(), error: None, outputs }
+    Status { version: String::new(), pid: 1, config: String::new(), error: None, theme: Theme::Dark, outputs }
 }
 
 fn write(key: &str, value: &str) -> Effect {
@@ -125,36 +129,36 @@ fn write(key: &str, value: &str) -> Effect {
 #[test]
 fn a_dragged_slider_writes_every_50_ms_and_always_its_last_value() {
     let mut desk = Desk::new("scene = \"orbits\"\n");
-    assert_eq!(desk.send(Message::Slide(Control::Speed, 1.5)), [write("scenes.orbits.speed", "1.5")]);
+    assert_eq!(desk.move_speed_to(1.6), [write("scenes.orbits.speed", "1.6")]);
     desk.now += 10 * MS;
-    assert_eq!(desk.send(Message::Slide(Control::Speed, 2.0)), []);
-    let (disk, failure) = disk::write(&desk.dirs, &Edits::from([("scenes.orbits.speed".into(), Some("1.5".into()))]));
+    assert_eq!(desk.move_speed_to(2.0), []);
+    let (disk, failure) = disk::write(&desk.dirs, &Edits::from([("scenes.orbits.speed".into(), Some("1.6".into()))]));
     assert_eq!(desk.send(Message::Written { disk, failure }), [Effect::WakeAfter(40 * MS)]);
     assert_eq!(desk.speed(), 2.0, "the older value in the file does not move the slider back");
     desk.now += 10 * MS;
-    assert_eq!(desk.send(Message::Slide(Control::Speed, 2.2)), []);
-    assert_eq!(desk.send(Message::Slide(Control::Speed, 2.51)), []);
+    assert_eq!(desk.move_speed_to(2.4), []);
+    assert_eq!(desk.move_speed_to(2.9), []);
     desk.now += 30 * MS;
     let last = desk.send(Message::Wake);
-    assert_eq!(last, [write("scenes.orbits.speed", "2.5")]);
+    assert_eq!(last, [write("scenes.orbits.speed", "2.8")]);
     assert_eq!(desk.settle(last), []);
-    assert!(desk.file().contains("speed = 2.5"), "{}", desk.file());
+    assert!(desk.file().contains("speed = 2.8"), "{}", desk.file());
 }
 
 #[test]
 fn an_edit_from_outside_while_dragging_shows_at_once_and_nobody_loses_a_value() {
     let mut desk = Desk::new("scene = \"orbits\"\n");
-    let first = desk.send(Message::Slide(Control::Speed, 1.5));
+    let first = desk.move_speed_to(1.6);
     desk.settle(first);
     desk.now += 10 * MS;
-    let timer = desk.send(Message::Slide(Control::Speed, 3.0));
+    let timer = desk.move_speed_to(3.2);
     fs::write(&desk.dirs.config, "# mine\nscene = \"orbits\"\n[scenes.orbits]\nscale = 0.5\nspeed = 0.1\n").unwrap();
     let disk = Disk::read(&desk.dirs);
     desk.send(Message::Disk(disk));
     assert_eq!(desk.app.dial(&Control::Scale).unwrap().value, 0.5);
-    assert_eq!(desk.speed(), 3.0, "the hand on the slider wins");
+    assert_eq!(desk.speed(), 3.2, "the hand on the slider wins");
     desk.settle(timer);
-    assert_eq!(desk.file(), "# mine\nscene = \"orbits\"\n[scenes.orbits]\nscale = 0.5\nspeed = 3\n");
+    assert_eq!(desk.file(), "# mine\nscene = \"orbits\"\n[scenes.orbits]\nscale = 0.5\nspeed = 3.2\n");
     fs::write(&desk.dirs.config, "scene = \"orbits\"\n[scenes.orbits]\nspeed = 0.2\n").unwrap();
     let disk = Disk::read(&desk.dirs);
     desk.send(Message::Disk(disk));
@@ -174,7 +178,7 @@ fn an_older_reading_of_the_files_changes_nothing() {
 #[test]
 fn a_write_that_fails_says_so_and_shows_what_is_in_the_file() {
     let mut desk = Desk::new("scene = \"orbits\"\n");
-    let effects = desk.send(Message::Slide(Control::Speed, 1.5));
+    let effects = desk.move_speed_to(1.6);
     fs::write(&desk.dirs.config, "scene = \"orbits\"\nfps = \n").unwrap();
     assert_eq!(desk.settle(effects), []);
     assert!(desk.app.problem.as_ref().unwrap().starts_with("Not saved: "), "{:?}", desk.app.problem);
@@ -185,8 +189,8 @@ fn a_write_that_fails_says_so_and_shows_what_is_in_the_file() {
 #[test]
 fn closing_the_window_waits_for_the_last_value() {
     let mut desk = Desk::new("scene = \"orbits\"\n");
-    let first = desk.send(Message::Slide(Control::Speed, 1.5));
-    desk.send(Message::Slide(Control::Speed, 2.0));
+    let first = desk.move_speed_to(1.6);
+    desk.move_speed_to(2.0);
     assert_eq!(desk.press_key(Key::Character("q".into()), Code::KeyQ, Modifiers::CTRL), []);
     assert_eq!(desk.settle(first), [Effect::Exit]);
     assert!(desk.file().contains("speed = 2\n"));
@@ -417,6 +421,7 @@ fn values_have_steps_that_a_person_would_choose() {
         label: None,
         kind: ParamKind::Float,
         default: ParamValue::Float(0.0),
+        light: None,
         min: Some(min),
         max: Some(max),
     };
@@ -522,5 +527,137 @@ fn only_a_web_address_is_a_link() {
         assert_eq!(desk.app.controls().contains(&Control::Source), opens);
         let expected = if opens { vec![Effect::Open(source.into())] } else { Vec::new() };
         assert_eq!(desk.send(Message::Press(Control::Source)), expected);
+    }
+}
+
+#[test]
+fn half_of_the_slider_for_the_speed_is_for_slow_and_usual_values() {
+    let mut desk = Desk::new("scene = \"orbits\"\n");
+    let mut seen = vec![desk.speed()];
+    desk.app.focus = Some(Control::Speed);
+    for _ in 0..5 {
+        desk.key(Key::Named(Named::ArrowRight));
+        seen.push(desk.speed());
+    }
+    assert_eq!(seen, [1.0, 1.2, 1.4, 1.6, 1.8, 2.0]);
+    let dial = desk.app.dial(&Control::Speed).unwrap();
+    assert!((0.4..0.6).contains(&(dial.value / dial.max)));
+    for (position, speed) in [(0.0, 0.0), (1.0, 0.25), (2.0, 0.3), (6.0, 0.5), (11.0, 1.0), (31.0, 16.0), (99.0, 16.0)]
+    {
+        desk.send(Message::Slide(Control::Speed, position));
+        assert_eq!(desk.speed(), speed);
+    }
+    for speed in [0.0, 0.1, 0.25, 0.7, 1.0, 2.65, 11.3, 16.0] {
+        assert!((speed_at(position_of_speed(speed)) - speed).abs() < 1e-9, "{speed}");
+    }
+}
+
+#[test]
+fn an_exact_speed_from_the_file_stays_as_it_is() {
+    let desk = Desk::new("scene = \"orbits\"\n[scenes.orbits]\nspeed = 2.65\n");
+    assert_eq!(desk.speed(), 2.65);
+}
+
+#[test]
+fn the_theme_comes_from_the_config_then_the_daemon_then_the_desktop() {
+    let mut desk = Desk::new("");
+    assert_eq!(desk.app.theme, Theme::Dark, "nobody has answered");
+    assert_eq!(desk.send(Message::Desktop(Theme::Light)), [Effect::DrawPictures(Theme::Light)]);
+    assert_eq!(desk.send(Message::Desktop(Theme::Light)), []);
+    desk.connect(&[("DP-1", "orbits")]);
+    assert_eq!(desk.app.theme, Theme::Dark);
+    let mut light = status(&[("DP-1", "orbits")]);
+    light.theme = Theme::Light;
+    assert_eq!(desk.send(Message::Daemon(Some(light))), [Effect::DrawPictures(Theme::Light)]);
+
+    let effects = desk.send(Message::Slide(Control::Theme, 1.0));
+    assert_eq!(desk.app.theme, Theme::Dark, "at once, before the daemon knows it");
+    assert_eq!(desk.settle(effects), [Effect::DrawPictures(Theme::Dark)]);
+    assert_eq!(desk.file(), "theme = \"dark\"\n");
+    desk.now += 60 * MS;
+    let effects = desk.send(Message::Slide(Control::Theme, 0.0));
+    desk.settle(effects);
+    assert_eq!((desk.file().as_str(), desk.app.theme), ("theme = \"auto\"\n", Theme::Light));
+}
+
+#[test]
+fn a_control_changes_the_value_for_the_theme_that_is_on() {
+    let mut desk = Desk::new("scene = \"orbits\"\ntheme = \"light\"\n");
+    let (color, count) = (Control::Param("color".into()), Control::Param("count".into()));
+    assert!(desk.app.has_two_values(&color) && !desk.app.has_two_values(&count));
+    desk.send(Message::Press(color.clone()));
+    assert_eq!(desk.app.open_color.as_ref().unwrap().1.to_hex(), "#2e4a8f");
+    let effects = desk.send(Message::Typed(color.clone(), "#112233".into()));
+    desk.settle(effects);
+    desk.now += 60 * MS;
+    let effects = desk.send(Message::Slide(count, 20.0));
+    desk.settle(effects);
+    let file = desk.file();
+    assert!(file.contains("[scenes.orbits.light_params]\ncolor = \"#112233\"\n"), "{file}");
+    assert!(file.contains("[scenes.orbits.params]\ncount = 20\n"), "{file}");
+
+    desk.now += 60 * MS;
+    let effects = desk.send(Message::Slide(Control::Theme, 1.0));
+    desk.settle(effects);
+    assert!(!desk.app.is_changed(&color), "the dark value is still the default");
+    assert_eq!(desk.app.open_color.as_ref().unwrap().1.to_hex(), "#7aa2f7", "the open sliders follow the theme");
+    desk.now += 60 * MS;
+    let effects = desk.send(Message::Slide(Control::Theme, 2.0));
+    desk.settle(effects);
+    for control in [color, Control::Param("count".into())] {
+        desk.now += 60 * MS;
+        let effects = desk.send(Message::Reset(control));
+        desk.settle(effects);
+    }
+    assert!(!desk.app.is_scene_changed(), "{}", desk.file());
+}
+
+#[test]
+fn pictures_of_the_other_theme_stay_until_the_new_ones_come() {
+    let mut desk = Desk::new("");
+    let picture = |value: u8| Picture::ReadyRgb(vec![value; (pictures::SIZE.0 * pictures::SIZE.1 * 3) as usize]);
+    let shown = |desk: &Desk| match &desk.app.pictures["rain"] {
+        Picture::ReadyRgb(pixels) => pixels[0],
+        Picture::Failed(error) => panic!("{error}"),
+    };
+    desk.send(Message::Picture("rain".into(), Theme::Dark, picture(10)));
+    desk.send(Message::Desktop(Theme::Light));
+    assert!(desk.app.grid_pictures.contains_key("rain") && shown(&desk) == 10);
+    desk.send(Message::Picture("rain".into(), Theme::Dark, picture(20)));
+    assert_eq!(shown(&desk), 10, "a late picture of the theme from before");
+    desk.send(Message::Picture("rain".into(), Theme::Light, picture(200)));
+    assert_eq!(shown(&desk), 200);
+}
+
+fn revealed(effects: Vec<Effect>) -> Option<String> {
+    effects.into_iter().find_map(|effect| match effect {
+        Effect::RevealScene(id) => Some(id),
+        _ => None,
+    })
+}
+
+#[test]
+fn only_an_opening_window_scrolls_to_the_chosen_scene() {
+    let mut desk = Desk::new("scene = \"rain\"\n");
+    let shown = |width| Message::Shown(Size::new(width, 720.0));
+    let resized = |width| Message::Window(window::Event::Resized(Size::new(width, 720.0)));
+    let picture = |id: &str| Message::Picture(id.into(), Theme::Dark, Picture::Failed(String::new()));
+    assert_eq!(revealed(desk.send(resized(900.0))), None, "there is nothing to scroll yet");
+    assert_eq!(revealed(desk.send(shown(900.0))).as_deref(), Some("rain"));
+    assert_eq!(revealed(desk.send(picture("dunes"))), None);
+    assert_eq!(revealed(desk.send(resized(700.0))).as_deref(), Some("rain"), "the compositor gives the last size late");
+    desk.now += LONGEST_TIME_TO_OPEN;
+    assert_eq!(revealed(desk.send(resized(800.0))), None);
+
+    desk.send(shown(900.0));
+    desk.send(Message::ShowScene("dunes".into()));
+    assert_eq!(revealed(desk.send(resized(700.0))), None, "the user is at work");
+}
+
+#[test]
+fn a_window_with_changing_scenes_opens_at_the_top() {
+    for scenes in ["\"all\"", "[\"rain\", \"orbits\"]"] {
+        let mut desk = Desk::new(&format!("scene = {scenes}\n"));
+        assert_eq!(revealed(desk.send(Message::Shown(Size::new(900.0, 720.0)))), None, "{scenes}");
     }
 }

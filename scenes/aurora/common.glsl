@@ -1,5 +1,5 @@
-const float TAU = 6.2831853, LOOP_SECONDS = 600.0;
-const float HORIZON = -0.74, FOCAL_LENGTH = 1.3;
+const float TAU = 6.2831853, LOOP_SECONDS = 300.0;
+const float HORIZON = -0.74, SHORE = HORIZON - 0.065, FOCAL_LENGTH = 1.3;
 const float THICKNESS = 0.045;
 const int CURTAINS = 3;
 
@@ -18,6 +18,12 @@ float hash(ivec2 p) {
     uint n = (q.x ^ q.y) * 1597334673u;
     n ^= n >> 15;
     return float(n * 2246822519u >> 8) / 16777216.0;
+}
+
+float smooth_noise(float x, int row) {
+    float f = fract(x);
+    int column = int(floor(x));
+    return mix(hash(ivec2(column, row)), hash(ivec2(column + 1, row)), f * f * (3.0 - 2.0 * f));
 }
 
 float changing_noise(float place, float seconds_per_change, int row_seed) {
@@ -50,10 +56,10 @@ Ray ray_at(int instance, int rays_per_curtain) {
     float spacing = length(along);
     float p = s + c.seed, to_screen = FOCAL_LENGTH / place.y;
 
-    float patches = smoothstep(0.22, 0.80, changing_noise(p * 0.45, 50.0, 1000));
-    float broad = changing_noise(p * 3.0, 24.0, 2000);
-    float fine = changing_noise(p * 11.0, 15.0, 3000);
-    float finest = changing_noise(p * 31.0, 12.0, 4000);
+    float patches = smoothstep(0.22, 0.80, changing_noise(p * 0.45, 25.0, 1000));
+    float broad = changing_noise(p * 3.0, 12.0, 2000);
+    float fine = changing_noise(p * 11.0, 7.5, 3000);
+    float finest = changing_noise(p * 31.0, 6.0, 4000);
     float streaks = 0.22 + 0.50 * broad * broad + 0.65 * broad * fine + 0.60 * fine * finest;
 
     Ray ray;
@@ -65,6 +71,15 @@ Ray ray_at(int instance, int rays_per_curtain) {
     ray.light = c.light * streaks * (0.04 + patches) * (1.0 - 0.5 * edge_on);
     return ray;
 }
+
+float smooth_noise_2d(vec2 p, int layer) {
+    vec2 f = fract(p);
+    ivec2 cell = ivec2(floor(p)) + ivec2(0, layer);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(cell), hash(cell + ivec2(1, 0)), f.x), mix(hash(cell + ivec2(0, 1)), hash(cell + ivec2(1, 1)), f.x), f.y);
+}
+
+vec2 mirrored_in_lake(vec2 p) { return vec2(p.x, SHORE + 1.7 * (SHORE - p.y)); }
 
 vec2 leaning(vec2 p) { return vec2(p.x * (1.0 - 0.07 * (p.y - HORIZON)), p.y); }
 

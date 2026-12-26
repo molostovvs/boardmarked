@@ -1,0 +1,69 @@
+name = "Black hole"
+description = "Fine gas that circles a black hole, with the light bent around it"
+author = "boardmarked"
+license = "AGPL-3.0-or-later"
+tags = ["space", "calm"]
+fps = 30
+loop = 1200
+common = "common.glsl"
+
+[params.color]
+type = "color"
+default = "#c4a383"
+light = "#4f3e2f"
+label = "Color of the gas"
+
+[params.size]
+type = "float"
+default = 1.0
+min = 0.5
+max = 1.5
+label = "Size"
+
+[params.tilt]
+type = "float"
+default = 10.0
+min = 3.0
+max = 30.0
+label = "Height of the viewer above the disk in degrees"
+
+[params.gas]
+type = "float"
+default = 1.0
+min = 0.4
+max = 1.4
+label = "Amount of gas"
+
+[[pass]]
+target = "a"
+scale = 0.2
+format = "rgba32f"
+still = true
+frag = "paths.frag"
+
+[[pass]]
+target = "b"
+scale = 0.05
+frag = "glow.frag"
+channels = ["a"]
+
+[[pass]]
+target = "c"
+scale = 0.05
+frag = "blur.frag"
+channels = ["b"]
+
+[[pass]]
+vert = "hole.vert"
+frag = "hole.frag"
+vertices = 3
+channels = ["a", "c"]
+
+[[pass]]
+vert = "stars.vert"
+frag = "stars.frag"
+topology = "triangle-strip"
+vertices = 4
+instances = 2600
+blend = "over"
+channels = ["a"]

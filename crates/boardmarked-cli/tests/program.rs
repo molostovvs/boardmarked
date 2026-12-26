@@ -35,7 +35,7 @@ impl Home {
         let script = r#"#!/bin/sh
 case $1 in
 check) echo '{"ok": true, "width": 3440, "height": 1440, "device": "GPU '"$*"'", "gpu_ms": 9.5, "vram_mb": 2.0, "compile_ms": 80,
-    "scale": 0.5, "mean": 11.2, "peak": 64, "dark": 0.98, "errors": [], "warnings": []}' ;;
+    "scale": 0.5, "mean": 11.2, "peak": 64, "darkest": 3, "dark": 0.98, "dim": 0.99, "bright": 0.01, "errors": [], "warnings": []}' ;;
 render) for time; do :; done; printf 'P6\n1 1\n255\n\377\000\000' > "$3-$time.ppm" ;;
 esac
 "#;
@@ -121,7 +121,8 @@ fn a_scene_by_path_is_on_the_screen_as_soon_as_the_daemon_says_so() {
 fn answer_always(listener: UnixListener, scene: Option<&str>, error: Option<&str>) -> Receiver<String> {
     let output = json!({ "name": "DP-1", "width": 1920, "height": 1080, "refresh": 60.0, "scene": scene,
         "state": "covered", "fps": null, "scale": null, "gpu_ms": null, "error": error });
-    let status = json!({ "version": "0", "pid": 1, "config": "", "error": null, "outputs": [output] });
+    let status =
+        json!({ "version": "0", "pid": 1, "config": "", "error": null, "theme": "light", "outputs": [output] });
     let (sender, requests) = mpsc::channel();
     thread::spawn(move || {
         for stream in listener.incoming() {
@@ -231,6 +232,7 @@ fn an_agent_can_make_a_scene_look_at_it_and_show_it() {
     let picture = &answers[3]["content"][0];
     assert_eq!((picture["type"].as_str(), picture["mimeType"].as_str()), (Some("image"), Some("image/png")));
     assert!(picture["data"].as_str().unwrap().starts_with("iVBORw0KGgo"));
+    assert_eq!(answers[3]["content"][1]["text"], "in the dark theme");
     assert!(text(4).contains("\"saved\":true"), "{}", text(4));
     assert_eq!(home.config(), "scene = \"glow\"\n\n[scenes.glow.params]\nsize = 0.25\n");
     let shown: Value = serde_json::from_str(text(5)).unwrap();
@@ -283,6 +285,7 @@ fn a_check_says_what_it_measured() {
     assert!(text.contains("9.50 ms of GPU time per frame at 3440x1440 on GPU check"), "{text}");
     assert!(text.contains("--at 7 --param count=9") && text.contains("19.0 % of the GPU at 20 fps"), "{text}");
     assert!(text.contains("mean 11, peak 64 of 255, 98 % of the picture is below a quarter"), "{text}");
+    assert!(text.contains("works in the dark theme") && text.contains("--theme dark"), "{text}");
     assert!(!text.contains("boardmarked set"), "{text}");
     let (output, text) = home.run(&["check", "many", "--param", "count=10"]);
     assert!(!output.status.success() && text.contains("to 9"), "{text}");
@@ -304,4 +307,71 @@ fn an_agent_sees_no_file_from_outside_of_the_scene() {
     assert_eq!(shown["files"]["notes.glsl"], Value::Null);
     assert_eq!(shown["files"]["same.frag"], "shader");
     assert_eq!(shown["files"]["parts/image.frag"], "shader");
+}
+
+const SCENE_FOR_BOTH_THEMES: &str = "frag = \"image.frag\"\n[params.ink]\ntype = \"color\"\ndefault = \"#ffffff\"\n\
+    light = \"#000000\"\n[params.count]\ntype = \"int\"\ndefault = 3\nmax = 9\n";
+
+#[test]
+fn a_picture_and_a_check_have_the_theme_of_the_desktop_or_the_one_asked_for() {
+    let home = Home::new("cli_theme").with_daemon_that_draws_one_red_pixel();
+    home.write("data/boardmarked/scenes/both/scene.toml", SCENE_FOR_BOTH_THEMES);
+    let listener = UnixListener::bind(home.0.join("run/boardmarked.sock")).unwrap();
+    let _requests = answer_always(listener, None, None);
+    let (output, text) = home.run(&["check", "both", "--param", "ink=#123456"]);
+    assert!(output.status.success() && text.contains("works in the light theme"), "{text}");
+    assert!(
+        text.contains("--theme light") && text.contains("darkest 3 of 255, 1 % of the picture is above three"),
+        "{text}"
+    );
+    let (_, text) = home.run(&["check", "both", "--theme", "dark", "--speed", "16", "--json"]);
+    let check: Value = serde_json::from_str(&text).unwrap();
+    assert!(check["device"].as_str().unwrap().contains("--speed 16"), "{check}");
+    assert_eq!((check["theme"].as_str(), check["gpu_ms"].as_f64()), (Some("dark"), Some(9.5)));
+    let (_, text) = home.run(&["preview", "both"]);
+    assert!(text.contains("1 picture of 1920x1080 in the light theme"), "{text}");
+    let (output, text) = home.run(&["preview", "both", "--theme", "blue"]);
+    assert!(output.status.code() == Some(2) && text.contains("dark, light"), "{text}");
+}
+
+#[test]
+fn a_parameter_with_two_values_shows_both_and_each_can_be_set() {
+    let home = Home::new("cli_two_values");
+    home.write("data/boardmarked/scenes/both/scene.toml", SCENE_FOR_BOTH_THEMES);
+    let (output, text) = home.run(&["set", "scenes.both.light_params.ink", "#222222"]);
+    assert!(output.status.success(), "{text}");
+    let (_, text) = home.run(&["show", "both"]);
+    assert!(text.contains("scenes.both.params.ink = \"#ffffff\"  # a color, in the dark theme"), "{text}");
+    assert!(text.contains("scenes.both.light_params.ink = \"#222222\"  # a color, in the light theme"), "{text}");
+    assert!(text.contains("scenes.both.params.count = 3  # a whole number\n"), "{text}");
+    let (output, text) = home.run(&["set", "scenes.both.light_params.count", "4"]);
+    assert!(output.status.code() == Some(1) && text.contains("use scenes.both.params.count"), "{text}");
+}
+
+#[test]
+fn an_agent_sees_and_changes_both_themes() {
+    let home = Home::new("mcp_themes").with_daemon_that_draws_one_red_pixel();
+    home.write("data/boardmarked/scenes/both/scene.toml", SCENE_FOR_BOTH_THEMES);
+    let changes = json!({ "theme": "light", "scenes.both.speed": 16, "scenes.both.light_params.ink": "#333333" });
+    let answers = mcp(
+        &home,
+        &[
+            call("change_settings", json!({ "set": changes })),
+            call("show_scene", json!({ "scene": "both" })),
+            call("check_scene", json!({ "scene": "both", "theme": "light", "speed": 4 })),
+            call("preview", json!({ "scene": "both", "theme": "light", "params": { "ink": "#444444" } })),
+        ],
+    );
+    let text = |i: usize, part: usize| answers[i]["content"][part]["text"].as_str().unwrap();
+    assert!(text(1, 0).contains("\"saved\":true"), "{}", text(1, 0));
+    let shown: Value = serde_json::from_str(text(2, 0)).unwrap();
+    assert_eq!(shown["settings"]["light_params"], json!({ "ink": "#333333" }));
+    assert_eq!(
+        (&shown["scene"]["params"][0]["light"], &shown["scene"]["params"][1]["light"]),
+        (&json!("#000000"), &Value::Null)
+    );
+    let check: Value = serde_json::from_str(text(3, 0)).unwrap();
+    assert_eq!(check["theme"], "light");
+    assert!(check["device"].as_str().unwrap().contains("--theme light --speed 4"), "{check}");
+    assert_eq!(text(4, 1), "in the light theme");
 }

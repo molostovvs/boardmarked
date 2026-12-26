@@ -27,6 +27,8 @@ fn parameters_keep_the_order_of_the_file() {
     assert_eq!(orbits.params[0].label.as_deref(), Some("Line color"));
     assert_eq!((orbits.params[1].kind, orbits.params[1].max), (ParamKind::Int, Some(64.0)));
     assert_eq!(orbits.params[2].default, ParamValue::Float(0.5));
+    let light = orbits.params.iter().map(|param| param.light.clone()).collect::<Vec<_>>();
+    assert_eq!(light, [Some(ParamValue::Color("#2e4a8f".into())), None, None]);
     assert_eq!((orbits.fps, orbits.scale), (Some(24.0), 0.5));
 }
 
@@ -140,8 +142,31 @@ fn a_scene_toml_that_never_ends_is_an_error() {
         std::fs::create_dir_all(home.root.join("user").join(id)).unwrap();
         symlink(target, home.root.join("user").join(id).join("scene.toml")).unwrap();
     }
-    home.write("user/huge/scene.toml", &"#".repeat((4 << 20) + 1));
+    home.write("user/huge/scene.toml", &"#".repeat((1 << 20) + 1));
     let broken = scenes::list(&home.dirs).broken;
     let errors: Vec<_> = broken.iter().map(|broken| broken.error.rsplit(": ").next().unwrap()).collect();
-    assert_eq!(errors, ["not a regular file", "the file is larger than 4 MiB", "not a regular file"]);
+    assert_eq!(errors, ["not a regular file", "the file is larger than 1 MiB", "not a regular file"]);
+}
+
+#[test]
+fn a_description_outside_of_the_limits_of_the_document_is_an_error() {
+    let home = Home::new("limits");
+    let many: String = (0..17).map(|i| format!("[params.p{i}]\ntype = \"bool\"\ndefault = true\n")).collect();
+    let name = "a".repeat(32);
+    for (toml, word) in [
+        ("fps = 241", "fps: use a number from 0 to 240"),
+        ("scale = 0.05", "scale: use a number from 0.1 to 1"),
+        (&many, "more than 16 parameters"),
+        (&format!("[params.{name}]\ntype = \"bool\"\ndefault = true"), "at most 31"),
+        ("[params.Tone]\ntype = \"bool\"\ndefault = true", "lowercase"),
+        ("[params.a]\ntype = \"color\"\ndefault = \"#ffffff\"\nmin = 1", "only a number has min and max"),
+        ("[params.a]\ntype = \"int\"\ndefault = 1\nmin = 3\nmax = 2", "max is not below min"),
+        ("[params.a]\ntype = \"int\"\ndefault = 1\nmax = 16777217", "from -16777216 to 16777216"),
+        ("[params.a]\ntype = \"int\"\ndefault = 1\nmax = 9\nlight = 10", "a.light: use a whole number"),
+        ("[params.a]\ntype = \"bool\"\ndefault = true\nlihgt = false", "lihgt"),
+    ] {
+        home.write("user/wrong/scene.toml", &format!("frag = \"image.frag\"\n{toml}\n"));
+        let error = scenes::find(&home.dirs, "wrong").unwrap_err().to_string();
+        assert!(error.contains(word), "{toml}: {error}");
+    }
 }

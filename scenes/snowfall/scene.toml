@@ -1,0 +1,97 @@
+name = "Snowfall"
+description = "Large slow flakes at the edge of a spruce forest, at dusk or in white mist"
+author = "boardmarked"
+license = "AGPL-3.0-or-later"
+tags = ["nature", "snow", "forest", "calm"]
+fps = 30
+loop = 1800
+common = "common.glsl"
+
+[params.color]
+type = "color"
+default = "#86a1bb"
+light = "#6d7d86"
+label = "Color of the dusk, or of the ink in the light theme"
+
+[params.window]
+type = "color"
+default = "#f2b56a"
+label = "Color of the far window, which is lit in the dark theme"
+
+[params.flakes]
+type = "int"
+default = 5200
+min = 800
+max = 10000
+label = "Number of flakes"
+
+[params.breeze]
+type = "float"
+default = 1.0
+min = 0.0
+max = 2.0
+label = "Strength of the breaths of air"
+
+[[pass]]
+target = "a"
+format = "rgba8"
+still = true
+vert = "far-trees.vert"
+frag = "trees.frag"
+topology = "triangles"
+vertices = 576
+instances = 1246
+blend = "over"
+
+[[pass]]
+target = "a"
+format = "rgba8"
+still = true
+vert = "middle-trees.vert"
+frag = "trees.frag"
+topology = "triangles"
+vertices = 576
+instances = 1793
+blend = "over"
+
+[[pass]]
+target = "a"
+format = "rgba8"
+still = true
+vert = "nearer-trees.vert"
+frag = "trees.frag"
+topology = "triangles"
+vertices = 576
+instances = 1332
+blend = "over"
+
+[[pass]]
+target = "a"
+format = "rgba8"
+still = true
+vert = "nearest-trees.vert"
+frag = "trees.frag"
+topology = "triangles"
+vertices = 576
+instances = 1332
+blend = "over"
+
+[[pass]]
+frag = "forest.frag"
+channels = [{ source = "a", filter = "nearest" }]
+
+[[pass]]
+vert = "powder.vert"
+frag = "powder.frag"
+topology = "triangle-strip"
+vertices = 4
+instances = 120
+blend = "over"
+
+[[pass]]
+vert = "flakes.vert"
+frag = "flakes.frag"
+topology = "triangle-strip"
+vertices = 4
+instances = "flakes"
+blend = "over"

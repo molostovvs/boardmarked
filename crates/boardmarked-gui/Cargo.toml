@@ -12,7 +12,6 @@ iced = { version = "0.14", default-features = false, features = [
     "advanced",
     "crisp",
     "image-without-codecs",
-    "selector",
     "thread-pool",
     "tiny-skia",
     "wayland",

@@ -20,6 +20,7 @@ struct monitor *monitors;
 static const double SECONDS_TO_KEEP_IMAGES_FOR_MORE_CHANGES = 1;
 static const double FRAMES_PER_SECOND_OF_CHANGES = 30;
 static const double SECONDS_BETWEEN_TRIES_FOR_MEMORY = 5;
+static const double SECONDS_FROM_THEME_TO_THEME = 1;
 static const double SECONDS_A_SCENE_MAY_BE_TOO_SLOW = 3;
 static const double SECONDS_BETWEEN_FRAMES_THAT_ARE_ALL_TIMED = 0.1;
 enum { NOT_SLOW = -1 };
@@ -332,9 +333,13 @@ static bool is_same_scene_as_on_screen(const struct monitor *m, const struct ope
 static bool opened_scene_stops_the_desktop(struct monitor *m) {
     struct opening *o = m->opened_and_waiting;
     if (o->is_shipped) return false;
-    struct moment first = {is_same_scene_as_on_screen(m, o) ? m->animation_seconds : 0, 0, 30, 0};
     int n = snprintf(o->error, sizeof o->error, "%s: ", o->name);
-    return stops_the_desktop(o->scene, fmax(1, round(m->seen_w * o->configured.scale)), fmax(1, round(m->seen_h * o->configured.scale)), &first, o->error + n, sizeof o->error - n);
+    uint32_t w = fmax(1, round(m->seen_w * o->configured.scale)), h = fmax(1, round(m->seen_h * o->configured.scale));
+    for (int light = 0; light < 2; light++) {
+        struct moment first = {is_same_scene_as_on_screen(m, o) ? m->animation_seconds : 0, 0, 30, 0, light};
+        if (stops_the_desktop(o->scene, w, h, &first, o->error + n, sizeof o->error - n)) return true;
+    }
+    return false;
 }
 
 static void show_opened_scene(struct monitor *m) {
@@ -487,6 +492,17 @@ static void look_whether_scene_became_too_slow(struct monitor *m, double now) {
     }
 }
 
+static bool shows_the_theme(const struct monitor *m) { return m->way_to_light == desktop.light_theme; }
+
+static void go_on_to_the_theme(struct monitor *m, double now, bool moving) {
+    bool is_first_frame = !m->last_frame_at;
+    double way = fmax(0, now - fmax(m->last_frame_at, desktop.theme_changed_at)) / SECONDS_FROM_THEME_TO_THEME;
+    if (is_first_frame || !moving) way = 1;
+    m->way_to_light = desktop.light_theme ? fmin(1, m->way_to_light + way) : fmax(0, m->way_to_light - way);
+}
+
+static double with_soft_start_and_end(double way) { return way * way * (3 - 2 * way); }
+
 static void draw(struct monitor *m, double now, bool moving) {
     if (!m->has_images) {
         bool was_out_of_memory = m->out_of_memory;
@@ -503,13 +519,16 @@ static void draw(struct monitor *m, double now, bool moving) {
     if (image == NO_IMAGE) return;
     if (m->may_become_too_slow) look_whether_scene_became_too_slow(m, now);
     bool frames_come_slowly = now - m->last_frame_at > SECONDS_BETWEEN_FRAMES_THAT_ARE_ALL_TIMED;
-    double step = moving && m->frames_of_scene && !m->next_frame_keeps_the_time ? m->speed / rate : 0;
+    double rate_for_shaders = rate > 0 ? rate : 30, usual_step = m->speed / rate_for_shaders;
+    double step = moving && m->frames_of_scene && !m->next_frame_keeps_the_time ? usual_step : 0;
+    double step_for_shaders = m->scene->needs_previous_frames ? step : usual_step;
     m->next_frame_keeps_the_time = false;
     m->animation_seconds += step;
+    go_on_to_the_theme(m, now, moving);
     m->last_frame_at = now;
     m->frame_callback = wl_surface_frame(m->surface);
     wl_callback_add_listener(m->frame_callback, &shown_listener, m);
-    scene_draw(m->scene, image, &(struct moment){m->animation_seconds, step, rate > 0 ? rate : 30, m->frames_of_scene++});
+    scene_draw(m->scene, image, &(struct moment){m->animation_seconds, step_for_shaders, rate_for_shaders, m->frames_of_scene++, with_soft_start_and_end(m->way_to_light)});
     vk_submit(&m->out, image, frames_come_slowly);
     m->needs_a_frame = m->out.out_of_date;
     bool compositor_sets_the_pace = moving && m->refresh > 0 && rate >= m->refresh * 0.98;
@@ -522,6 +541,7 @@ static void forget_callback_that_was_never_committed(struct monitor *m) { forget
 
 double monitor_update(struct monitor *m, double now, bool *waits_for_compositor) {
     double rotation = move_when_time_has_come(m, now);
+    if (m->scene && !shows_the_theme(m)) m->needs_a_frame = true;
     if (m->has_images && m->out.out_of_date) {
         close_images(m);
         forget_callback_that_was_never_committed(m);

@@ -1,0 +1,74 @@
+name = "Watch"
+description = "Inside a mechanical watch: gears mesh, the lever locks and frees the escape wheel, the balance swings"
+author = "boardmarked"
+license = "AGPL-3.0-or-later"
+tags = ["mechanical", "metal", "drawing"]
+fps = 60
+loop = 5400
+common = "movement.glsl"
+
+[params.color]
+type = "color"
+default = "#d3bd98"
+light = "#24324a"
+label = "Color of the wheels, or of the ink"
+
+[params.jewels]
+type = "color"
+default = "#8c343a"
+light = "#c4727a"
+label = "Color of the jewels"
+
+[params.size]
+type = "float"
+default = 1.0
+min = 0.75
+max = 1.6
+label = "Size of the movement"
+
+[params.contrast]
+type = "float"
+default = 1.0
+min = 0.5
+max = 1.5
+label = "Strength of the light, or of the ink"
+
+[[pass]]
+target = "a"
+format = "rgba8"
+still = true
+frag = "polish.frag"
+
+[[pass]]
+frag = "plate.frag"
+channels = [{ source = "a", filter = "nearest" }]
+
+[[pass]]
+vert = "parts.vert"
+frag = "parts.frag"
+topology = "triangle-strip"
+vertices = 4
+instances = 11
+blend = "over"
+
+[[pass]]
+vert = "hairspring.vert"
+frag = "hairspring.frag"
+topology = "triangle-strip"
+vertices = 1800
+blend = "over"
+
+[[pass]]
+vert = "bridge.vert"
+frag = "bridge.frag"
+topology = "triangle-strip"
+vertices = 4
+blend = "over"
+
+[[pass]]
+vert = "marks.vert"
+frag = "marks.frag"
+topology = "triangle-strip"
+vertices = 4
+instances = 278
+blend = "over"

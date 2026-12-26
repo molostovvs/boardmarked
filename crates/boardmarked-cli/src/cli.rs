@@ -1,7 +1,9 @@
 use std::path::PathBuf;
 
 use boardmarked::image::Part;
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use schemars::JsonSchema;
+use serde::Deserialize;
 
 #[derive(Parser)]
 #[command(name = "boardmarked", version, max_term_width = 100, arg_required_else_help = true)]
@@ -42,8 +44,8 @@ pub enum Command {
         about = "Change a setting",
         long_about = "Change a setting\n\
         \n\
-        Keys are written as in the config file: fps, every, pause, outputs.DP-1.fps, scenes.orbits.speed, \
-        scenes.orbits.params.color"
+        Keys are written as in the config file: fps, every, pause, theme, outputs.DP-1.fps, scenes.orbits.speed, \
+        scenes.orbits.params.color, scenes.orbits.light_params.color"
     )]
     Set {
         #[arg(help = "For example fps, or scenes.orbits.params.color")]
@@ -92,9 +94,14 @@ pub enum Command {
         #[arg(help = "Animation time to measure [default: 10, or a moment that costs clearly more]")]
         #[arg(long, value_name = "SECONDS")]
         at: Option<f64>,
+        #[arg(help = "Give the frames the time step of this speed, 0 to 16, and look for jumps with it")]
+        #[arg(long, default_value = "1")]
+        speed: f64,
         #[arg(help = "Measure with this value of a parameter; can be repeated")]
         #[arg(long, value_name = "NAME=VALUE", value_parser = param)]
         param: Vec<(String, String)>,
+        #[command(flatten)]
+        theme: InTheme,
         #[command(flatten)]
         json: Json,
     },
@@ -114,17 +121,45 @@ pub enum Command {
         #[arg(help = "Animation time; can be repeated, each one is a row of the file")]
         #[arg(long, value_name = "SECONDS", default_value = "5")]
         at: Vec<f64>,
+        #[arg(help = "Give the frames the time step of this speed, 0 to 16. Some scenes blur fast motion")]
+        #[arg(long, default_value = "1")]
+        speed: f64,
         #[arg(help = "Draw this scene, too, on the right")]
         #[arg(long, value_name = "SCENE")]
         compare: Option<String>,
         #[arg(help = "Try a parameter without saving it; can be repeated")]
         #[arg(long, value_name = "NAME=VALUE", value_parser = param)]
         param: Vec<(String, String)>,
+        #[command(flatten)]
+        theme: InTheme,
     },
     #[command(about = "Print how to build a scene or port a shader, for people and AI agents")]
     Guide,
     #[command(about = "Serve the Model Context Protocol on stdin and stdout, for AI agents")]
     Mcp,
+}
+
+#[derive(Args)]
+pub struct InTheme {
+    #[arg(help = "Draw this theme [default: the one of the wallpaper, or dark while boardmarked does not run]")]
+    #[arg(long, hide_possible_values = true, value_name = "dark|light")]
+    pub theme: Option<Theme>,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    Dark,
+    Light,
+}
+
+impl From<Theme> for boardmarked::Theme {
+    fn from(theme: Theme) -> Self {
+        match theme {
+            Theme::Dark => boardmarked::Theme::Dark,
+            Theme::Light => boardmarked::Theme::Light,
+        }
+    }
 }
 
 #[derive(Args)]

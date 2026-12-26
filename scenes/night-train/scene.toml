@@ -1,0 +1,48 @@
+name = "Night train"
+description = "Woods, villages and wet meadows in the mist, from the window of a slow train"
+author = "boardmarked"
+license = "AGPL-3.0-or-later"
+tags = ["landscape", "night", "calm"]
+fps = 30
+loop = 1200
+common = "country.glsl"
+
+[params.lamps]
+type = "color"
+default = "#ffb566"
+light = "#ffe9c4"
+label = "Color of the windows and lamps"
+
+[params.mist]
+type = "float"
+default = 1.0
+min = 0.5
+max = 1.6
+label = "Amount of mist"
+
+[params.villages]
+type = "float"
+default = 1.0
+min = 0.4
+max = 1.5
+label = "Number of lit houses"
+
+[[pass]]
+target = "a"
+format = "rgba8"
+scale = 0.35
+still = true
+frag = "noise.frag"
+
+[[pass]]
+frag = "sky.frag"
+channels = [{ source = "a", wrap = "repeat" }]
+
+[[pass]]
+vert = "land.vert"
+frag = "land.frag"
+topology = "triangle-strip"
+vertices = 4
+instances = 16445
+blend = "over"
+channels = [{ source = "trees.png", filter = "mipmap", wrap = "clamp" }, { source = "a", wrap = "repeat" }]

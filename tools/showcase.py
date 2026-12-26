@@ -16,6 +16,7 @@ parser.add_argument("--speed", type=float, default=1.0)
 parser.add_argument("--width", type=int, default=480)
 parser.add_argument("--height", type=int, default=200)
 parser.add_argument("--quality", type=int, default=60)
+parser.add_argument("--theme", choices=["dark", "light"], default="dark")
 parser.add_argument("--param", action="append", default=[], metavar="NAME=VALUE")
 args = parser.parse_args()
 
@@ -27,7 +28,7 @@ times = [f"{args.start + i * args.speed / args.fps:.4f}" for i in range(frames +
 with tempfile.TemporaryDirectory(dir="/var/tmp") as directory:
     size = f"{args.width * SUPERSAMPLING}x{args.height * SUPERSAMPLING}"
     params = [word for param in args.param for word in ("--param", param)]
-    subprocess.run(["boardmarkedd", "render", args.scene, f"{directory}/f", "--size", size, *params, *times], check=True)
+    subprocess.run(["boardmarkedd", "render", args.scene, f"{directory}/f", "--size", size, "--theme", args.theme, "--speed", str(args.speed), *params, *times], check=True)
 
     def frame(index):
         return Image.open(f"{directory}/f-{times[index]}.ppm")

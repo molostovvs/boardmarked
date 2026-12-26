@@ -16,16 +16,19 @@
 #include "vk.h"
 
 enum { HISTORY_SECONDS = 60 };
-enum { CHECK_SECONDS = 90, PICTURE_SECONDS = 25, MOST_SLOW_FRAMES = 20 };
+enum { CHECK_SECONDS = 90, PICTURE_SECONDS = 25, MOST_SLOW_FRAMES = 20, FRAMES_OF_MOTION = 300 };
 enum { SMALL_WIDTH = 720, FULL_BRIGHTNESS = 255 };
 static const double BUDGET_MS = 2, EXPENSIVE_MS = 1, LOWEST_SCALE = 0.1;
 static const double THE_COSTLIEST_MOMENT = -1, DEFAULT_MOMENT = 10, LATEST_MOMENT = 1e6, SHARE_OF_PEAK = 0.001, TOO_DARK_PEAK = 40, LEAST_DARK_SHARE = 0.5;
+static const double LEAST_BRIGHT_SHARE = 0.5, MOST_DIM_SHARE = 0.1, LEAST_CONTRAST = 40;
 static const double shares_of_the_loop[] = {1 / 2., 1 / 3., 2 / 3., 1 / 4., 3 / 4., 1 / 5., 2 / 5., 3 / 5., 4 / 5., 1 / 6., 5 / 6., 0.0713, 0.3691, 0.6287, 0.9319};
 enum { MOMENTS = sizeof shares_of_the_loop / sizeof *shares_of_the_loop };
 
 static struct output out;
 static struct scene *scene;
 static struct scene_info info;
+static bool light_theme;
+static double speed = 1;
 static char error[8192];
 
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
@@ -55,13 +58,20 @@ static void stop(void) {
 
 static double frames_per_second(void) { return info.fps ? info.fps : 30; }
 
+static double seconds_between_frames(void) { return speed / frames_per_second(); }
+
 static struct moment moment_at(int64_t frame, double seconds) {
-    double fps = frames_per_second();
-    return (struct moment){seconds, 1 / fps, fps, frame};
+    return (struct moment){seconds, seconds_between_frames(), frames_per_second(), frame, light_theme};
 }
 
 static double draw(int64_t frame, double seconds) {
     struct moment m = moment_at(frame, seconds);
+    return draw_gpu_ms(scene, &out, &m);
+}
+
+static double draw_only_buffers(int64_t frame, double seconds) {
+    struct moment m = moment_at(frame, seconds);
+    m.only_buffers = true;
     return draw_gpu_ms(scene, &out, &m);
 }
 
@@ -76,12 +86,13 @@ static bool set_param(const char *text) {
         struct param *p = &info.params[i];
         if (strlen(p->name) != (size_t)(value - text) || strncmp(p->name, text, value - text)) continue;
         value++;
+        float *to = param_value_in_theme(p, light_theme);
         char *end = "";
         if (p->type == PARAM_COLOR) {
             long rgb = strtol(value + (*value == '#'), &end, 16);
-            for (int k = 0; k < 3; k++) p->value[k] = (rgb >> (16 - 8 * k) & 255) / 255.0f;
-        } else if (p->type == PARAM_BOOL) p->value[0] = !strcmp(value, "true");
-        else p->value[0] = fminf(fmaxf(strtof(value, &end), p->min), p->max);
+            for (int k = 0; k < 3; k++) to[k] = (rgb >> (16 - 8 * k) & 255) / 255.0f;
+        } else if (p->type == PARAM_BOOL) to[0] = !strcmp(value, "true");
+        else to[0] = fminf(fmaxf(strtof(value, &end), p->min), p->max);
         if (!*end) return true;
         snprintf(error, sizeof error, "--param %s: this value has the wrong type", text);
         return false;
@@ -143,15 +154,15 @@ static int render(int w, int h, const char *prefix, char **times, int count) {
     if (!scene_is_shipped(&info) && stops_the_desktop(scene, w, h, &first, error, sizeof error)) die(error);
     start(w, h);
     struct reader r = open_reader();
-    double fps = frames_per_second();
+    const double step = seconds_between_frames(), most_frames_before = HISTORY_SECONDS * frames_per_second();
     int64_t frame = 0;
     int slow_frames = 0;
     for (double last = 0, t; count--; last = t, times++) {
         alarm(PICTURE_SECONDS);
         t = atof(*times);
-        int64_t frames_between = scene->needs_previous_frames ? lround(fmin(t > last ? t - last : t, HISTORY_SECONDS) * fps) - (frame && t > last) : 0;
+        int64_t frames_between = scene->needs_previous_frames ? lround(fmin((t > last ? t - last : t) / step, most_frames_before)) - (frame && t > last) : 0;
         for (; frames_between > 0; frames_between--) {
-            double ms = draw(frame++, t - frames_between / fps);
+            double ms = draw_only_buffers(frame++, t - frames_between * step);
             if (ms < SAFE_MS || ++slow_frames < MOST_SLOW_FRAMES) continue;
             snprintf(error, sizeof error, "too slow: a frame at %dx%d takes about %.0f ms, and this scene needs the frames before it", w, h, ms);
             die(error);
@@ -206,10 +217,10 @@ static double median_gpu_ms_at_full_clocks(double at, double seconds) {
     return ms[n / 2];
 }
 
-struct look { double endless_share, mean, peak, dark_share; };
+struct look { double endless_share, mean, peak, darkest, dark_share, dim_share, bright_share; };
 
 static struct look look_at_brightness(const uint8_t *bgra, size_t pixels) {
-    size_t endless = 0, count[FULL_BRIGHTNESS + 1] = {0}, dark = 0, brighter = 0;
+    size_t endless = 0, count[FULL_BRIGHTNESS + 1] = {0}, dark = 0, dim = 0, bright = 0, brighter = 0, darker = 0;
     double sum = 0;
     for (const uint8_t *p = bgra; p < bgra + pixels * 4; p += 4) {
         int brightness = lround(0.0722 * p[0] + 0.7152 * p[1] + 0.2126 * p[2]);
@@ -217,23 +228,43 @@ static struct look look_at_brightness(const uint8_t *bgra, size_t pixels) {
         count[brightness]++;
         sum += brightness;
     }
-    for (int i = 0; i < (FULL_BRIGHTNESS + 1) / 4; i++) dark += count[i];
-    int peak = FULL_BRIGHTNESS;
+    for (int i = 0; i < (FULL_BRIGHTNESS + 1) / 4; i++) {
+        dark += count[i];
+        bright += count[FULL_BRIGHTNESS - i];
+    }
+    for (int i = 0; i < (FULL_BRIGHTNESS + 1) / 2; i++) dim += count[i];
+    int peak = FULL_BRIGHTNESS, darkest = 0;
     while (peak && (brighter += count[peak]) <= pixels * SHARE_OF_PEAK) peak--;
-    return (struct look){(double)endless / pixels, sum / pixels, peak, (double)dark / pixels};
+    while (darkest < FULL_BRIGHTNESS && (darker += count[darkest]) <= pixels * SHARE_OF_PEAK) darkest++;
+    return (struct look){(double)endless / pixels, sum / pixels, peak, darkest, (double)dark / pixels, (double)dim / pixels, (double)bright / pixels};
 }
 
+static double share_that_disturbs_text(const struct look *look, char *text, size_t size) {
+    if (!light_theme) {
+        snprintf(text, size, "too bright behind text and icons: only %.0f %% of it is below a quarter of full brightness, and most of it should be", look->dark_share * 100);
+        return fmax(0, LEAST_DARK_SHARE - look->dark_share);
+    }
+    double missing = LEAST_BRIGHT_SHARE - look->bright_share, too_much = look->dim_share - MOST_DIM_SHARE;
+    if (missing > too_much)
+        snprintf(text, size, "too dark behind text and icons: only %.0f %% of it is above three quarters of full brightness, and most of it should be", look->bright_share * 100);
+    else
+        snprintf(text, size, "too dark behind black text: %.0f %% of it is below half of full brightness, and at most %.0f %% should be", look->dim_share * 100, MOST_DIM_SHARE * 100);
+    return fmax(0, fmax(missing, too_much));
+}
+
+static double start_of_a_later_loop(void) { return info.loop * ceil(FRAMES_OF_MOTION * seconds_between_frames() / info.loop); }
+
 static struct look warn_about_picture(FILE *warnings, int w, int h, double at) {
-    enum { FRAMES = 300, SAME = 2, DARK = 8 };
+    enum { SAME = 2, DARK = 8 };
     double begun = now();
     struct reader r = open_reader();
     size_t n = (size_t)w * h * 4;
     uint8_t *early = malloc(n), *late = malloc(n), low[3] = {255, 255, 255}, high[3] = {0};
     int moved = 0;
-    for (int i = 0; i < FRAMES; i++) {
-        bool last = i == FRAMES - 1, first = !i;
+    for (int i = 0; i < FRAMES_OF_MOTION; i++) {
+        bool last = i == FRAMES_OF_MOTION - 1, first = !i;
         if (!first && !last && now() - begun > 1) continue;
-        draw(i, info.loop + at - (FRAMES - 1 - i) / frames_per_second());
+        draw(i, start_of_a_later_loop() + at - (FRAMES_OF_MOTION - 1 - i) * seconds_between_frames());
         if (!first && !last) continue;
         read_pixels(&r);
         memcpy(first ? early : late, r.pixels, n);
@@ -254,11 +285,13 @@ static struct look warn_about_picture(FILE *warnings, int w, int h, double at) {
     if (top <= DARK) fputs("the picture is black\n", warnings);
     else if (range <= SAME) fputs("the whole picture has one color\n", warnings);
     else if (moved <= SAME) fputs("the picture does not move\n", warnings);
-    if (top > DARK && look.peak < TOO_DARK_PEAK)
+    if (light_theme && range > SAME && look.peak - look.darkest < LEAST_CONTRAST)
+        fprintf(warnings, "the picture is too pale to see: its darkest parts are only %.0f of 255 below its brightest ones, and at least %.0f is needed\n",
+                look.peak - look.darkest, LEAST_CONTRAST);
+    if (!light_theme && top > DARK && look.peak < TOO_DARK_PEAK)
         fprintf(warnings, "the picture is too dark to see: its brightest parts reach %.0f of 255, and at least %.0f is needed\n", look.peak, TOO_DARK_PEAK);
-    if (look.dark_share < LEAST_DARK_SHARE)
-        fprintf(warnings, "the picture is too bright behind text and icons: only %.0f %% of it is below a quarter of full brightness, and most of it should be\n",
-                look.dark_share * 100);
+    char disturbance[256];
+    if (share_that_disturbs_text(&look, disturbance, sizeof disturbance) > 0) fprintf(warnings, "the picture is %s\n", disturbance);
     free(early);
     free(late);
     close_reader(&r);
@@ -284,7 +317,7 @@ static struct look find_jump_around(double moment, const struct reader *r, int w
     float *change = malloc(STEPS * blocks * sizeof *change);
     const int frame_at_moment = STEPS / 2 + 1;
     for (int i = scene->needs_previous_frames ? -FRAMES_TO_SETTLE : 0; i <= STEPS; i++) {
-        draw(frame++, info.loop + moment + (i - frame_at_moment) / frames_per_second());
+        draw(frame++, start_of_a_later_loop() + moment + (i - frame_at_moment) * seconds_between_frames());
         if (i < 0) continue;
         read_pixels(r);
         uint8_t *oldest = before;
@@ -300,7 +333,7 @@ static struct look find_jump_around(double moment, const struct reader *r, int w
         found = true;
         if (change[i] <= worst->change) continue;
         int block = i % blocks;
-        worst->seconds = fmod(info.loop + moment + (i / blocks + 1 - frame_at_moment) / frames_per_second(), info.loop);
+        worst->seconds = fmod(start_of_a_later_loop() + moment + (i / blocks + 1 - frame_at_moment) * seconds_between_frames(), info.loop);
         worst->change = change[i];
         worst->x = fmin(1, (block % columns + 0.5) * BLOCK / w);
         worst->y = fmin(1, (block / columns + 0.5) * BLOCK / h);
@@ -313,29 +346,31 @@ static struct look find_jump_around(double moment, const struct reader *r, int w
     return look;
 }
 
-static void warn_about_the_rest_of_the_loop(FILE *warnings, int w, int h, bool warned_about_brightness) {
+static void warn_about_the_rest_of_the_loop(FILE *warnings, int w, int h, const struct look *look_before) {
     static const double LONGEST_SEARCH_SECONDS = 1;
     static const char where[] = "%.0f %% from the left and %.0f %% from the top";
-    char place[80];
+    char place[80], disturbance[256], worst_disturbance[256];
     struct reader r = open_reader();
     struct jump end = {0}, middle = {0};
     double begun = now();
     find_jump_around(0, &r, w, h, &end);
-    double brightest_moment = 0, least_dark_share = 1;
+    double worst_moment = 0, largest_share = 0;
     for (int i = 0; i < MOMENTS && now() - begun < LONGEST_SEARCH_SECONDS; i++) {
-        double moment = info.loop * shares_of_the_loop[i], dark_share = find_jump_around(moment, &r, w, h, &middle).dark_share;
-        if (dark_share >= least_dark_share) continue;
-        least_dark_share = dark_share;
-        brightest_moment = moment;
+        double moment = info.loop * shares_of_the_loop[i];
+        struct look look = find_jump_around(moment, &r, w, h, &middle);
+        double share = share_that_disturbs_text(&look, disturbance, sizeof disturbance);
+        if (share <= largest_share) continue;
+        largest_share = share;
+        strcpy(worst_disturbance, disturbance);
+        worst_moment = moment;
     }
     close_reader(&r);
     snprintf(place, sizeof place, where, end.x * 100, end.y * 100);
     if (end.moments) fprintf(warnings, "the picture jumps at the end of the loop, when iTime goes from %g back to 0, most of all %s\n", info.loop, place);
     snprintf(place, sizeof place, where, middle.x * 100, middle.y * 100);
     if (middle.moments) fprintf(warnings, "the picture jumps between two frames, at iTime = %.2f most of all %s\n", middle.seconds, place);
-    if (least_dark_share < LEAST_DARK_SHARE && !warned_about_brightness)
-        fprintf(warnings, "at iTime = %.2f the picture is too bright behind text and icons: only %.0f %% of it is below a quarter of full brightness\n",
-                brightest_moment, least_dark_share * 100);
+    bool warned_before = share_that_disturbs_text(look_before, disturbance, sizeof disturbance) > 0;
+    if (largest_share > 0 && !warned_before) fprintf(warnings, "at iTime = %.2f the picture is %s\n", worst_moment, worst_disturbance);
 }
 
 static double gpu_ms_at(int w, int h, double at, double seconds) {
@@ -417,7 +452,7 @@ static int measure_scene(FILE *to, int full_w, int full_h, double at) {
         stop();
         if (info.fps && look.endless_share == 0) {
             start(small_w, small_h);
-            warn_about_the_rest_of_the_loop(warnings, small_w, small_h, look.dark_share < LEAST_DARK_SHARE);
+            warn_about_the_rest_of_the_loop(warnings, small_w, small_h, &look);
             stop();
         }
     }
@@ -442,6 +477,7 @@ static int measure_scene(FILE *to, int full_w, int full_h, double at) {
     print_json_string(to, vk.device_name);
     fprintf(to, ", \"at\": %.10g, \"gpu_ms\": %.3f, \"vram_mb\": %.1f, \"compile_ms\": %.0f, \"scale\": %.2f, ", at, ms, vram_mb, compile_ms, scale);
     if (can_look) fprintf(to, "\"mean\": %.1f, \"peak\": %.0f, \"dark\": %.3f, ", look.mean, look.peak, look.dark_share);
+    if (can_look) fprintf(to, "\"darkest\": %.0f, \"dim\": %.3f, \"bright\": %.3f, ", look.darkest, look.dim_share, look.bright_share);
     fputs("\"errors\": [], \"warnings\": [", to);
     char *line, *left = text;
     for (const char *comma = ""; (line = strsep(&left, "\n")) && *line; comma = ", ") {
@@ -462,7 +498,7 @@ static int check(int w, int h, double at) {
         FILE *to = fdopen(result, "w");
         int code = measure_scene(to, w, h, at);
         fclose(to);
-        exit(code ? 3 : 0);
+        exit_without_handlers_of_the_driver(code ? 3 : 0);
     }
     waitpid(child, &status, 0);
     char text[8192];
@@ -482,8 +518,8 @@ static int check(int w, int h, double at) {
 }
 
 const char offscreen_usage[] =
-    "       boardmarkedd check SCENE [--size WxH] [--param name=value]... [--at SECONDS]\n"
-    "       boardmarkedd render SCENE OUT_PREFIX [--size WxH] [--scale S] [--param name=value]... SECONDS...\n"
+    "       boardmarkedd check SCENE [--size WxH] [--theme dark|light] [--speed S] [--param name=value]... [--at SECONDS]\n"
+    "       boardmarkedd render SCENE OUT_PREFIX [--size WxH] [--scale S] [--theme dark|light] [--speed S] [--param name=value]... SECONDS...\n"
     "       boardmarkedd compile SCENE FILE\n";
 
 _Noreturn static void die_with_usage(void) {
@@ -502,6 +538,13 @@ int offscreen(int argc, char **argv) {
             if (sscanf(argv[++i], "%dx%d", &w, &h) != 2 || w < 1 || h < 1 || w > 16384 || h > 16384) die_with_usage();
         } else if (!strcmp(argv[i], "--scale") && more && rendering) {
             if ((scale = atof(argv[++i])) < 0.1 || scale > 1) die("--scale goes from 0.1 to 1");
+        } else if (!strcmp(argv[i], "--theme") && more && (rendering || checking)) {
+            light_theme = !strcmp(argv[++i], "light");
+            if (!light_theme && strcmp(argv[i], "dark")) die("--theme is dark or light");
+        } else if (!strcmp(argv[i], "--speed") && more && (rendering || checking)) {
+            char *end;
+            speed = strtod(argv[++i], &end);
+            if (*end || !(speed >= 0 && speed <= 16)) die("--speed goes from 0 to 16");
         } else if (!strcmp(argv[i], "--param") && more && (rendering || checking)) params[param_count++] = argv[++i];
         else if (!strcmp(argv[i], "--at") && more && checking) {
             char *end;

@@ -1,36 +1,69 @@
 name = "Rain"
-description = "Rain on a dark pond at night"
+description = "Rain on a lake: a few lamps in the night, or a pale morning in ink"
 author = "boardmarked"
 license = "AGPL-3.0-or-later"
-tags = ["water", "rain", "lines", "calm"]
+tags = ["water", "rain", "night", "calm"]
+fps = 30
 loop = 1800
+common = "common.glsl"
 
 [params.color]
 type = "color"
 default = "#a9c6d8"
-label = "Color of the rings"
+light = "#4d6373"
+label = "Color of the sky and the water"
+
+[params.lamps]
+type = "color"
+default = "#ffb46b"
+light = "#b4553a"
+label = "Color of the lamps"
 
 [params.drops]
 type = "int"
-default = 84
-min = 10
-max = 300
+default = 640
+min = 20
+max = 1200
 label = "Number of drops at a time"
 
 [params.brightness]
 type = "float"
-default = 0.9
-min = 0.2
+default = 1.0
+min = 0.7
 max = 1.5
-label = "Brightness of the rings"
+label = "Strength of the light, or of the ink in the light theme"
 
 [[pass]]
-frag = "water.frag"
+target = "a"
+scale = 0.5
+frag = "wind.frag"
 
 [[pass]]
+target = "a"
+scale = 0.5
 vert = "rings.vert"
 frag = "rings.frag"
 topology = "triangle-strip"
-vertices = 588
+vertices = 4
 instances = "drops"
 blend = "add"
+
+[[pass]]
+frag = "lake.frag"
+channels = ["a"]
+
+[[pass]]
+vert = "streaks.vert"
+frag = "streaks.frag"
+topology = "triangle-strip"
+vertices = 10
+instances = 6000
+blend = "over"
+
+[[pass]]
+vert = "splashes.vert"
+frag = "splashes.frag"
+topology = "triangles"
+vertices = 36
+instances = "drops"
+blend = "over"

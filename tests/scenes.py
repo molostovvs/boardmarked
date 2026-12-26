@@ -65,10 +65,10 @@ class Scenes(unittest.TestCase):
                 frames.append(lambda x, y_from_top, d=f.read(), w=w: tuple(d[(y_from_top * w + x) * 3:][:3]))
         return frames if len(times) > 1 else frames[0]
 
-    def draw(self, body, toml=IMAGE, **more):
+    def draw(self, body, toml=IMAGE, args=(), **more):
         files = {k: more.pop(k) for k in list(more) if "_" in k}
         self.scene(toml, image_frag="void mainImage(out vec4 o, in vec2 f) { %s }" % body, **files)
-        return self.pixels(**more)
+        return self.pixels(*args, **more)
 
     def test_example_of_the_document_is_valid(self):
         with open(f"{ROOT}/docs/scenes.md") as f:
@@ -98,11 +98,15 @@ class Scenes(unittest.TestCase):
             (IMAGE + '[params.n]\ntype = "int"\ndefault = 0.5\n', "4: an int needs whole numbers"),
             (IMAGE + '[params.n]\ntype = "color"\ndefault = "red"\n', '4: default must be a color as "#7aa2f7"'),
             (IMAGE + '[params.n]\ntype = "bool"\ndefault = true\nmin = 1\n', "5: a bool has no min and max"),
+            (IMAGE + '[params.n]\ntype = "bool"\ndefault = true\nlight = 1\n', "5: light must be true or false"),
+            (IMAGE + '[params.n]\ntype = "color"\ndefault = "#000000"\nlight = "red"\n', '5: light must be a color as "#7aa2f7"'),
+            (IMAGE + '[params.n]\ntype = "int"\ndefault = 4\nlight = 5\nmax = 4\n', "5: light must be a number from -16777216 to 4"),
+            (IMAGE + '[params.n]\ntype = "int"\ndefault = 4\nlight = 0.5\n', "5: an int needs whole numbers"),
             (IMAGE + '[params.n]\ndefault = 1\n', "2: params.n has no type"),
             (IMAGE + '[params.N]\ntype = "bool"\n', '2: the parameter name "N" must have at most 31 lowercase letters, digits and single "_"'),
             (one + 'target = "e"\n', '3: target must be one of "a", "b", "c", "d"'),
             (one + 'target = "a"\n', "1: no pass draws to the screen: leave out the target of the last one"),
-            (one + "scale = 0.5\n", "3: format and scale of a pass are for buffers; the scale of the whole scene is a key at the top"),
+            (one + "scale = 0.5\n", "3: format, scale and still are for passes that draw to a buffer; the scale of the whole scene is a key at the top"),
             (one + 'channels = ["b"]\n', '3: no pass draws to buffer "b"'),
             (one + 'channels = ["", "", "", "", ""]\n', "3: channels must be a list of at most 4"),
             (one + 'channels = [{ source = "", filter = "soft" }]\n', '3: filter must be one of "linear", "nearest", "mipmap"'),
@@ -110,7 +114,11 @@ class Scenes(unittest.TestCase):
             (one + 'cull = "back"\n', "3: cull needs a pass with vert"),
             (shapes + 'vertices = 4\ncull = "all"\n', '5: cull must be one of "none", "back", "front"'),
             (one + 'target = "a"\n' + one + one + 'target = "a"\n', "6: passes with the same target must follow each other"),
-            (one + 'target = "a"\n' + one + 'target = "a"\nscale = 0.5\n' + one, "4: passes with the same target must have the same format and scale"),
+            (one + 'target = "a"\n' + one + 'target = "a"\nscale = 0.5\n' + one, "4: passes with the same target must have the same format, scale and still"),
+            (one + 'still = true\n', "3: format, scale and still are for passes that draw to a buffer; the scale of the whole scene is a key at the top"),
+            (one + 'target = "a"\nstill = 1\n' + one, "4: still must be true or false"),
+            (one + 'target = "a"\n' + one + 'target = "b"\nstill = true\nchannels = ["a"]\n' + one, '8: buffer "a" changes in every frame, and a still pass cannot read it'),
+            (one + 'target = "a"\nstill = true\nchannels = ["a"]\n' + one, '5: only later passes can read the still buffer "a"'),
             (shapes, "1: a pass with vert needs vertices"),
             (shapes + "vertices = 0\n", "4: vertices must be a whole number from 1 to 1048576"),
             (shapes + "vertices = 1000000\ninstances = 1000\n", "1: more than 1048576 vertices"),
@@ -437,6 +445,21 @@ class Scenes(unittest.TestCase):
         self.assertEqual(at(0, 0), (3, 2, 5))
         self.assertEqual(self.draw("o = iMouse + vec4(0, 1, 0, 1);")(0, 0), (0, 255, 0))
 
+    def test_speed(self):
+        show = "o = vec4(iTime * 10.0, iTimeDelta * 10.0, 0, 255) / 255.0;"
+        self.assertEqual([self.draw(show, toml="fps = 5\n" + IMAGE, args=("--speed", speed), times=("8",))(0, 0) for speed in ("16", "0")], [(80, 32, 0), (80, 0, 0)])
+        self.scene(self.COUNTER % "rgba32f", a_frag=self.ADD, image_frag=self.SHOW)
+        self.assertEqual([self.pixels("--speed", speed, times=("4",))(3, 3)[0] for speed in ("1", "2", "16")], [41, 21, 4])
+        self.assertEqual(self.run_daemon("render", "test", f"{self.dir}/x", "--speed", "17", "0").stderr, "--speed goes from 0 to 16\n")
+
+    def test_check_finds_what_appears_within_a_frame_at_a_high_speed(self):
+        self.need_gpu()
+        self.scene(IMAGE, image_frag="void mainImage(out vec4 o, in vec2 f) { %s if (inside) o += 0.3 * smoothstep(7200.0, 7200.4, iTime) * smoothstep(7300.0, 7250.0, iTime); }" % self.SMALL_PART)
+        self.assertEqual(self.check("--size", "64x64")["warnings"], [])
+        warnings = self.check("--size", "64x64", "--speed", "16")["warnings"]
+        self.assertEqual(len(warnings), 1)
+        self.assertRegex(warnings[0], "^the picture jumps between two frames, at iTime = 720[01]")
+
     def test_neighbours_agree_about_the_noise_of_a_shared_cell(self):
         for name, hash in (("sine", "return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);"),
                            ("Hoskins", "vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z);"),
@@ -468,6 +491,12 @@ class Scenes(unittest.TestCase):
                    a_frag="void mainImage(out vec4 o, in vec2 f) { o = vec4(iFrame + 1) / 255.0; }", image_frag=self.SHOW)
         first, later = self.pixels(times=("0", "1"))
         self.assertEqual((first(3, 3), later(3, 3)), ((0, 0, 0), (10, 10, 10)))
+
+    def test_still_pass_is_drawn_once_for_all_frames(self):
+        self.scene('fps = 10\n[[pass]]\ntarget = "a"\nstill = true\nfrag = "a.frag"\n[[pass]]\nfrag = "image.frag"\nchannels = ["a"]\n',
+                   a_frag="void mainImage(out vec4 o, in vec2 f) { o = vec4(iFrame + 1) / 255.0; }",
+                   image_frag="void mainImage(out vec4 o, in vec2 f) { o = texelFetch(iChannel0, ivec2(f), 0); o.g = float(iFrame) / 255.0; }")
+        self.assertEqual([at(3, 3) for at in self.pixels(times=("0", "1", "2"))], [(1, 0, 1), (1, 1, 1), (1, 2, 1)])
 
     def test_buffer_orientation_and_scale(self):
         self.scene('[[pass]]\ntarget = "a"\nfrag = "a.frag"\nscale = 0.5\n[[pass]]\nfrag = "image.frag"\nchannels = [{ source = "a", filter = "nearest" }]\n',
@@ -516,7 +545,7 @@ void main() {
 
     def test_geometry(self):
         for target in ("", 'target = "a"\n'):
-            for blend, tone in (("none", 20), ("add", 30), ("alpha", 12)):
+            for blend, tone in (("none", 20), ("add", 30), ("alpha", 12), ("over", 25)):
                 with self.subTest(target=target, blend=blend):
                     self.scene(self.bars(blend, target) + self.PARAMS, bar_vert=self.BAR_AT_THE_TOP_LEFT, bar_frag=self.TONE, image_frag=self.SHOW)
                     at = self.pixels()
@@ -546,6 +575,22 @@ void main() {
         self.assertEqual(self.pixels("--param", "count=99")(2, 1), (150, 0, 0))
         self.assertEqual(self.draw("o = vec4(param_count / 255.0);", IMAGE + self.PARAMS)(0, 0), (2, 2, 2))
 
+    THEMED = ('[params.color]\ntype = "color"\ndefault = "#0a0000"\nlight = "#000a00"\n'
+              '[params.count]\ntype = "int"\ndefault = 2\nlight = 1\nmin = 0\nmax = 5\n')
+
+    def test_parameters_have_a_value_for_each_theme(self):
+        self.scene(self.bars("add") + self.THEMED, bar_vert=self.BAR_AT_THE_TOP_LEFT, bar_frag=self.TONE)
+        light = ("--theme", "light")
+        self.assertEqual(self.pixels()(2, 1), (30, 0, 0))
+        self.assertEqual(self.pixels("--theme", "dark")(2, 1), (30, 0, 0))
+        self.assertEqual(self.pixels(*light)(2, 1), (0, 10, 0))
+        self.assertEqual(self.pixels("--param", "color=#000001", "--param", "count=3", *light)(2, 1), (0, 0, 6))
+        self.assertEqual(self.pixels("--param", "count=3")(2, 1), (60, 0, 0))
+        self.scene(IMAGE + self.PARAMS, image_frag="void mainImage(out vec4 o, in vec2 f) { o = vec4(param_color, iLight); o.y = iLight; }")
+        self.assertEqual(self.pixels("--param", "color=#010203", *light)(0, 0), (1, 255, 3))
+        self.assertEqual(self.pixels("--param", "color=#010203")(0, 0), (1, 0, 3))
+        self.assertEqual(self.run_daemon("render", "test", f"{self.dir}/x", "--theme", "blue", "0").stderr, "--theme is dark or light\n")
+
     def test_points(self):
         self.scene('[[pass]]\nvert = "p.vert"\nfrag = "p.frag"\ntopology = "points"\nvertices = 1\n',
                    p_vert="void main() { gl_Position = vec4(-1.0 + 5.0 / 16.0, 1.0 - 5.0 / 8.0, 0, 1); }",
@@ -553,10 +598,10 @@ void main() {
         at = self.pixels()
         self.assertEqual([(x, y) for y in range(8) for x in range(16) if any(at(x, y))], [(2, 2)])
 
-    def check_warns(self, body, warnings):
+    def check_warns(self, body, warnings, *args):
         self.need_gpu()
         self.scene(IMAGE, image_frag="void mainImage(out vec4 o, in vec2 f) { %s }" % body)
-        result = self.check("--size", "32x18" if SOFTWARE else "640x360")
+        result = self.check("--size", "32x18" if SOFTWARE else "640x360", *args)
         self.assertEqual((result["ok"], result["warnings"], result["errors"]), (True, warnings, []))
         self.assertGreater(result["gpu_ms"], 0)
         self.assertNotEqual(result["device"], "")
@@ -593,6 +638,22 @@ void main() {
     def test_check_of_a_bright_picture(self):
         self.check_warns("o = vec4(f.x < 0.75 * iResolution.x ? 0.6 : 0.0);", ["the picture does not move",
             "the picture is too bright behind text and icons: only 25 % of it is below a quarter of full brightness, and most of it should be"])
+
+    def test_check_in_the_light_theme(self):
+        def warns(share, inside, outside, *warnings):
+            return self.check_warns(f"o = vec4(f.x < {share} * iResolution.x ? {inside}.0 : {outside}.0) / 255.0;", ["the picture does not move", *warnings], "--theme", "light")
+
+        result = warns(0.0625, 30, 240)
+        self.assertEqual((result["peak"], result["darkest"], result["dark"], result["dim"], result["bright"]), (240, 30, 0.062, 0.062, 0.938))
+        warns(0.5, 201, 240, "the picture is too pale to see: its darkest parts are only 39 of 255 below its brightest ones, and at least 40 is needed")
+        warns(0.25, 30, 240, "the picture is too dark behind black text: 25 % of it is below half of full brightness, and at most 10 % should be")
+        warns(0.75, 150, 240, "the picture is too dark behind text and icons: only 25 % of it is above three quarters of full brightness, and most of it should be")
+
+    def test_check_finds_a_dark_part_of_the_loop_in_the_light_theme(self):
+        self.need_gpu()
+        self.scene(IMAGE, image_frag="void mainImage(out vec4 o, in vec2 f) { o = vec4(0.88 + 0.1 * sin(f.x + 2400.0 * %s) - 0.8 * smoothstep(100.0, 0.0, abs(iTime - 4800.0))); }" % self.TURN)
+        self.assertEqual(self.check("--size", "64x64", "--theme", "light")["warnings"],
+                         ["at iTime = 4800.00 the picture is too dark behind black text: 100 % of it is below half of full brightness, and at most 10 % should be"])
 
     def test_check_at_a_time_with_a_parameter(self):
         self.need_gpu()
@@ -632,7 +693,7 @@ void main() {
         self.need_gpu()
         self.scene(IMAGE, image_frag="void mainImage(out vec4 o, in vec2 f) { o = vec4(0.1 + 0.1 * sin(f.x + 2400.0 * %s) + smoothstep(100.0, 0.0, abs(iTime - 4800.0))); }" % self.TURN)
         self.assertEqual(self.check("--size", "64x64")["warnings"],
-                         ["at iTime = 4800.00 the picture is too bright behind text and icons: only 0 % of it is below a quarter of full brightness"])
+                         ["at iTime = 4800.00 the picture is too bright behind text and icons: only 0 % of it is below a quarter of full brightness, and most of it should be"])
 
     def check_fails(self, body, size, message):
         self.need_gpu()

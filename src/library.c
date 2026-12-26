@@ -51,6 +51,14 @@ static bool override_number(struct reader *r, toml_datum_t table, const char *ke
     return true;
 }
 
+static bool override_bool(struct reader *r, toml_datum_t table, const char *key, bool *to) {
+    toml_datum_t v = toml_get(table, key);
+    if (v.type == TOML_UNKNOWN) return true;
+    if (v.type != TOML_BOOLEAN) return fail(r, v.lineno, "%s must be true or false", key);
+    *to = v.u.boolean;
+    return true;
+}
+
 static bool get_count(struct reader *r, toml_datum_t v, const char *key, int *to) {
     if (v.type != TOML_INT64 || v.u.int64 < 1 || v.u.int64 > MAX_VERTICES)
         return fail(r, v.lineno, "%s must be a whole number from 1 to %d", key, MAX_VERTICES);
@@ -83,8 +91,30 @@ static bool override_file(struct reader *r, toml_datum_t table, const char *key,
     return override_string(r, table, key, to, size) && (!*to || check_file(r, toml_get(table, key).lineno, to));
 }
 
+float *param_value_in_theme(struct param *p, bool light) { return light && p->has_light_value ? p->light_value : p->value; }
+
+static bool read_param_value(struct reader *r, const struct param *p, toml_datum_t table, const char *key, float to[VALUES_OF_A_COLOR]) {
+    toml_datum_t v = toml_get(table, key);
+    if (p->type == PARAM_BOOL) {
+        if (v.type != TOML_BOOLEAN) return fail(r, v.lineno, "%s must be true or false", key);
+        to[0] = v.u.boolean;
+        return true;
+    }
+    if (p->type == PARAM_COLOR) {
+        if (v.type != TOML_STRING || strlen(v.u.s) != 7 || *v.u.s != '#' || strspn(v.u.s + 1, "0123456789abcdefABCDEF") != 6)
+            return fail(r, v.lineno, "%s must be a color as \"#7aa2f7\"", key);
+        long rgb = strtol(v.u.s + 1, NULL, 16);
+        for (int i = 0; i < 3; i++) to[i] = (rgb >> (16 - 8 * i) & 255) / 255.0f;
+        return true;
+    }
+    double value = 0;
+    if (!override_number(r, table, key, p->min, p->max, &value)) return false;
+    to[0] = value;
+    return true;
+}
+
 static bool read_param(struct reader *r, const char *name, toml_datum_t table, struct param *p) {
-    static const char *const keys[] = {"type", "default", "label", "min", "max", NULL};
+    static const char *const keys[] = {"type", "default", "light", "label", "min", "max", NULL};
     static const char *const types[] = {"float", "int", "bool", "color", NULL};
     if (table.type != TOML_TABLE) return fail(r, table.lineno, "params.%s must be a table", name);
     size_t length = strlen(name);
@@ -95,34 +125,21 @@ static bool read_param(struct reader *r, const char *name, toml_datum_t table, s
     if (!only_keys(r, table, keys) || !override_choice(r, table, "type", types, &type) || !override_string(r, table, "label", NULL, 0)) return false;
     if (type < 0) return fail(r, table.lineno, "params.%s has no type", name);
     p->type = type;
-    toml_datum_t v = toml_get(table, "default"), min = toml_get(table, "min"), max = toml_get(table, "max");
+    toml_datum_t v = toml_get(table, "default"), light = toml_get(table, "light"), min = toml_get(table, "min"), max = toml_get(table, "max");
     if (v.type == TOML_UNKNOWN) return fail(r, table.lineno, "params.%s has no default", name);
     if (type == PARAM_BOOL || type == PARAM_COLOR) {
         toml_datum_t limit = min.type ? min : max;
         if (limit.type) return fail(r, limit.lineno, "a %s has no min and max", types[type]);
     }
-    if (type == PARAM_BOOL) {
-        if (v.type != TOML_BOOLEAN) return fail(r, v.lineno, "default must be true or false");
-        p->value[0] = v.u.boolean;
-        return true;
-    }
-    if (type == PARAM_COLOR) {
-        if (v.type != TOML_STRING || strlen(v.u.s) != 7 || *v.u.s != '#' || strspn(v.u.s + 1, "0123456789abcdefABCDEF") != 6)
-            return fail(r, v.lineno, "default must be a color as \"#7aa2f7\"");
-        long rgb = strtol(v.u.s + 1, NULL, 16);
-        for (int i = 0; i < 3; i++) p->value[i] = (rgb >> (16 - 8 * i) & 255) / 255.0f;
-        return true;
-    }
-    double limit = type == PARAM_INT ? LARGEST_INT_EXACT_IN_FLOAT : 1e30, low = -limit, high = limit, value = 0;
-    toml_datum_t all[] = {v, min, max};
-    for (int i = 0; type == PARAM_INT && i < 3; i++)
+    double limit = type == PARAM_INT ? LARGEST_INT_EXACT_IN_FLOAT : 1e30;
+    toml_datum_t all[] = {v, light, min, max};
+    for (int i = 0; type == PARAM_INT && i < 4; i++)
         if (all[i].type && all[i].type != TOML_INT64) return fail(r, all[i].lineno, "an int needs whole numbers");
-    if (!override_number(r, table, "min", -limit, limit, &low) || !override_number(r, table, "max", low, limit, &high) ||
-        !override_number(r, table, "default", low, high, &value)) return false;
-    p->min = low;
-    p->max = high;
-    p->value[0] = value;
-    return true;
+    p->min = -limit;
+    p->max = limit;
+    if (!override_number(r, table, "min", -limit, limit, &p->min) || !override_number(r, table, "max", p->min, limit, &p->max)) return false;
+    p->has_light_value = light.type;
+    return read_param_value(r, p, table, "default", p->value) && (!p->has_light_value || read_param_value(r, p, table, "light", p->light_value));
 }
 
 static bool read_channel(struct reader *r, toml_datum_t v, struct channel *c) {
@@ -164,9 +181,9 @@ static bool read_instances(struct reader *r, toml_datum_t v, struct pass *p) {
 }
 
 static bool read_pass(struct reader *r, toml_datum_t table, struct passes *all) {
-    static const char *const keys[] = {"target", "vert", "frag", "format", "scale", "topology", "vertices", "instances", "blend", "cull", "channels", NULL};
+    static const char *const keys[] = {"target", "vert", "frag", "format", "scale", "still", "topology", "vertices", "instances", "blend", "cull", "channels", NULL};
     static const char *const targets[] = {"a", "b", "c", "d", NULL}, *const formats[] = {"rgba16f", "rgba32f", "rgba8", NULL};
-    static const char *const topologies[] = {"triangle-strip", "triangles", "lines", "points", NULL}, *const blends[] = {"none", "add", "alpha", NULL};
+    static const char *const topologies[] = {"triangle-strip", "triangles", "lines", "points", NULL}, *const blends[] = {"none", "add", "alpha", "over", NULL};
     static const char *const culls[] = {"none", "back", "front", NULL};
     static const char *const geometry[] = {"topology", "vertices", "instances", "cull", NULL};
     if (table.type != TOML_TABLE) return fail(r, table.lineno, "pass must be a [[pass]] table");
@@ -177,21 +194,23 @@ static bool read_pass(struct reader *r, toml_datum_t table, struct passes *all) 
         !override_file(r, table, "vert", p->vert_file, sizeof p->vert_file) || !override_file(r, table, "frag", p->frag_file, sizeof p->frag_file)) return false;
     if (!*p->frag_file) return fail(r, table.lineno, "the pass has no frag");
     bool follows = before && before->target == p->target;
-    if (follows) { p->format = before->format; p->scale = before->scale; }
+    if (follows) { p->format = before->format; p->scale = before->scale; p->still = before->still; }
     for (int i = 0; i < all->count && !follows; i++)
         if (all->pass[i].target == p->target) return fail(r, table.lineno, "passes with the same target must follow each other");
 
     int format = p->format, topology = p->topology, blend = p->blend, cull = p->cull;
     double scale = p->scale;
+    bool still = p->still;
     if (!override_choice(r, table, "format", formats, &format) || !override_choice(r, table, "topology", topologies, &topology) ||
-        !override_choice(r, table, "blend", blends, &blend) || !override_choice(r, table, "cull", culls, &cull) || !override_number(r, table, "scale", 0.01, 1, &scale)) return false;
+        !override_choice(r, table, "blend", blends, &blend) || !override_choice(r, table, "cull", culls, &cull) || !override_number(r, table, "scale", 0.01, 1, &scale) || !override_bool(r, table, "still", &still)) return false;
     toml_datum_t t;
-    if (p->target == SCREEN && ((t = toml_get(table, "format")).type || (t = toml_get(table, "scale")).type))
-        return fail(r, t.lineno, "format and scale of a pass are for buffers; the scale of the whole scene is a key at the top");
-    if (follows && (format != (int)p->format || (float)scale != p->scale))
-        return fail(r, table.lineno, "passes with the same target must have the same format and scale");
+    if (p->target == SCREEN && ((t = toml_get(table, "format")).type || (t = toml_get(table, "scale")).type || (t = toml_get(table, "still")).type))
+        return fail(r, t.lineno, "format, scale and still are for passes that draw to a buffer; the scale of the whole scene is a key at the top");
+    if (follows && (format != (int)p->format || (float)scale != p->scale || still != p->still))
+        return fail(r, table.lineno, "passes with the same target must have the same format, scale and still");
     p->format = format;
     p->scale = scale;
+    p->still = still;
     p->topology = topology;
     p->blend = blend;
     p->cull = cull;
@@ -230,14 +249,24 @@ static bool read_passes(struct reader *r, toml_datum_t top, struct passes *all) 
     for (int i = 0; i < list.u.arr.size; i++)
         if (!read_pass(r, list.u.arr.elem[i], all)) return false;
 
-    bool drawn[BUFFERS + 1] = {0};
-    for (int i = 0; i < all->count; i++) drawn[all->pass[i].target] = true;
+    bool drawn[BUFFERS + 1] = {0}, still[BUFFERS + 1] = {0};
+    int last_pass[BUFFERS + 1];
+    for (int i = 0; i < all->count; i++) {
+        int target = all->pass[i].target;
+        drawn[target] = true;
+        still[target] = all->pass[i].still;
+        last_pass[target] = i;
+    }
     if (!drawn[SCREEN]) return fail(r, list.lineno, "no pass draws to the screen: leave out the target of the last one");
     for (int i = 0; i < all->count; i++)
         for (int k = 0; k < CHANNELS; k++) {
             const struct channel *c = &all->pass[i].channel[k];
-            if (c->kind == BUFFER && !drawn[c->buffer])
-                return fail(r, toml_get(list.u.arr.elem[i], "channels").lineno, "no pass draws to buffer \"%c\"", 'a' + c->buffer);
+            if (c->kind != BUFFER) continue;
+            int line = toml_get(list.u.arr.elem[i], "channels").lineno;
+            char name = 'a' + c->buffer;
+            if (!drawn[c->buffer]) return fail(r, line, "no pass draws to buffer \"%c\"", name);
+            if (all->pass[i].still && !still[c->buffer]) return fail(r, line, "buffer \"%c\" changes in every frame, and a still pass cannot read it", name);
+            if (still[c->buffer] && i <= last_pass[c->buffer]) return fail(r, line, "only later passes can read the still buffer \"%c\"", name);
         }
     return true;
 }

@@ -44,7 +44,7 @@ static void defaults(void) {
 
 static void precedence(void) {
     struct config c = parse("scene = [\"a\", \"b-2\"]\nevery = \"90s\"\nshuffle = true\nfps = 50\npause = \"never\"\n"
-                            "[scenes.a]\nfps = 60\nspeed = 0.5\n"
+                            "[scenes.a]\nfps = 60\nspeed = 16\n"
                             "[outputs.DP-1]\nfps = 10.5\nscene = \"c\"\nevery = \"2h\"\nshuffle = false\npause = \"fullscreen\"\n"
                             "[outputs.HDMI-A-1]\nenabled = false\n");
     struct monitor_settings own = config_monitor(&c, "DP-1"), off = config_monitor(&c, "HDMI-A-1");
@@ -56,7 +56,7 @@ static void precedence(void) {
     CHECK(config_fps(&c, "DP-1", &a) == 10.5);
     CHECK(config_fps(&c, "HDMI-A-1", &a) == 60);
     CHECK(config_fps(&c, "HDMI-A-1", &b) == 50);
-    CHECK(config_speed(&c, "a") == 0.5 && config_speed(&c, "b-2") == 1);
+    CHECK(config_speed(&c, "a") == 16 && config_speed(&c, "b-2") == 1);
     config_free(&c);
 }
 
@@ -153,11 +153,41 @@ static void mistakes(void) {
     fails("[outputs.DP-1]\nfps = 500", "line 2: fps must be a number from 0 to 240");
     fails("enabled = false", "line 1: unknown key \"enabled\"");
     fails("[scenes]\na = 1", "line 2: scenes.a must be a table");
-    fails("[scenes.a]\nspeed = 11", "line 2: speed must be a number from 0 to 10");
+    fails("[scenes.a]\nspeed = 17", "line 2: speed must be a number from 0 to 16");
     fails("[scenes.a]\nscale = 0", "line 2: scale must be a number from 0.1 to 1");
     fails("[scenes.a]\nfps = 241", "line 2: fps must be a number from 0 to 240");
     fails("[scenes.a]\nparams = 1", "line 2: params must be a table");
+    fails("[scenes.a]\nlight_params = 1", "line 2: light_params must be a table");
+    fails("fps = 1\ntheme = \"black\"", "line 2: theme must be \"auto\", \"dark\" or \"light\"");
+    fails("theme = true", "line 1: theme must be \"auto\", \"dark\" or \"light\"");
+    fails("[outputs.DP-1]\ntheme = \"dark\"", "line 2: unknown key \"theme\"");
     fails("[scenes.a]\npause = \"never\"", "line 2: unknown key \"pause\"");
+}
+
+static void values_for_the_light_theme(void) {
+    write_scene("orbits", "frag = \"image.frag\"\n"
+                "[params.color]\ntype = \"color\"\ndefault = \"#000000\"\nlight = \"#ffffff\"\n[params.count]\ntype = \"int\"\ndefault = 12\nlight = 6\nmin = 1\nmax = 64\n"
+                "[params.size]\ntype = \"float\"\ndefault = 1\n");
+    struct config c = parse("[scenes.orbits.light_params]\ncolor = \"#ff0000\"\n[scenes.orbits.params]\ncount = 20\n");
+    struct scene_info info;
+    CHECK(scene_find("orbits", &info, error, sizeof error));
+    CHECK(config_scene(&c, &info, error, sizeof error));
+    CHECK(info.params[0].value[0] == 0 && info.params[0].light_value[0] == 1 && info.params[0].light_value[1] == 0);
+    CHECK(info.params[1].value[0] == 20 && info.params[1].light_value[0] == 6);
+    config_free(&c);
+    falls_back_to_the_default("[scenes.orbits.light_params]\nsize = 1", "line 2: size of scene \"orbits\" has one value for both themes, which stands in params");
+    falls_back_to_the_default("[scenes.orbits.light_params]\ncount = 65", "line 2: count must be a whole number from 1 to 64");
+    falls_back_to_the_default("[scenes.orbits.light_params]\nkolor = 1", "line 2: scene \"orbits\" has no parameter \"kolor\"");
+}
+
+static void themes(void) {
+    static const struct { const char *text; enum theme theme; } all[] =
+        {{"", THEME_AUTO}, {"theme = \"auto\"", THEME_AUTO}, {"theme = \"dark\"", THEME_DARK}, {"theme = \"light\"", THEME_LIGHT}};
+    for (size_t i = 0; i < sizeof all / sizeof *all; i++) {
+        struct config c = parse(all[i].text);
+        CHECK(config_theme(&c) == all[i].theme);
+        config_free(&c);
+    }
 }
 
 static void values(void) {
@@ -189,6 +219,8 @@ int main(void) {
     defaults();
     precedence();
     params();
+    values_for_the_light_theme();
+    themes();
     values();
     all_names_every_scene_directory();
     mistakes();

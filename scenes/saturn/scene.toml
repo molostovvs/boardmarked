@@ -1,0 +1,61 @@
+name = "Saturn"
+description = "A low flight over the ice of the rings, with the planet on the horizon"
+author = "boardmarked"
+license = "AGPL-3.0-or-later"
+source = "Opacity of the rings: Voyager 2 PPS, NASA, https://pds-rings.seti.org/voyager/pps/profiles.html"
+tags = ["space", "calm"]
+loop = 1200
+common = "common.glsl"
+
+[params.color]
+type = "color"
+default = "#d6d0c6"
+light = "#8a7864"
+label = "Color of the ice"
+
+[params.planet]
+type = "color"
+default = "#d2bd98"
+light = "#4a3a2c"
+label = "Color of the planet"
+
+[params.ice]
+type = "float"
+default = 1.0
+min = 0.3
+max = 1.6
+label = "Amount of loose ice"
+
+[params.brightness]
+type = "float"
+default = 1.0
+min = 0.5
+max = 1.4
+label = "Brightness in the dark theme"
+
+[[pass]]
+target = "a"
+format = "rgba8"
+still = true
+frag = "sky.frag"
+
+[[pass]]
+frag = "far-moons.frag"
+channels = [{ source = "a", filter = "nearest" }]
+
+[[pass]]
+vert = "rings.vert"
+frag = "rings.frag"
+topology = "triangle-strip"
+vertices = 242
+instances = 140
+blend = "over"
+channels = [{ source = "a", filter = "nearest" }]
+
+[[pass]]
+vert = "pieces.vert"
+frag = "pieces.frag"
+topology = "triangle-strip"
+vertices = 4
+instances = 78001
+blend = "over"

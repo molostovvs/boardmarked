@@ -1,4 +1,4 @@
-const float TAU = 6.2831853, GOLDEN_ANGLE = 2.3999632, LOOP_SECONDS = 3600.0;
+const float TAU = 6.2831853, GOLDEN_ANGLE = 2.3999632, LOOP_SECONDS = 1800.0;
 const float CAMERA_HEIGHT = 11.0, ZOOM = 1.0417, HORIZON_ABOVE_TOP = 0.18, VIEW_CENTER = 0.45;
 const vec2 VIEW_DIRECTION = vec2(sin(0.2269), cos(0.2269));
 const float ROWS = 226.0, NEAREST = 5.0, FARTHEST = 100.0, ROWS_WIDEN_WITH_DISTANCE = 0.45;
@@ -6,11 +6,11 @@ const float LINE_WIDTH = 2.0 / 1440.0;
 const vec3 LAMP = normalize(vec3(-0.55, 0.45, 0.70));
 
 struct Swell { float size, height; vec2 speed; float seed; };
-const Swell LONG = Swell(6.6, 2.66, vec2(0.10, -0.42), 1.0);
-const Swell MIDDLE = Swell(3.3, 1.6, vec2(-0.16, -0.30), 2.0);
-const Swell SHORT = Swell(1.56, 0.85, vec2(0.14, -0.16), 3.0);
-const Swell CREASE = Swell(2.7, 1.0, vec2(-0.05, -0.36), 4.0);
-const Swell CLOUDS = Swell(2.2, 1.0, vec2(0.30, -0.12), 5.0);
+const Swell LONG = Swell(6.6, 2.66, vec2(0.20, -0.84), 1.0);
+const Swell MIDDLE = Swell(3.3, 1.6, vec2(-0.32, -0.60), 2.0);
+const Swell SHORT = Swell(1.56, 0.85, vec2(0.28, -0.32), 3.0);
+const Swell CREASE = Swell(2.7, 1.0, vec2(-0.10, -0.72), 4.0);
+const Swell CLOUDS = Swell(2.2, 1.0, vec2(0.60, -0.24), 5.0);
 
 struct Ground { float height; vec2 slope; };
 
@@ -73,5 +73,14 @@ Point point_of_terrain(float across, float row) {
     float hollow = mix(1.0, smoothstep(-0.1, 0.55, open), param_light), ambient = mix(0.22, 0.12, param_light);
     float line_light = 1.5 * smoothstep(0.02, 0.2, facing) * mix(ambient, 1.0, lamp * sqrt(lamp)) * (0.35 + 0.65 * open) * (0.25 + 0.75 * clearness) * (0.55 + 0.45 * open) * hollow * moonlight;
     float ground_light = lamp * lamp * open * clearness * mix(0.10 * lamp * open * even, 0.34 * pool * pool, param_light);
+    if (iLight > 0.0) {
+        float shade = 1.0 - lamp, crest = smoothstep(0.15, 0.95, open), mist = param_light * smoothstep(-0.6, 1.3, clouds);
+        float air = 0.12 + 0.88 * clearness, out_of_mist = 1.0 - 0.75 * mist;
+        float line_ink = smoothstep(0.02, 0.2, facing) * (0.10 + 0.50 * crest) * (0.45 + 0.75 * shade) * air * out_of_mist;
+        float ink_gathered_at_ridge = 0.25 * smoothstep(0.45, 0.0, facing);
+        float wash = crest * (0.08 + 0.52 * shade * shade + ink_gathered_at_ridge) * air * out_of_mist;
+        line_light = mix(line_light, line_ink, iLight);
+        ground_light = mix(ground_light, wash, iLight);
+    }
     return Point(vec2(across, up), row / float(param_spacing), line_spacing, line_light, ground_light, clearness, facing);
 }

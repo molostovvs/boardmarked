@@ -453,6 +453,154 @@ void hyprland_open(void) {
     wl_event_loop_add_fd(desktop.loop, event_socket, WL_EVENT_READABLE, accept_event_streams, NULL);
 }
 
+enum { FIXED_HEADER = 16, ANSWER = 2, FAILURE = 3, SIGNAL = 4, NOT_CONNECTED = -1 };
+static int bus_socket, bus_client = NOT_CONNECTED;
+static struct wl_event_source *bus_source, *bus_client_source;
+static char bus_input[8192];
+static size_t bus_input_length;
+static bool bus_client_is_known;
+
+struct packet { _Alignas(8) char data[512]; size_t length; };
+
+static void put(struct packet *p, const void *data, size_t size, size_t alignment) {
+    p->length = (p->length + alignment - 1) / alignment * alignment;
+    memcpy(p->data + p->length, data, size);
+    p->length += size;
+}
+static void put_number(struct packet *p, uint32_t value) { put(p, &value, sizeof value, sizeof value); }
+static void put_string(struct packet *p, const char *text) {
+    put_number(p, strlen(text));
+    put(p, text, strlen(text) + 1, 1);
+}
+
+static void send_to_daemon(char type, uint32_t answer_to, const char *member, const char *body_type, const struct packet *body) {
+    struct packet p = {.data = {'l', type, 1, 1}, .length = FIXED_HEADER};
+    if (answer_to) {
+        put(&p, "\5\1u", 4, 8);
+        put_number(&p, answer_to);
+    }
+    if (member) {
+        put(&p, "\3\1s", 4, 8);
+        put_string(&p, member);
+    }
+    put(&p, "\10\1g", 4, 8);
+    char length_of_type = strlen(body_type);
+    put(&p, &length_of_type, 1, 1);
+    put(&p, body_type, length_of_type + 1, 1);
+    uint32_t sizes_and_serial[] = {body->length, 1, p.length - FIXED_HEADER};
+    memcpy(p.data + 4, sizes_and_serial, sizeof sizes_and_serial);
+    put(&p, body->data, body->length, 8);
+    send(bus_client, p.data, p.length, MSG_NOSIGNAL);
+}
+
+static void put_scheme(struct packet *body) {
+    if (desktop.portal_is_old) put(body, "\1v", 3, 1);
+    put(body, "\1u", 3, 1);
+    put_number(body, desktop.color_scheme);
+}
+
+static void send_signal(const char *member, const char *first, const char *second, const char *third) {
+    struct packet body = {0};
+    if (bus_client == NOT_CONNECTED) return;
+    put_string(&body, first);
+    put_string(&body, second);
+    if (third) put_string(&body, third); else put_scheme(&body);
+    send_to_daemon(SIGNAL, 0, member, third ? "sss" : "ssv", &body);
+}
+
+void set_color_scheme(int scheme) {
+    desktop.color_scheme = scheme;
+    send_signal("SettingChanged", "org.freedesktop.appearance", "color-scheme", NULL);
+}
+
+void portal_restart(void) {
+    send_signal("NameOwnerChanged", "org.freedesktop.portal.Desktop", ":1.7", "");
+    send_signal("NameOwnerChanged", "org.freedesktop.portal.Desktop", "", ":1.8");
+}
+
+static void answer_call(const char *message, size_t length) {
+    uint32_t serial;
+    memcpy(&serial, message + 8, sizeof serial);
+    bool reads_one = memmem(message, length, "ReadOne", 8), reads_as_before = memmem(message, length, "\4\0\0\0Read", 9);
+    if (!reads_one && !reads_as_before) return;
+    CHECK(memmem(message, length, "org.freedesktop.appearance", 27) && memmem(message, length, "color-scheme", 13));
+    desktop.questions_to_portal++;
+    struct packet body = {0};
+    if (desktop.portal_is_silent) return;
+    if (reads_one && desktop.portal_is_old) {
+        put_string(&body, "No such method");
+        send_to_daemon(FAILURE, serial, NULL, "s", &body);
+        return;
+    }
+    put_scheme(&body);
+    send_to_daemon(ANSWER, serial, NULL, "v", &body);
+}
+
+static void hang_up_on_the_bus(void) {
+    if (bus_client == NOT_CONNECTED) return;
+    wl_event_source_remove(bus_client_source);
+    close(bus_client);
+    bus_client = NOT_CONNECTED;
+}
+
+static size_t length_of_call(void) {
+    uint32_t sizes_and_serial[3];
+    if (bus_input_length < FIXED_HEADER) return 0;
+    memcpy(sizes_and_serial, bus_input + 4, sizeof sizes_and_serial);
+    size_t length = (FIXED_HEADER + sizes_and_serial[2] + 7) / 8 * 8 + sizes_and_serial[0];
+    return length <= bus_input_length ? length : 0;
+}
+
+static void drop_input(size_t length) {
+    bus_input_length -= length;
+    memmove(bus_input, bus_input + length, bus_input_length);
+}
+
+static int on_bus_input(int fd, uint32_t mask, void *data) {
+    static const char end_of_greeting[] = "BEGIN\r\n", welcome[] = "OK 0123456789abcdef0123456789abcdef\r\n";
+    ssize_t n = recv(fd, bus_input + bus_input_length, sizeof bus_input - bus_input_length, 0);
+    if (n <= 0) {
+        hang_up_on_the_bus();
+        return 0;
+    }
+    bus_input_length += n;
+    char *end = memmem(bus_input, bus_input_length, end_of_greeting, strlen(end_of_greeting));
+    if (!bus_client_is_known && end) {
+        CHECK(!memcmp(bus_input, "\0AUTH EXTERNAL ", 15));
+        bus_client_is_known = true;
+        drop_input(end + strlen(end_of_greeting) - bus_input);
+        send(fd, welcome, strlen(welcome), MSG_NOSIGNAL);
+    }
+    for (size_t length; bus_client_is_known && (length = length_of_call()); drop_input(length)) answer_call(bus_input, length);
+    return 0;
+}
+
+static int on_bus_connection(int fd, uint32_t mask, void *data) {
+    hang_up_on_the_bus();
+    bus_client = accept4(fd, NULL, NULL, SOCK_CLOEXEC);
+    bus_client_source = wl_event_loop_add_fd(desktop.loop, bus_client, WL_EVENT_READABLE, on_bus_input, NULL);
+    bus_input_length = 0;
+    bus_client_is_known = false;
+    desktop.bus_connections++;
+    return 0;
+}
+
+void bus_open(void) {
+    bus_socket = listen_at(desktop.dir, "bus");
+    bus_source = wl_event_loop_add_fd(desktop.loop, bus_socket, WL_EVENT_READABLE, on_bus_connection, NULL);
+}
+
+void bus_close(void) {
+    char path[128];
+    snprintf(path, sizeof path, "%s/bus", desktop.dir);
+    hang_up_on_the_bus();
+    wl_event_source_remove(bus_source);
+    close(bus_socket);
+    CHECK(!unlink(path));
+}
+
+bool bus_is_connected(void) { return bus_client != NOT_CONNECTED; }
+
 static void take_frames_sent_earlier(void) { wl_event_loop_dispatch(desktop.loop, 0); }
 
 void round_trip(void) {

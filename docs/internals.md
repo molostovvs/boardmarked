@@ -44,6 +44,21 @@ so this is where to look when something seems pointless. Each entry starts with 
   again, until systemd gives up. So the daemon leaves the names of the scenes on screen in a file, and does not open those again.
 - `crash_enter_thread`: a full stack leaves no room for the signal handler, so each thread needs another stack for it.
 
+- `portal.c` speaks D-Bus itself, because it needs four calls and two signals. `libsystemd` took 0.18 MB more memory and
+  0.15 ms more at every start, also with `theme = "dark"`, and not every system has it.
+- `portal_open` sends everything at once and waits for nothing: the bus reads the login and the calls after it in order. The
+  portal may need seconds to start, because the first question starts it, or never answer.
+- `read_in_old_portals`: before version 2 of its settings the portal has no `ReadOne`, and `Read` puts the value into two
+  variants.
+- `preference_changes` names the setting (`arg0`, `arg1`), so that the bus does not wake the daemon up for fonts and cursors.
+- `portal_starts`: the theme can change while the portal is away. So it is asked again when it comes back.
+- `portal_open` in `read_config`: a bus that went away usually ends with the session, so only a change of the config looks
+  for a new one. Until then the last theme stays.
+- `read_config` in `run` comes before the connection to the compositor, so the answer of the portal is there before the first
+  frame.
+- `shows_the_theme` makes a frame necessary until the whole way is done. So a wallpaper that gets covered on the way does not
+  stop between the themes, and one with a low rate does not need many seconds for it.
+
 ## Vulkan
 
 - `disable_layers_for_games`: overlays and frame generators install layers into every Vulkan process.
@@ -128,6 +143,12 @@ so this is where to look when something seems pointless. Each entry starts with 
 - `find_jump_around`: a thing that pops changes its block of pixels once, and hardly in the frames beside it. Something that
   moves fast or flickers changes it in the frames beside it too. The built-in scenes stay below 0.8 levels, one small ring
   that pops changes 1.2 to 2.3.
+- `share_that_disturbs_text`: black text has a contrast of 5 on a gray of half brightness, and less on a darker one, which is
+  hard to read. A picture can still be too dark for the light theme when all text on it is readable: a gray of 160 next to
+  white windows looks like a dirty one.
+- `LEAST_CONTRAST`, `TOO_DARK_PEAK`: 40 levels below white and 40 above black are about the same step for the eye, and in
+  both cases thin lines are just visible.
+- `opened_scene_stops_the_desktop` tries both themes, because the desktop can change its theme at any time later.
 - `shares_of_the_loop`: authors divide a loop into whole numbers of cycles, so mistakes gather at its simple fractions.
 - `median_gpu_ms_at_full_clocks`: an idle GPU runs at a low clock, and needs some time under load to leave it.
 - `check` draws in a child process, because a bad shader can crash the driver inside of the process.
@@ -143,6 +164,12 @@ so this is where to look when something seems pointless. Each entry starts with 
   and rougher than one that already has the right size.
 - `Effect::MeasureWindow`: after a change of the scale, iced 0.14 converts the size in `Resized` by the scale from before.
   Only a question for the size gets the right one.
+- `desktop::follow` speaks D-Bus itself. The feature `linux-theme-detection` of iced does the same with 37 more crates and an
+  executor of its own. The method `Read` of the portal is older than `ReadOne` and puts the answer into two variants, so
+  `number_in_a_variant` looks for the inner one.
+- `LONGEST_WAIT_FOR_THE_THEME`: the portal answers within a few ms, so the first picture has the right theme already. The first
+  question of a session may have to start the portal, and the window does not wait for that.
+- `graphics_cards`: the times of the scenes were measured on the cards that are named there, so another card makes them void.
 - `OneThread`: the thread pool of iced starts one thread for each core, for the few streams that this window has.
 - `started_once`: iced asks for a start function that could run again, but calls it once.
 - `only_settings` in `hypr_cover`: Hyprland tells for a workspace only the title of its last window, so the title of the
@@ -197,14 +224,17 @@ so this is where to look when something seems pointless. Each entry starts with 
 
 ## Tests
 
-- `anonymous_kb`: the NVIDIA driver maps files whose pages come and go, so the resident size of a process says nothing
-  about a leak. Memory without a file does.
+- `anonymous_kb_without_free_heap`: the NVIDIA driver maps files whose pages come and go, so the resident size of a process
+  says nothing about a leak. Memory without a file does. `malloc` keeps about 1 MB of free heap and gives it back at moments
+  of its own. When that came just before the first reading, the test saw growth of 1 MB without a leak.
 - `ENDLESS_LOOPS` do not end by themselves. Without `LOOP_LIMIT` they stop the GPU of the desktop that runs the test.
 - `check.h` exists because `NDEBUG` removes `assert`.
 - `desktop.c` is a compositor with only `wl_shm`: lavapipe then sends its pictures as shared memory, so a test reads the
   pixels of every frame. It uses the time of the kernel only to give up or to watch for frames that must not come.
 - `take_frames_sent_earlier`: frames come on the Wayland socket and questions on that of Hyprland. The loop may see the
   question first, although the frame was sent before it.
+- `bus_open`: a bus and a portal in one, written byte by byte, because the containers of CI have no bus. It answers only what
+  the daemon asks. `portal.c` was tried by hand with `dbus-broker` and `dbus-daemon`.
 - `release_callbacks`, `wl_buffer_send_release`: Mesa waits for a free buffer, so the fake compositor returns the old one with
   every new one.
 - `SMALLER_THAN_THE_GUARD_PAGE`: larger steps can jump over the page after the stack that nobody may write to. The next
