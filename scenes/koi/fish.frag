@@ -186,5 +186,5 @@ void main() {
     a.leftwards = normalize(vec2(dFdx(place.y), -dFdy(place.y)) + 0.000001);
     color = vec4(0.0);
     if (iLight < 1.0) color += (1.0 - iLight) * in_water(a);
-    if (iLight > 0.0) color += iLight * on_paper(a, paper(screen * 1440.0 / iResolution.y));
+    if (iLight > 0.0) color += iLight * on_paper(a, paper(iChannel1, screen));
 }

@@ -65,5 +65,5 @@ vec4 petal(vec2 p, float key, float pixel) {
 void main() {
     float pixel = 2.0 / (iResolution.y * state.y), key = 5.0 * state.z;
     if (state.x < 0.5) color = petal(place, key, pixel);
-    else color = mix(pad_on_water(place, key, pixel), pad_on_paper(place, key, pixel, paper(vec2(gl_FragCoord.x, iResolution.y - gl_FragCoord.y) * 1440.0 / iResolution.y)), iLight);
+    else color = mix(pad_on_water(place, key, pixel), pad_on_paper(place, key, pixel, paper(iChannel0, vec2(gl_FragCoord.x, iResolution.y - gl_FragCoord.y))), iLight);
 }
