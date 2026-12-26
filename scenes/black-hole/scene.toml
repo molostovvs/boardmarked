@@ -38,6 +38,7 @@ label = "Amount of gas"
 target = "a"
 scale = 0.2
 format = "rgba32f"
+still = true
 frag = "paths.frag"
 
 [[pass]]
