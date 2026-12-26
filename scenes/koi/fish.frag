@@ -12,7 +12,7 @@ const int KOHAKU = 0, PLAIN = 1, TANCHO = 2, SANKE = 3;
 
 float tapered(float q) { return smoothstep(0.0, 0.10, q) * smoothstep(1.0, 0.75, q); }
 
-struct Spot { int part; int fish; float s; float q; float v; float round_v; float edge; float pixel; float depth; float pool; vec2 leftwards; };
+struct Spot { int part; int fish; float s; float q; float across; float v; float round_v; float edge; float pixel; float depth; float pool; vec2 leftwards; };
 
 float soft_fbm(vec2 p) { return 0.66 * noise(p) + 0.34 * noise(p * 2.3 + 17.0); }
 
@@ -112,12 +112,12 @@ vec4 in_water(Spot a) {
     else if (a.part == DORSAL) look = dorsal_in_water(a, detail);
     float softness = (0.9 + 6.0 * a.depth) * a.pixel;
     float cover = look.a * smoothstep(-softness, softness, a.edge);
-    float seen = exp(-2.3 * a.depth / param_clearness);
+    float seen = exp(-2.05 * a.depth / param_clearness);
     vec3 filtered = look.rgb * mix(vec3(0.60, 0.84, 0.86), vec3(1.0), seen) * (0.70 + 0.65 * a.pool);
     return vec4(mix(mix(DEEP_WATER, HIGH_WATER, 0.6), filtered, 0.95 * seen), 1.0) * cover;
 }
 
-float stroke_hairs(Spot a) { return 0.6 * noise(vec2(a.s * 9.0, a.v * 9.0 + seed(a, 711))) + 0.4 * noise(vec2(a.s * 14.0, a.v * 21.0 + seed(a, 712))); }
+float stroke_hairs(Spot a) { return 0.6 * noise(vec2(a.s * 5.0, a.across * 85.0 + seed(a, 711))) + 0.4 * noise(vec2(a.s * 7.0, a.across * 170.0 + seed(a, 712))); }
 
 float body_ink(Spot a, float hair) {
     float loaded_side = hash(ivec2(a.fish, 713)) < 0.5 ? -1.0 : 1.0;
@@ -130,10 +130,9 @@ float body_ink(Spot a, float hair) {
     float root = smoothstep(0.50, 0.72, a.s + 0.05 * (hair - 0.5));
     ink = mix(ink, dark_carp ? 0.88 : 0.46, root);
     ink *= mix(1.0, smoothstep(0.30, 0.52, hair), smoothstep(0.66, 0.80, a.s));
-    float outline = smoothstep(0.016, 0.004, a.edge) * smoothstep(0.30, 0.60, noise(vec2(a.s * 9.0, a.v < 0.0 ? 3.0 : 8.0) + seed(a, 715)));
+    float outline = smoothstep(0.016, 0.004, a.edge) * smoothstep(0.30, 0.60, 0.5 * smoothstep(0.05, 0.01, a.s) + noise(vec2(a.s * 9.0, a.v < 0.0 ? 3.0 : 8.0) + seed(a, 715)));
     ink = max(ink, outline * (dark_carp ? 0.55 : 0.62));
-    float lip = smoothstep(0.07, 0.03, abs(a.round_v - 0.74)) * smoothstep(0.018, 0.008, a.s);
-    return max(ink, 0.8 * lip);
+    return ink;
 }
 
 vec4 on_paper(Spot a, vec3 sheet) {
@@ -142,7 +141,7 @@ vec4 on_paper(Spot a, vec3 sheet) {
     float softness = (1.0 + 2.5 * a.depth) * a.pixel;
     float shape = smoothstep(-softness, softness, a.edge + (a.part >= DORSAL ? 0.0 : ragged));
     float diluted = exp(-1.05 * a.depth / param_clearness);
-    float grain = 0.93 + 0.14 * noise(vec2(a.s, a.v * 0.09) * 210.0);
+    float grain = 0.93 + 0.14 * noise(vec2(a.s, a.across) * 170.0);
     if (a.part == BODY) {
         float ink = body_ink(a, hair);
         float red = red_at(a, 0.07, 0.05), rim = red * (1.0 - red) * 4.0;
@@ -174,6 +173,7 @@ void main() {
     a.s = along_body + dFdx(along_body) * bent.x - dFdy(along_body) * bent.y;
     a.q = here.x;
     float half_width = max(here.z, 0.0001);
+    a.across = here.y;
     a.v = here.y / half_width;
     a.round_v = abs(a.v);
     if (a.part == BODY) a.round_v = pow(pow(a.round_v, SNOUT_BLUNTNESS) + pow(max(1.0 - a.s / SNOUT, 0.0), SNOUT_BLUNTNESS), 1.0 / SNOUT_BLUNTNESS);
