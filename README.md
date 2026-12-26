@@ -4,29 +4,31 @@ Animated wallpapers for Hyprland and other Wayland compositors, so cheap that yo
 
 <p align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/aurora-light.webp"><img alt="aurora" src="docs/images/aurora-dark.webp"></picture><br>aurora</p>
 
+<p align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/cloud-sea-light.webp"><img alt="cloud-sea" src="docs/images/cloud-sea-dark.webp"></picture><br>cloud-sea</p>
+
 <table>
 <tr>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/black-hole-light.webp"><img alt="black-hole" src="docs/images/black-hole-dark.webp"></picture><br>black-hole</td>
-<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/cloud-sea-light.webp"><img alt="cloud-sea" src="docs/images/cloud-sea-dark.webp"></picture><br>cloud-sea</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/contours-light.webp"><img alt="contours" src="docs/images/contours-dark.webp"></picture><br>contours</td>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/drift-light.webp"><img alt="drift" src="docs/images/drift-dark.webp"></picture><br>drift</td>
 </tr>
 <tr>
-<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/drift-light.webp"><img alt="drift" src="docs/images/drift-dark.webp"></picture><br>drift</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/frost-light.webp"><img alt="frost" src="docs/images/frost-dark.webp"></picture><br>frost</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/galaxy-light.webp"><img alt="galaxy" src="docs/images/galaxy-dark.webp"></picture><br>galaxy</td>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/globe-light.webp"><img alt="globe" src="docs/images/globe-dark.webp"></picture><br>globe</td>
 </tr>
 <tr>
-<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/globe-light.webp"><img alt="globe" src="docs/images/globe-dark.webp"></picture><br>globe</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/harmonograph-light.webp"><img alt="harmonograph" src="docs/images/harmonograph-dark.webp"></picture><br>harmonograph</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/jellyfish-light.webp"><img alt="jellyfish" src="docs/images/jellyfish-dark.webp"></picture><br>jellyfish</td>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/knot-light.webp"><img alt="knot" src="docs/images/knot-dark.webp"></picture><br>knot</td>
 </tr>
 <tr>
-<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/knot-light.webp"><img alt="knot" src="docs/images/knot-dark.webp"></picture><br>knot</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/koi-light.webp"><img alt="koi" src="docs/images/koi-dark.webp"></picture><br>koi</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/leaf-shadows-light.webp"><img alt="leaf-shadows" src="docs/images/leaf-shadows-dark.webp"></picture><br>leaf-shadows</td>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/meadow-light.webp"><img alt="meadow" src="docs/images/meadow-dark.webp"></picture><br>meadow</td>
 </tr>
 <tr>
-<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/meadow-light.webp"><img alt="meadow" src="docs/images/meadow-dark.webp"></picture><br>meadow</td>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/night-train-light.webp"><img alt="night-train" src="docs/images/night-train-dark.webp"></picture><br>night-train</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/ocean-light.webp"><img alt="ocean" src="docs/images/ocean-dark.webp"></picture><br>ocean</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/pendulums-light.webp"><img alt="pendulums" src="docs/images/pendulums-dark.webp"></picture><br>pendulums</td>
 </tr>

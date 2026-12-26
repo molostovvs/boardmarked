@@ -51,6 +51,7 @@ The built-in scenes are the worked examples. Read the files of the nearest one b
 | `globe`, `solar-system` | spheres with maps, per pixel; bodies sorted by depth in the vertex shader |
 | `black-hole` | a table of bent paths of light in a small `rgba32f` buffer, read by the large pass |
 | `cloud-sea` | a height field that a half-size pass marches, with mountains drawn on top in strips |
+| `night-train` | layers that scroll at different speeds, with trees from one image and noise that a still pass draws once |
 | `leaf-shadows` | soft shadows: sharp ones in a buffer, and `filter = "mipmap"` for the blur |
 | `frost` | a structure from a program in an image: `branches.png` holds numbers, not colors |
 

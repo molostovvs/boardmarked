@@ -13,6 +13,7 @@ scenes_with_shaders_bin = [
   'koi',
   'leaf-shadows',
   'meadow',
+  'night-train',
   'ocean',
   'pendulums',
   'polyhedra',
