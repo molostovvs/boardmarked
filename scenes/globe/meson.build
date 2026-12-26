@@ -1,5 +1,5 @@
 copies = []
-foreach f : ['scene.toml', 'globe.glsl', 'points.vert', 'points.frag', 'arcs.vert', 'arcs.frag']
+foreach f : ['scene.toml', 'common.glsl', 'earth.frag', 'aurora.vert', 'aurora.frag', 'earth.jpg', 'lights.png']
   copies += fs.copyfile(f, install: true, install_dir: data_dir / 'scenes/globe')
 endforeach
 custom_target('globe shaders', input: copies, output: 'shaders.bin', command: [boardmarkedd, 'compile', '@OUTDIR@', '@OUTPUT@'],

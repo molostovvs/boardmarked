@@ -1,39 +1,48 @@
 name = "Globe"
-description = "A planet of points, and light that travels between its cities"
-author = "boardmarked"
+description = "The Earth at night from high above, its cities, its weather and the first light of the day"
+author = "boardmarked. City lights: NASA Black Marble 2016. Clouds: NASA Blue Marble. Coasts and relief: Natural Earth. All in the public domain"
 license = "AGPL-3.0-or-later"
-tags = ["geometric", "particles", "calm"]
-loop = 600
+tags = ["space", "night", "calm"]
+fps = 30
+loop = 5760
+common = "common.glsl"
 
-[params.color]
+[params.city_color]
 type = "color"
-default = "#8fb4e8"
-label = "Color of the land"
+default = "#ffc890"
+light = "#7d5038"
+label = "Color of the cities"
 
-[params.arc_color]
-type = "color"
-default = "#ffc58a"
-label = "Color of the cities and the arcs"
+[params.cities]
+type = "float"
+default = 1.0
+min = 0.0
+max = 1.6
+label = "Brightness of the cities"
 
-[params.arcs]
-type = "int"
-default = 44
-min = 0
-max = 80
-label = "Number of arcs"
+[params.clouds]
+type = "float"
+default = 1.0
+min = 0.0
+max = 1.5
+label = "Clouds"
+
+[params.aurora]
+type = "float"
+default = 1.0
+min = 0.0
+max = 2.0
+light = 0.0
+label = "Northern lights"
 
 [[pass]]
-vert = "points.vert"
-frag = "points.frag"
-topology = "triangle-strip"
-vertices = 4
-instances = 30000
-blend = "add"
+frag = "earth.frag"
+channels = [{ source = "earth.jpg", wrap = "repeat" }, "lights.png"]
 
 [[pass]]
-vert = "arcs.vert"
-frag = "arcs.frag"
+vert = "aurora.vert"
+frag = "aurora.frag"
 topology = "triangle-strip"
-vertices = 130
-instances = "arcs"
+vertices = 1202
+instances = 3
 blend = "add"
