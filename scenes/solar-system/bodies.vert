@@ -28,7 +28,7 @@ void main() {
     float radius = RADIUS[body] * (body == SUN ? 1.0 : param_planet_size);
     vec3 backward = -normalize(center - c.eye);
     vec3 right = normalize(cross(c.up, backward)), up = cross(backward, right);
-    vec3 pole = normalize(POLE[body]), side = normalize(cross(pole, vec3(1.0, 0.0, 0.0))), front = cross(side, pole);
+    vec3 pole = normalize(POLE[body]), side = normalize(cross(pole, vec3(1.0, 0.0, 0.0))), front = cross(pole, side);
     float spin = TAU * phase_of(SPINS[body]);
     vec3 first = side * cos(spin) + front * sin(spin), second = front * cos(spin) - side * sin(spin);
     surface_from_frame = transpose(mat3(first, second, pole)) * mat3(right, up, backward);

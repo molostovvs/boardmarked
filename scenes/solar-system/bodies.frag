@@ -14,7 +14,7 @@ vec3 earth(vec3 s) {
     float land = smoothstep(0.52, 0.55, rough(s * 1.9 + 11.0)), dry = noise(s * 3.0 + 20.0);
     vec3 ground = mix(vec3(0.24, 0.29, 0.20), vec3(0.50, 0.43, 0.32), smoothstep(0.35, 0.65, dry));
     vec3 c = mix(vec3(0.15, 0.23, 0.33), ground, land);
-    c = mix(c, vec3(0.84, 0.86, 0.88), smoothstep(0.80, 0.90, abs(s.z) + 0.06 * dry));
+    c = mix(c, vec3(0.84, 0.86, 0.88), smoothstep(0.90, 0.95, abs(s.z) + 0.16 * (rough(s * 6.0) - 0.5)));
     float clouds = smoothstep(0.48, 0.70, rough(vec3(s.xy * 2.2, s.z * 4.2) + 31.0));
     return mix(c, vec3(0.88, 0.89, 0.90), 0.85 * clouds);
 }
@@ -125,10 +125,18 @@ vec4 sun(float r, vec3 n, float cover) {
     return mix(vec4(disc, 1.0) * soft_cover, vec4(mix(wash, INK, 0.6 * outline), 1.0) * cover, iLight);
 }
 
-vec3 in_sunlight(vec3 surface, vec3 n, float light) {
-    float rim = pow(1.0 - n.z, 3.0);
-    vec3 air = body == EARTH ? vec3(0.20, 0.32, 0.48) : body == VENUS ? vec3(0.22, 0.19, 0.14) : vec3(0.0);
-    return surface * (0.050 + 0.93 * light) + air * rim * smoothstep(-0.15, 0.5, light);
+vec3 in_sunlight(vec3 surface, vec3 n, float light, float r) {
+    bool small = body <= MARS || body == MOON;
+    float starlight = (small ? 0.13 : 0.065) * (0.55 + 0.45 * n.z);
+    vec3 color = surface * (starlight + 0.92 * light);
+    if (body != VENUS && body != EARTH) return color;
+    vec3 air = body == EARTH ? vec3(0.42, 0.60, 0.82) : vec3(0.90, 0.80, 0.62);
+    color += 0.30 * air * pow(1.0 - n.z, 3.0) * smoothstep(-0.15, 0.5, light);
+    float sun_behind = smoothstep(0.35, 0.95, -to_sun.z);
+    float toward_sun = 0.5 + 0.5 * dot(place / max(r, 1e-3), normalize(to_sun.xy + 1e-5));
+    float thickness = max(1.3, 0.045 * radius_in_pixels);
+    float edge = exp(-max(1.0 - r, 0.0) * radius_in_pixels / thickness);
+    return color + air * edge * sun_behind * (0.30 + 0.70 * toward_sun * toward_sun);
 }
 
 vec3 in_ink(vec3 surface, vec3 s, float light, float r) {
@@ -159,7 +167,7 @@ void main() {
         if (body == SATURN) light *= shadow_of_rings(n, pole);
         vec3 surface = albedo(s);
         vec3 shaded = vec3(0.0);
-        if (iLight < 1.0) shaded += (1.0 - iLight) * in_sunlight(surface, n, light);
+        if (iLight < 1.0) shaded += (1.0 - iLight) * in_sunlight(surface, n, light, r);
         if (iLight > 0.0) shaded += iLight * in_ink(surface, s, light, r);
         color = vec4(shaded, 1.0) * cover;
     }
