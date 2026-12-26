@@ -82,6 +82,10 @@ For example `terrain` at 30 frames per second, on screen, on an RTX 3070 Ti at 3
 | RAM | 30 to 40 MB, and the libraries of the graphics driver, which all programs share |
 | video memory | 57 MB |
 
+Integrated graphics are much slower. On the Intel UHD Graphics of a Raptor Lake processor at 1920x1080, `terrain` takes 1.5 ms
+per frame, half of the scenes take less than 3.5 ms, and `cloud-sea` and `polyhedra` take 10 ms, a third of its time.
+`meadow` is too much for it, so boardmarked does not show it there. `boardmarked check SCENE` tells you before you choose.
+
 ## Install
 
 You need a Vulkan 1.3 driver and a compositor with `wlr-layer-shell`, which nearly all have, but not GNOME. It is tested on
