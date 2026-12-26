@@ -1,33 +1,55 @@
 name = "Polyhedra"
-description = "Icosahedra and dodecahedra, each inside the next, slowly turning against each other"
+description = "One solid of thin glass that turns and changes from a cube into a dodecahedron, an icosahedron, an octahedron and back"
 author = "boardmarked"
 license = "AGPL-3.0-or-later"
-tags = ["geometric", "lines", "calm"]
-loop = 900
+tags = ["geometric", "glass", "lines", "calm"]
+fps = 30
+loop = 1440
+common = "common.glsl"
 
 [params.color]
 type = "color"
-default = "#e8edf6"
-label = "Line color"
+default = "#dfe6f0"
+light = "#33445c"
+label = "Color of the edges and the glass"
+
+[params.gleam]
+type = "color"
+default = "#d9a877"
+light = "#b9824a"
+label = "Color of the second light"
 
 [params.glow]
 type = "float"
 default = 0.5
 min = 0
 max = 1
-label = "Light around the lines"
+label = "Light around the edges"
 
-[params.twist]
+[params.glass]
 type = "float"
-default = 0.5
+default = 0.6
 min = 0
 max = 1
-label = "How far the solids turn against each other"
+label = "How much light the faces catch"
 
 [[pass]]
-vert = "lines.vert"
-frag = "lines.frag"
+target = "a"
+scale = 0.25
+format = "rgba8"
+vert = "echo.vert"
+frag = "echo.frag"
 topology = "triangle-strip"
 vertices = 4
-instances = 210
-blend = "add"
+blend = "over"
+
+[[pass]]
+frag = "background.frag"
+channels = ["a"]
+
+[[pass]]
+vert = "solid.vert"
+frag = "solid.frag"
+topology = "triangle-strip"
+vertices = 4
+blend = "over"
