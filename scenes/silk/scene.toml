@@ -1,11 +1,11 @@
 name = "Silk"
-description = "Silk threads cross in a sorting network until their colors form one smooth gradient"
+description = "An endless cloth of silk threads sorts its colors, one bow after another, and mixes them again"
 author = "boardmarked"
 license = "AGPL-3.0-or-later"
 tags = ["computing", "geometric", "calm"]
 fps = 30
 loop = 720
-common = "network.glsl"
+common = "cloth.glsl"
 
 [params.low]
 type = "color"
@@ -34,48 +34,20 @@ max = 1.4
 label = "Strength of the sheen"
 
 [[pass]]
-target = "a"
-format = "rgba32f"
-scale = 0.15
-vert = "table.vert"
-frag = "sorted-blocks.frag"
-vertices = 3
+frag = "air.frag"
 
 [[pass]]
-target = "b"
-format = "rgba32f"
-scale = 0.15
-vert = "table.vert"
-frag = "layers.frag"
-vertices = 3
-channels = [{ source = "a", filter = "nearest" }]
-
-[[pass]]
-frag = "cloth.frag"
-
-[[pass]]
-vert = "lower.vert"
-frag = "thread.frag"
+vert = "shadow.vert"
+frag = "shadow.frag"
 topology = "triangle-strip"
-vertices = 34
-instances = 2816
+vertices = 66
 blend = "over"
-channels = [{ source = "b", filter = "nearest" }]
 
 [[pass]]
-vert = "cast.vert"
-frag = "cast.frag"
+vert = "threads.vert"
+frag = "threads.frag"
 topology = "triangle-strip"
-vertices = 20
-instances = 1344
+vertices = 62
+instances = 3744
 blend = "over"
-channels = [{ source = "b", filter = "nearest" }]
-
-[[pass]]
-vert = "upper.vert"
-frag = "thread.frag"
-topology = "triangle-strip"
-vertices = 34
-instances = 1344
-blend = "over"
-channels = [{ source = "b", filter = "nearest" }]
+channels = [{ source = "threads.png", filter = "nearest" }]
