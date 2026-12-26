@@ -88,7 +88,7 @@ compiles your own scenes.
 
 `boardmarked-gui` shows all scenes and settings:
 
-<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/window-light.png"><img alt="The window with the scenes and the settings of one" src="docs/images/window-dark.png"></picture>
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/images/window-light.webp"><img alt="The window with the scenes and the settings of one" src="docs/images/window-dark.webp"></picture>
 
 The same from a terminal:
 
