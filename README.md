@@ -145,6 +145,11 @@ claude mcp add --scope user boardmarked -- boardmarked mcp
 Any other agent works too: tell it to run `boardmarked guide`. A scene that is on your desktop changes while the agent edits
 it. By hand it is a directory with a `scene.toml` and GLSL files: [docs/scenes.md](docs/scenes.md).
 
+## How it is made
+
+boardmarked is written largely by coding agents. I decide what gets built, look at every scene on my own desktop, and choose
+what ships. Every push runs the tests, including memory and undefined-behavior checks.
+
 ## License
 
 Copyright 2026 boardmarked contributors. boardmarked is free software under the [GNU AGPL](LICENSE), version 3 or later: use,
