@@ -32,7 +32,7 @@ static char config_path[PATH_MAX], config_error[1024];
 static bool config_changed;
 static struct watcher watcher;
 static struct hypr hypr = {.events = -1};
-static struct portal portal = {.bus = NO_BUS};
+static struct portal portal;
 static bool warned_about_hyprland;
 static volatile sig_atomic_t quit;
 
@@ -296,6 +296,7 @@ static int run(void) {
     crash_open(runtime_dir);
     vk_before_the_driver_ends_the_program = blame_the_scenes;
 
+    portal.bus = NO_BUS;
     find_config();
     config_parse(&desktop.config, "", error, sizeof error);
     read_config();
