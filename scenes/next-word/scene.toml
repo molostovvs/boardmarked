@@ -1,0 +1,76 @@
+name = "Next word"
+description = "How a language model writes: it looks back at its words, weighs what could follow, and picks one"
+author = "boardmarked"
+license = "AGPL-3.0-or-later"
+source = "The poem is original, the attention and the probabilities are emulated: tools/scene-data/next-word computes them"
+tags = ["computer", "lines", "words", "calm"]
+fps = 30
+loop = 816
+common = "common.glsl"
+
+[params.color]
+type = "color"
+default = "#ecc48c"
+light = "#8a4a1e"
+label = "Color of what comes next"
+
+[params.past]
+type = "color"
+default = "#7f9cc4"
+light = "#48648c"
+label = "Color of what was written"
+
+[params.threads]
+type = "float"
+default = 1.0
+min = 0.6
+max = 1.8
+label = "Strength of the threads"
+
+[params.words]
+type = "float"
+default = 1.0
+min = 0.0
+max = 1.0
+label = "Possible words"
+
+[[pass]]
+vert = "paper.vert"
+frag = "paper.frag"
+vertices = 3
+
+[[pass]]
+vert = "attention.vert"
+frag = "thread.frag"
+topology = "triangle-strip"
+vertices = 98
+instances = 2880
+blend = "over"
+channels = [{ source = "attention.png", filter = "nearest" }]
+
+[[pass]]
+vert = "futures.vert"
+frag = "thread.frag"
+topology = "triangle-strip"
+vertices = 242
+instances = 1200
+blend = "over"
+channels = [{ source = "futures.png", filter = "nearest" }, { source = "labels.png", filter = "nearest" }]
+
+[[pass]]
+vert = "line.vert"
+frag = "thread.frag"
+topology = "triangle-strip"
+vertices = 8
+instances = 17
+blend = "over"
+channels = [{ source = "labels.png", filter = "nearest" }]
+
+[[pass]]
+vert = "words.vert"
+frag = "words.frag"
+topology = "triangle-strip"
+vertices = 4
+instances = 69
+blend = "over"
+channels = [{ source = "labels.png", filter = "nearest" }, "words.png"]
