@@ -24,6 +24,7 @@ pub enum Command {
     List(Json),
     #[command(about = "Show a scene and its parameters")]
     Show {
+        #[arg(help = "A scene id, or the path of a scene directory")]
         scene: String,
         #[command(flatten)]
         json: Json,
@@ -45,18 +46,24 @@ pub enum Command {
         scenes.orbits.params.color"
     )]
     Set {
+        #[arg(help = "For example fps, or scenes.orbits.params.color")]
         key: String,
+        #[arg(help = "A number, true, false or a text")]
         #[arg(allow_negative_numbers = true)]
         value: String,
     },
     #[command(about = "Show a setting that applies, or the whole config file")]
     Get {
+        #[arg(help = "A key as in `set`; without one the whole file")]
         key: Option<String>,
         #[command(flatten)]
         json: Json,
     },
     #[command(about = "Remove a setting, so that its default applies")]
-    Unset { key: String },
+    Unset {
+        #[arg(help = "A key as in `set`")]
+        key: String,
+    },
     #[command(about = "Change to the next scene")]
     Next(Output),
     #[command(about = "Change to the previous scene")]
@@ -67,6 +74,7 @@ pub enum Command {
     Resume,
     #[command(about = "Make a new scene from a small example, or from the files of another scene")]
     New {
+        #[arg(help = "Name of its directory: lowercase letters, digits and -")]
         id: String,
         #[arg(help = "Start with a copy of this scene")]
         #[arg(long, value_name = "SCENE")]
@@ -74,8 +82,11 @@ pub enum Command {
     },
     #[command(about = "Compile a scene and measure its cost")]
     Check {
+        #[arg(help = "A scene id, or the path of a scene directory")]
         scene: String,
-        #[arg(help = "Screen size, for example 2560x1440 [default: the first monitor]")]
+        #[arg(
+            help = "Screen size, for example 2560x1440 [default: the first monitor, or 2560x1440 while boardmarked does not run]"
+        )]
         #[arg(long, value_name = "WxH", value_parser = size)]
         size: Option<(u32, u32)>,
         #[arg(help = "Animation time to measure [default: 10]")]
@@ -89,11 +100,12 @@ pub enum Command {
     },
     #[command(about = "Draw a scene into a PNG file")]
     Preview {
+        #[arg(help = "A scene id, or the path of a scene directory")]
         scene: String,
         #[arg(help = "[default: SCENE.png]")]
         #[arg(short, value_name = "FILE.png")]
         output: Option<PathBuf>,
-        #[arg(help = "Screen size [default: the first monitor; 1280 wide if the file has several pictures]")]
+        #[arg(help = "Screen size [default: as `check`; 1280 wide if the file has several pictures]")]
         #[arg(long, value_name = "WxH", value_parser = size)]
         size: Option<(u32, u32)>,
         #[arg(help = "Keep only this part of each picture, in pixels of the whole screen")]

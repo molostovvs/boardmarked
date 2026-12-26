@@ -280,8 +280,7 @@ impl Server {
     )]
     async fn preview(&self, Parameters(request): Parameters<Preview>) -> Answer {
         let scene = self.scene(&request.scene)?;
-        let screen = actions::first_screen(&self.dirs);
-        let (screen_width, screen_height) = screen.unwrap_or((16, 9));
+        let screen @ (screen_width, screen_height) = actions::screen(&self.dirs);
         let other = request.compare.map(|name| self.scene(&name)).transpose()?;
         let scenes: Vec<_> = std::iter::once(&scene).chain(&other).collect();
         let (usual, most) = if other.is_some() { (768, 960) } else { (960, 1920) };

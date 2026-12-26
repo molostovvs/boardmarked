@@ -44,6 +44,8 @@ The built-in scenes are the worked examples. Read the files of the nearest one b
 | `drift` | particles: random numbers from the instance number, soft dots that get larger out of focus |
 | `harmonograph`, `knot` | long curves: one strip of 600 to 900 pieces for each curve |
 | `globe` | points on a sphere, and arcs between some of them |
+| `aurora` | sheets of light: thousands of soft upright quads along a curve, summed in a buffer of half size |
+| `terrain` | a surface of strips from far to near, so that hills cover each other without a depth buffer |
 
 ## The loop
 
@@ -52,7 +54,7 @@ The built-in scenes are the worked examples. Read the files of the nearest one b
 1. Edit a file.
 2. `check` compiles, prints GPU milliseconds per frame at the user's screen size, and warns about a picture that is too dark
    or too bright and about jumps. Errors have file and line. Measure also the largest value of a parameter that sets the
-   number of objects: `--param count=300`.
+   number of objects, `--param count=300`, and both ends of one that sets the brightness.
 3. `preview`, and **look at the picture**: is it what you wanted?
    - The whole: two times that are far apart.
    - The motion: a strip of close moments, `--at 60 --at 61 --at 62 --at 63`. What moves far or appears suddenly?
@@ -100,6 +102,7 @@ still lines, frames and dots, also when `mod()` repeats them without end.
 | things that come and go: drops, sparks, fireflies | shapes, one instance for each life: see "Seamless loop" |
 | shapes with a wide glow | the bright part as shapes, the rest of the light in a buffer with `scale = 0.1`: see below |
 | a height field, waves, a smooth warped pattern | a grid of cells about 12 pixels wide: the expensive function in the vertex shader, the sharp part per pixel |
+| curtains, ribbons, smoke trails, sheets of light | shapes: soft quads along a curve with `blend = "add"` into a buffer with `scale = 0.5`, as `aurora`. Each quad is several times wider than the distance to the next one, or stripes appear, and its light is divided by its width |
 | fog, clouds, glow, anything soft | per pixel into a buffer with `scale = 0.25` to `0.5`, enlarged by a last pass |
 | a few solids with flat or simple light | shapes: project the corners as `polyhedra` does |
 | a raymarched solid surface with reflections | per pixel, made cheap: see below |
@@ -124,7 +127,7 @@ distance function; at last `scale = 0.5` in `scene.toml`.
 ## Behind windows
 
 Text and icons sit on top. Dark background, most of the screen below a quarter of full brightness, bright only in thin
-or small parts. `check` prints it: the built-in scenes have a mean of 2 to 21 and a peak of 64 to 255, of 255. Muted colors.
+or small parts. `check` prints it: the built-in scenes have a mean of 2 to 21 and a peak of 58 to 255, of 255. Muted colors.
 No flashes, no cuts.
 
 Slow means: a minute or more to cross the screen, or to fly past the nearest object; four minutes or more for a turn; a
@@ -188,7 +191,10 @@ named constants and small functions. `tools/lint-comments.py` checks it. In thei
 - A line thinner than a pixel breaks into dashes. Keep its half width above 0.6 pixels and make it darker instead, as
   `contours` does, or take the mean of the light over the height of the pixel.
 - With `blend = "add"`, a tone curve at the end (`pow`, `tanh`, `1 - exp(-c)`) cannot see the sum. Leave it out and correct
-  the brightness of the parts. Only if that looks wrong, draw all into a buffer of full size and apply it in a last pass.
+  the brightness of the parts. If that looks wrong, draw all into a buffer and apply it in a last pass: `scale = 0.5`
+  is enough for soft light, thin lines need the full size.
+- `iResolution` is the size of the target of the pass. In a buffer with `scale = 0.5` a width of 2 pixels is 4 pixels on the
+  screen, so give sizes of shapes in parts of the height.
 - `mod(x, n)` with floats can return `n` instead of 0 when `x` is a multiple of `n`, and then one object jumps. Count with
   `int` and `%`.
 - `iMouse` is always 0, which often means a camera in a corner: put a slow path in its place.

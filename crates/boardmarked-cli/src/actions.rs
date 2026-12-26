@@ -10,7 +10,7 @@ use boardmarked::{Config, Dirs, Error, Result, Scene};
 
 const SCENE_OPENING_TIMEOUT: Duration = Duration::from_secs(3);
 const DEFAULT_FPS: f64 = 30.0;
-const USUAL_SCREEN: (u32, u32) = (1920, 1080);
+const SCREEN_WITHOUT_A_DAEMON: (u32, u32) = (2560, 1440);
 const WIDTH_OF_ONE_AMONG_SEVERAL: u32 = 1280;
 
 pub fn change(dirs: &Dirs, change: impl FnOnce(&mut Config) -> Result<()>) -> Result<Option<Status>> {
@@ -47,9 +47,10 @@ pub fn errors(status: &Status) -> Vec<String> {
     config.chain(outputs).collect()
 }
 
-pub fn first_screen(dirs: &Dirs) -> Option<(u32, u32)> {
-    let status = ipc::request(dirs, "status").ok()?;
-    status.outputs.first().map(|output| (output.width, output.height))
+pub fn screen(dirs: &Dirs) -> (u32, u32) {
+    let status = ipc::request(dirs, "status").ok();
+    let first = status.as_ref().and_then(|status| status.outputs.first());
+    first.map_or(SCREEN_WITHOUT_A_DAEMON, |output| (output.width, output.height))
 }
 
 pub fn check(
@@ -60,7 +61,7 @@ pub fn check(
     params: &[(String, boardmarked::Value)],
 ) -> Result<Check> {
     let params = with_params(scene, Vec::new(), params)?;
-    render::check(scene, &Conditions { size: size.or_else(|| first_screen(dirs)), seconds, params: &params })
+    render::check(scene, &Conditions { size: size.unwrap_or_else(|| screen(dirs)), seconds, params: &params })
 }
 
 pub fn fps(scene: &Scene) -> f64 {
@@ -72,8 +73,7 @@ pub fn percent_of_gpu_time(scene: &Scene, check: &Check) -> f64 {
     check.gpu_ms.unwrap_or_default() * fps(scene) / MS_PER_PERCENT_OF_A_SECOND
 }
 
-pub fn size_of_each(screen: Option<(u32, u32)>, pictures: usize, cropped: bool) -> (u32, u32) {
-    let (width, height) = screen.unwrap_or(USUAL_SCREEN);
+pub fn size_of_each((width, height): (u32, u32), pictures: usize, cropped: bool) -> (u32, u32) {
     if pictures == 1 || cropped || width <= WIDTH_OF_ONE_AMONG_SEVERAL {
         return (width, height);
     }

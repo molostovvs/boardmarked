@@ -54,18 +54,16 @@ impl std::fmt::Display for Problem {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Conditions<'a> {
-    pub size: Option<(u32, u32)>,
+    pub size: (u32, u32),
     pub seconds: Option<f64>,
     pub params: &'a [(String, ParamValue)],
 }
 
 pub fn check(scene: &Scene, conditions: &Conditions) -> Result<Check> {
     let mut command = daemon("check", scene);
-    if let Some((width, height)) = conditions.size {
-        command.arg("--size").arg(format!("{width}x{height}"));
-    }
+    command.arg("--size").arg(format!("{}x{}", conditions.size.0, conditions.size.1));
     if let Some(seconds) = conditions.seconds {
         command.arg("--at").arg(seconds.to_string());
     }

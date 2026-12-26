@@ -131,6 +131,12 @@ fn run(dirs: &Dirs, command: Command) -> Result<ExitCode> {
             let from = from.map(|name| find(dirs, &name)).transpose()?;
             let scene = scenes::create(dirs, &id, from.as_ref())?;
             print(&format!("{}\n", scene.dir.display()));
+            if let Some(from) = from {
+                print_error(&format!(
+                    "scene.toml still has the description, tags, author and license of {}. Change what is no longer true.",
+                    from.id
+                ));
+            }
             print_error(&format!(
                 "Edit its files, then run `boardmarked check {id}` and `boardmarked preview {id}`.\n\
                  `boardmarked use {id}` shows it; from then on the wallpaper follows every file you save."
@@ -156,12 +162,18 @@ fn run(dirs: &Dirs, command: Command) -> Result<ExitCode> {
             let other = compare.map(|name| find(dirs, &name)).transpose()?;
             let scenes: Vec<_> = std::iter::once(&scene).chain(&other).collect();
             let size = size.unwrap_or_else(|| {
-                actions::size_of_each(actions::first_screen(dirs), scenes.len() * at.len(), crop.is_some())
+                actions::size_of_each(actions::screen(dirs), scenes.len() * at.len(), crop.is_some())
             });
             let picture = actions::preview(dirs, &scenes, size, crop, &at, &values(param))?;
             let output = output.unwrap_or_else(|| format!("{}.png", scene.id).into());
             files::write(&output, &picture)?;
             print(&format!("{}\n", output.display()));
+            let (width, height) = crop.map_or(size, |part| (part.width, part.height));
+            let pictures = scenes.len() * at.len();
+            print_error(&format!(
+                "{pictures} {} of {width}x{height}",
+                if pictures == 1 { "picture" } else { "pictures" }
+            ));
         }
         Command::Guide => print(&actions::guide()),
         Command::Mcp => mcp::serve(dirs.clone())?,
