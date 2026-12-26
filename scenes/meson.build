@@ -22,7 +22,11 @@ scenes_with_shaders_bin = [
   'rain',
   'sand-figures',
   'saturn',
+<<<<<<< HEAD
   'shoreline',
+=======
+  'silk',
+>>>>>>> f3a7f8c (feat(scenes): silk, a sorting network of threads)
   'snowfall',
   'solar-system',
   'starlings',

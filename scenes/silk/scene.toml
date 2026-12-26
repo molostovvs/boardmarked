@@ -1,0 +1,81 @@
+name = "Silk"
+description = "Silk threads cross in a sorting network until their colors form one smooth gradient"
+author = "boardmarked"
+license = "AGPL-3.0-or-later"
+tags = ["computing", "geometric", "calm"]
+fps = 30
+loop = 720
+common = "network.glsl"
+
+[params.low]
+type = "color"
+default = "#2c6f86"
+light = "#5b93a3"
+label = "Color of the smallest number"
+
+[params.high]
+type = "color"
+default = "#b5523f"
+light = "#cf8069"
+label = "Color of the largest number"
+
+[params.doublings]
+type = "int"
+default = 6
+min = 4
+max = 6
+label = "Threads: 4 for 16, 5 for 32, 6 for 64"
+
+[params.sheen]
+type = "float"
+default = 1.0
+min = 0.3
+max = 1.4
+label = "Strength of the sheen"
+
+[[pass]]
+target = "a"
+format = "rgba32f"
+scale = 0.15
+vert = "table.vert"
+frag = "sorted-blocks.frag"
+vertices = 3
+
+[[pass]]
+target = "b"
+format = "rgba32f"
+scale = 0.15
+vert = "table.vert"
+frag = "layers.frag"
+vertices = 3
+channels = [{ source = "a", filter = "nearest" }]
+
+[[pass]]
+frag = "cloth.frag"
+
+[[pass]]
+vert = "lower.vert"
+frag = "thread.frag"
+topology = "triangle-strip"
+vertices = 34
+instances = 2816
+blend = "over"
+channels = [{ source = "b", filter = "nearest" }]
+
+[[pass]]
+vert = "cast.vert"
+frag = "cast.frag"
+topology = "triangle-strip"
+vertices = 20
+instances = 1344
+blend = "over"
+channels = [{ source = "b", filter = "nearest" }]
+
+[[pass]]
+vert = "upper.vert"
+frag = "thread.frag"
+topology = "triangle-strip"
+vertices = 34
+instances = 1344
+blend = "over"
+channels = [{ source = "b", filter = "nearest" }]
