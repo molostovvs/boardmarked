@@ -134,7 +134,7 @@ dependencies = [
 
 [[package]]
 name = "boardmarked"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "png",
  "serde",
@@ -144,7 +144,7 @@ dependencies = [
 
 [[package]]
 name = "boardmarked-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "boardmarked",
  "clap",
@@ -159,7 +159,7 @@ dependencies = [
 
 [[package]]
 name = "boardmarked-gui"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "boardmarked",
  "iced",
