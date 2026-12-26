@@ -28,6 +28,7 @@ workspace of Hyprland, so that the user sees what the settings do. That ends wit
   "pid": 4242,
   "config": "/home/me/.config/boardmarked/config.toml",
   "error": null,
+  "theme": "dark",
   "outputs": [
     {
       "name": "DP-1",
@@ -43,6 +44,7 @@ workspace of Hyprland, so that the user sees what the settings do. That ends wit
 }
 ```
 
+`theme` is `dark` or `light`, also when the config says `auto`.
 `error` at the top is the error of the config file, as `line 3: unknown key "sceen"`. An output's `error` is the
 error of the scene that it should show, as `orbits/image.frag:12: 'foo' : undeclared identifier`, with a line for each
 error. When the scene is on the screen, `error` can name a wrong parameter of it in the config, as `config.toml: line 4:

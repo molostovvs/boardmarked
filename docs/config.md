@@ -14,6 +14,7 @@ every = "30m"          # with more than one scene: time on screen before the nex
 shuffle = false        # with more than one scene: random order
 fps = 30               # frames per second, 0 for a still picture
 pause = "covered"      # stop drawing when: "covered" any window is on the workspace, "fullscreen", or "never"
+theme = "auto"         # "dark", "light", or "auto" to follow the desktop
 ```
 
 The window of boardmarked itself does not count as `"covered"` while it is the only one on its workspace.
@@ -34,6 +35,22 @@ scale = 0.75           # drawing resolution, 0.1 to 1. Lower is cheaper and soft
 color = "#7aa2f7"
 count = 12
 ```
+
+A parameter can have one value for the dark and one for the light theme. `boardmarked show orbits` names these. `params` has
+the values for the dark theme, `light_params` the values for the light one:
+
+```toml
+[scenes.orbits.light_params]
+color = "#2e4a8f"
+```
+
+A parameter without two values stands in `params` and applies to both themes. In `light_params` it is an error.
+
+## Light and dark
+
+With `theme = "auto"` boardmarked asks the desktop portal which theme the desktop prefers (`color-scheme` of
+`org.freedesktop.appearance`) and follows every change at once, also with the window of boardmarked. Without an answer it is
+dark. A scene that was made only for the dark stays as it is.
 
 ## One monitor
 
@@ -70,9 +87,10 @@ For the other keys: the monitor, then the top level, then the default.
 | `scene` | a scene id, a list of ids, `"all"`, or an absolute path to a scene directory |
 | `every` | a whole number with `s`, `m` or `h`, for example `"90s"`; `"0"` |
 | `fps` | 0 to 240, and never more than the monitor shows |
-| `speed` | 0 to 10 |
+| `speed` | 0 to 16 |
 | `scale` | 0.1 to 1 |
-| `params` | numbers, `true`/`false`, or a color as `"#rrggbb"`, in the ranges that the scene declares |
+| `theme` | `"auto"`, `"dark"` or `"light"` |
+| `params`, `light_params` | numbers, `true`/`false`, or a color as `"#rrggbb"`, in the ranges that the scene declares |
 
 A key or a value that is not in this document is an error. A scene that is missing or broken is not: the monitor keeps
 the scene it shows, a list goes on with the next scene, and `boardmarked status` shows the error with the monitor. A

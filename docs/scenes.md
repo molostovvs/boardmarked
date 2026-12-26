@@ -48,6 +48,7 @@ common = "common.glsl"   # goes in front of every shader
 [params.color]           # a setting for the user, `param_color` in the shaders
 type = "color"           # vec3
 default = "#7aa2f7"
+light = "#2e4a8f"        # the default in the light theme; then the user can set one value for each theme
 label = "Line color"
 
 [params.count]
@@ -112,7 +113,7 @@ frag = "lines.frag"
 topology = "triangle-strip"   # or "triangles", "lines", "points"
 vertices = 4                  # of one instance
 instances = 2000              # a number (default 1), or the name of an int parameter with a min and a max
-blend = "add"                 # or "alpha", "none" (default)
+blend = "add"                 # or "over", "alpha", "none" (default)
 cull = "back"                 # or "front", "none" (default)
 ```
 
@@ -138,7 +139,8 @@ GLSL 4.60 for Vulkan. A fragment shader has either `mainImage`, or its own `main
 | `iChannelResolution[4]`, `iChannelTime[4]` | as on Shadertoy |
 | `iDate` | year, month from 0, day, seconds of the day |
 | `iMouse` | always 0: a wallpaper gets no input |
-| `param_<name>` | a parameter from `scene.toml` |
+| `param_<name>` | a parameter from `scene.toml`, with the value for the theme |
+| `iLight` | 0 in the dark theme, 1 in the light theme, and between them for about a second after a change |
 
 `fragCoord` starts at the bottom left, as on Shadertoy. Animation time stands still while the wallpaper is hidden.
 
@@ -156,6 +158,19 @@ take more than 100 ms (500 ms with a software driver), the monitor keeps the sce
 how slow the new one is. A scene that becomes that slow later is taken away after some seconds: a list goes on with the
 next scene, and otherwise `terrain` comes.
 
+## Light and dark
+
+The desktop can change between a dark and a light theme at any time. `iLight` says which one it is, and a parameter with
+`light` changes together with it. A scene that uses neither looks the same in both themes.
+
+`blend = "add"` can only make a picture brighter, so on a light background nothing would be visible. `blend = "over"` works for
+both: the result is `color + below * (1 - alpha)`. With alpha 0 the color is added like light, with alpha 1 it covers what is
+below, and a black color with alpha 0.3 darkens like ink. So one shader can go from light on black to ink on paper:
+
+```glsl
+color = mix(vec4(glow * param_color, 0.0), vec4(param_color, 1.0) * line, iLight);
+```
+
 ## Trying a scene
 
 `boardmarkedd` can draw a scene without a desktop:
@@ -164,6 +179,8 @@ next scene, and otherwise `terrain` comes.
 boardmarkedd check orbits --size 3440x1440 --param count=64 --at 330
 boardmarkedd render orbits /tmp/orbits --size 1720x720 --param count=20 0 2.5 60   # /tmp/orbits-0.ppm and so on
 ```
+
+Both draw the dark theme; `--theme light` draws the other one, and `--param` then sets the value for it.
 
 `check` prints one JSON object:
 
@@ -186,7 +203,7 @@ boardmarkedd render orbits /tmp/orbits --size 1720x720 --param count=20 0 2.5 60
 even at the lowest scale is an error.
 
 A warning says that the picture is black, has one color or does not move; that it is too dark to see (`peak` below 40) or
-too bright behind text (`dark` below 0.5); that a frame takes more than 1 ms; or that the picture jumps. For jumps,
+too bright behind text (`dark` below 0.5), and in the light theme that it is too dark behind text or has too little contrast; that a frame takes more than 1 ms; or that the picture jumps. For jumps,
 `check` compares neighbouring frames at the end of the loop, and at 15 moments spread over it, such as a half, a third and
 a quarter of it. So it finds a loop that does not close, but not every jump that happens once in the middle. At the same
 moments it looks for a frame that takes longer, and for a picture that is too bright behind text.
