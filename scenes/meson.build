@@ -1,4 +1,5 @@
 scenes_with_shaders_bin = [
+  'adder',
   'aurora',
   'black-hole',
   'cloud-sea',

@@ -1,0 +1,69 @@
+name = "Adder"
+description = "The adder of a processor at work: carries run through a net of silk threads and make Fibonacci numbers"
+author = "boardmarked"
+license = "AGPL-3.0-or-later"
+tags = ["computer", "threads", "calm"]
+fps = 30
+loop = 720
+common = "common.glsl"
+
+[params.color]
+type = "color"
+default = "#e2a552"
+light = "#27406e"
+label = "Color of a carry"
+
+[params.propagate]
+type = "color"
+default = "#7895ba"
+light = "#b4654a"
+label = "Color of a column that passes a carry on"
+
+[params.thickness]
+type = "float"
+default = 1.0
+min = 0.6
+max = 1.3
+label = "Thickness of the threads"
+
+[params.brightness]
+type = "float"
+default = 1.0
+min = 0.7
+max = 1.4
+label = "Strength of the light, or of the ink"
+
+[[pass]]
+frag = "ground.frag"
+
+[[pass]]
+vert = "straight.vert"
+frag = "thread.frag"
+topology = "triangle-strip"
+vertices = 4
+instances = 768
+blend = "over"
+
+[[pass]]
+vert = "veil.vert"
+frag = "veil.frag"
+topology = "triangle-strip"
+vertices = 74
+instances = 768
+blend = "over"
+
+[[pass]]
+vert = "crossing.vert"
+frag = "thread.frag"
+topology = "triangle-strip"
+vertices = 74
+instances = 768
+blend = "over"
+
+[[pass]]
+vert = "bits.vert"
+frag = "bits.frag"
+topology = "triangle-strip"
+vertices = 4
+instances = 576
+blend = "over"
