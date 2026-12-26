@@ -35,9 +35,10 @@ float specks(vec2 place_in_flow, mat2 to_pixels, float cells_per_radius, float c
     vec2 cells = vec2(cells_per_radius, float(around) / FLOW_IN_LOOP), p = place_in_flow * cells;
     ivec2 cell = ivec2(floor(p)), id = ivec2(cell.x + layer * 7919, (cell.y + around) % around);
     vec2 center = 0.14 + 0.72 * vec2(hash(id), hash(id + 3001));
-    vec2 d = to_pixels * ((fract(p) - center) / cells);
+    vec2 inside = min(fract(p), 1.0 - fract(p)), d = to_pixels * ((fract(p) - center) / cells);
+    float not_cut = smoothstep(0.0, 0.16, min(inside.x, inside.y));
     float bigness = hash(id + 7001), radius = (0.35 + 1.5 * bigness * bigness * bigness) * size;
-    return clamp(8.0 * (share - hash(id + 9001)), 0.0, 1.0) * (0.35 + 0.75 * bigness) * clamp(0.55 + 0.45 * size + radius - length(d), 0.0, 1.0);
+    return not_cut * clamp(8.0 * (share - hash(id + 9001)), 0.0, 1.0) * (0.35 + 0.75 * bigness) * clamp(0.55 + 0.45 * size + radius - length(d), 0.0, 1.0);
 }
 
 float specks_of_level(vec2 place_in_flow, mat2 to_pixels, int level, float share, float size) {

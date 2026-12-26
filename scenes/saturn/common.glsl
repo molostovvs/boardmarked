@@ -8,7 +8,7 @@ const vec3 TO_SUN = normalize(vec3(0.95, -0.24, 0.25));
 
 const float GAP = 2.214, GAP_HALF_WIDTH = 0.0115;
 const float MOON_RADIUS = 0.0088, WAVE_LENGTH = 0.050, WAVES_REACH = 0.17;
-const float FLOW_IN_LOOP = 32.0;
+const float FLOW_IN_LOOP = 24.0;
 
 const int SIZES = 6;
 const float SMALLEST_CELL = 0.0030, SIZE_STEP = 1.62, CELLS_IN_REACH = 98.0;
