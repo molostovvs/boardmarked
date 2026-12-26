@@ -7,8 +7,10 @@ const vec2 QUAD[6] = vec2[](vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), v
 vec2 center_of_town(int town) { return place_from(numbers(ivec2(town, ROW_OF_TOWNS))); }
 float size_of_town(int town) { return texelFetch(iChannel0, ivec2(TOWNS + town, ROW_OF_TOWNS), 0).r; }
 
+float age_of_town(vec2 center) { return front() - distance_from_root(iChannel3, center, root_now()); }
+
 float just_reached(vec2 center) {
-    float age = front() - distance_from_root(iChannel3, center, root_now());
+    float age = age_of_town(center);
     return smoothstep(0.0, 0.02, age) * exp(-max(age, 0.0) / 0.06);
 }
 

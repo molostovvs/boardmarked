@@ -20,6 +20,7 @@ void main() {
     if (float(lamp) > 1.0 + size * float(LAMPS) || textureLod(iChannel1, map_of(place), 0.0).b < ON_LAND) return;
     float reached = just_reached(center_of_town(town)), strength = (0.5 + 0.5 * hash(ivec2(town, lamp + 40))) * (lamp == 0 ? 1.3 : 0.95);
     vec3 night = mix(param_color, FIRST_LIGHT, 0.5 * reached) * strength * (0.80 + 0.6 * reached);
-    vec4 day = vec4(param_color * 0.8, 1.0) * min(0.85 * strength, 1.0);
+    float age = age_of_town(center_of_town(town));
+    vec4 day = vec4(mix(param_color * 0.8, FRESH_INK, smoothstep(0.0, 0.012, age) * freshness_of_ink(age)), 1.0) * min(0.85 * strength, 1.0);
     place_light(place, lamp == 0 ? 4.8 : 3.6, mix(vec4(night, 0.0), day, iLight));
 }

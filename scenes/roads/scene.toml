@@ -38,6 +38,15 @@ channels = ["terrain.png", "moonlight.png"]
 [[pass]]
 target = "b"
 scale = 0.25
+vert = "daylight.vert"
+frag = "clouds.frag"
+topology = "triangles"
+vertices = 3
+channels = ["a"]
+
+[[pass]]
+target = "b"
+scale = 0.25
 vert = "glow.vert"
 frag = "glow.frag"
 topology = "triangle-strip"
@@ -59,7 +68,7 @@ channels = ["roads.png", "terrain.png", "a", "distances.png"]
 
 [[pass]]
 frag = "view.frag"
-channels = ["a", "distances.png", "b"]
+channels = ["a", "distances.png", "b", "terrain.png"]
 
 [[pass]]
 vert = "roads.vert"
@@ -76,5 +85,14 @@ frag = "towns.frag"
 topology = "triangles"
 vertices = 60
 instances = 190
+blend = "over"
+channels = ["roads.png", "terrain.png", "a", "distances.png"]
+
+[[pass]]
+vert = "travellers.vert"
+frag = "travellers.frag"
+topology = "triangles"
+vertices = 288
+instances = 74
 blend = "over"
 channels = ["roads.png", "terrain.png", "a", "distances.png"]

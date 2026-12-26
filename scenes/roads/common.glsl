@@ -5,10 +5,10 @@ const float PITCH = radians(50.0), FOCAL_LENGTH = 3.0;
 const vec3 CAMERA = vec3(0.0, -0.80, 2.5), FORWARD = vec3(0.0, cos(PITCH), -sin(PITCH)), UP = vec3(0.0, sin(PITCH), cos(PITCH));
 const float MIDDLE_DISTANCE = 3.2;
 const vec3 MOON = normalize(vec3(-0.72, 0.38, 0.46));
-const vec3 FIRST_LIGHT = vec3(1.0, 0.94, 0.82);
+const vec3 FIRST_LIGHT = vec3(1.0, 0.94, 0.82), FRESH_INK = vec3(0.74, 0.25, 0.14);
 const int FLOODS = 8;
 const float FLOOD_SECONDS = 80.0, FRONT_BEFORE_START = 0.055, FRONT_TRAVELS = 1.25;
-const float GLOW_REACH = 22.0, TRAVELLERS_ON_THE_WAY = 140.0;
+const float GLOW_REACH = 22.0, TRAVELLERS_ON_THE_WAY = 140.0, SHARE_ON_THE_ROAD = 0.45;
 const int TRAVELLERS_IN_A_LOOP = 336;
 
 vec3 ground_at(vec2 p, float height) {
@@ -49,3 +49,7 @@ float hash(ivec2 p) {
     n ^= n >> 15;
     return float(n * 2246822519u >> 8) / 16777216.0;
 }
+
+float seed_of_traveller(int number) { return hash(ivec2(number, 11)); }
+float seat_of_traveller(float seed) { return 0.3 + 0.4 * seed / SHARE_ON_THE_ROAD; }
+float freshness_of_ink(float age) { return 1.0 - smoothstep(0.04, 0.19, age); }

@@ -5,6 +5,7 @@ layout(location = 2) out float traveller;
 
 const int SEGMENTS = 6, CORNERS = 2 * SEGMENTS + 4, ROADS_OF_AN_INSTANCE = 32;
 const int TEXELS_OF_A_RECORD = 3, TRAFFIC_CELLS = 360;
+const float LONGEST_ROAD = 0.05, OLD_INK_LASTS = 0.08;
 
 struct Look { float width, least_width, margin, overlap_that_hides_the_seam, fewest_travellers; };
 struct Stop { vec2 place; float away, travellers; int next; bool busiest_into_next, is_end; };
@@ -32,7 +33,7 @@ vec4 ink_of_road(float away, float travellers, float age, bool is_new) {
     vec3 in_moonlight = mix(param_color, vec3(0.62, 0.70, 0.82), 0.40);
     vec3 night = mix(param_color, in_moonlight, settled) * mix(0.44, 0.60, rank) * mix(0.72, 1.18, traffic);
     night = mix(night, FIRST_LIGHT, 0.75 * young);
-    vec3 day = mix(param_color * mix(1.0, 0.82, rank), vec3(0.80, 0.84, 0.82), 0.62 * traffic * traffic);
+    vec3 day = mix(param_color * mix(1.0, 0.82, rank), FRESH_INK, is_new ? freshness_of_ink(age) : 0.0);
     return vec4(mix(night, day, iLight), mix(mix(0.6, 1.0, rank), 1.0, young));
 }
 
@@ -46,6 +47,7 @@ void draw_road(bool is_new, int record, Look look) {
     Stop a = stop_at(root, record);
     if (a.travellers < look.fewest_travellers) return;
     Stop b = stop_at(root, a.next), c = stop_at(root, b.next);
+    if (is_new ? front() < c.away : front() - distance_from_root(iChannel3, b.place, root_now()) > LONGEST_ROAD + OLD_INK_LASTS * iLight) return;
 
     int corner = clamp(gl_VertexIndex % CORNERS - 1, 0, 2 * SEGMENTS + 1);
     float t = float(corner / 2) / float(SEGMENTS), side = float(corner % 2) * 2.0 - 1.0;
@@ -57,7 +59,8 @@ void draw_road(bool is_new, int record, Look look) {
     float travellers = a.busiest_into_next && !ends_at_root ? mix(a.travellers, b.travellers, t) : a.travellers;
 
     float age = front() - (is_new ? away : distance_from_root(iChannel3, place, root_now()));
-    float drawn = is_new ? smoothstep(0.0, 0.012, age) : 1.0 - smoothstep(-0.050, -0.010, age);
+    float faded_at_night = smoothstep(-0.050, -0.010, age), faded_by_day = 0.65 * smoothstep(-0.010, 0.0, age) + 0.35 * smoothstep(0.0, OLD_INK_LASTS, age);
+    float drawn = is_new ? smoothstep(0.0, 0.012, age) : 1.0 - mix(faded_at_night, faded_by_day, iLight);
     vec3 on_land = just_above_ground(place), seen = projected(on_land);
     vec2 direction = normalize(projected(on_land + vec3(along * 0.01, 0.0)).xy - seen.xy);
     float width = look.width * exp2(0.23 * travellers) * pixels_of_1440() * MIDDLE_DISTANCE / seen.z * (is_new ? mix(0.6, 1.0, smoothstep(0.0, 0.06, age)) : 1.0);
