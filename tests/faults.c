@@ -9,6 +9,8 @@
 
 #define REAL(function) ((PFN_##function)dlsym(RTLD_NEXT, #function))
 
+__attribute__((constructor)) static void keep_faults_out_of_child_processes(void) { unsetenv("LD_PRELOAD"); }
+
 static const char *fault_file(const char *name) {
     static _Thread_local char path[PATH_MAX];
     snprintf(path, sizeof path, "%s/fault-%s", getenv("XDG_RUNTIME_DIR"), name);
@@ -39,7 +41,8 @@ VkResult vkQueueSubmit2(VkQueue queue, uint32_t count, const VkSubmitInfo2 *subm
 }
 
 static int overflow_the_stack(int depth) {
-    volatile char frame[4096];
+    enum { SMALLER_THAN_THE_GUARD_PAGE = 1024 };
+    volatile char frame[SMALLER_THAN_THE_GUARD_PAGE];
     frame[0] = (char)depth;
     return depth < 0 ? 0 : overflow_the_stack(depth + 1) + frame[0];
 }

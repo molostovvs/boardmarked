@@ -200,3 +200,7 @@ so this is where to look when something seems pointless. Each entry starts with 
 - `without_leaks_at_exit`: `render` and `check` leave their memory to the end of the process.
 - `let_nsight_attach` in `trace.sh`: Nsight attaches with an implicit layer, and the daemon turns those off.
 - `SHOWS_A_LEAK` in `cover.py`: the NVIDIA driver fills its caches in the first part. A leak grows in every part.
+- `SMALLER_THAN_THE_GUARD_PAGE`: larger steps can jump over the page after the stack that nobody may write to. The next
+  memory then belongs to somebody else, and there is no signal.
+- `keep_faults_out_of_child_processes`: with sanitizers `libfaults.so` needs AddressSanitizer, which does not start under the
+  memory limit of `glslc`.
