@@ -39,7 +39,6 @@ The built-in scenes are the worked examples. Read the files of the nearest one b
 |---|---|
 | `contours` | a grid of cells: heights at the corners, linear in between, lines drawn from them per pixel |
 | `polyhedra` | lines in 3D: one rectangle per line, its glow from the distance to the line, blend `add` |
-| `lattice` | a repeating world of lines: only the cells on the screen, a flight that closes, haze in a small buffer |
 | `rain` | things that appear, live and reappear; several closed curves in one strip |
 | `drift` | particles: random numbers from the instance number, soft dots that get larger out of focus |
 | `harmonograph`, `knot` | long curves: one strip of 600 to 900 pieces for each curve |
@@ -108,17 +107,17 @@ still lines, frames and dots, also when `mod()` repeats them without end.
 | a raymarched solid surface with reflections | per pixel, made cheap: see below |
 | a pattern of fewer than about 20 simple operations | per pixel, as it is |
 
-**Repetition**, as in `lattice`. Take the nearest 5 or 6 layers of cells. In each one, count the columns and rows that the
+**Repetition.** Take the nearest 5 or 6 layers of cells. In each one, count the columns and rows that the
 camera can see, and give them the instances in order. A turned camera sees more: compute the edges of the screen after the
 turn. A new layer starts at brightness 0. `instances` has to be enough for the widest screen, so count with `--size
 5120x1440`. An instance that is not needed puts all its corners on one point, `gl_Position = vec4(0, 0, 0, 1); return;`,
-which is nearly free: `lattice` has 64640 instances, needs about half of them at 21:9, and costs 0.2 ms.
+which is nearly free: 64640 instances, of which 21:9 needs about half, cost 0.2 ms in a test.
 
 **A wide glow** of a few dozen objects: take the light `glow(d)` of the original at distance `d`, and a small
 reach `R` of about 15 pixels. The buffer sums `min(glow(d), glow(R))` over all objects: that is smooth, so a tenth of the
 resolution is enough. The strips reach from `-R` to `R` and add `glow(d) - glow(R)`. A full-screen pass draws the buffer
 first, then the strips with `blend = "add"`. Together they are the light of the original. For more objects, draw one large
-soft quad for each into the buffer (`vert`, `target` and `scale` in one pass), as the haze of `lattice`.
+soft quad for each into the buffer (`vert`, `target` and `scale` in one pass).
 
 **Raymarching**, in this order: supersampling off (`AA` 1); leave the march as soon as it hits or is too far
 (`if (d < 0.001 * t || t > far) break;`); shadows and reflections with 16 steps or none; only the nearest objects in the
@@ -127,8 +126,8 @@ distance function; at last `scale = 0.5` in `scene.toml`.
 ## Behind windows
 
 Text and icons sit on top. Dark background, most of the screen below a quarter of full brightness, bright only in thin
-or small parts. `check` prints it: the built-in scenes have a mean of 2 to 21 and a peak of 58 to 255, of 255. Muted colors.
-No flashes, no cuts.
+or small parts. `check` prints it: the built-in scenes have a mean of 2 to 21 and a peak of 58 to 255, of 255. One hue, or two
+that are close or come from nature, with low saturation: a neon mix looks cheap after an hour. No flashes, no cuts.
 
 Slow means: a minute or more to cross the screen, or to fly past the nearest object; four minutes or more for a turn; a
 second to appear. The user can change the speed with the setting `scenes.ID.speed`, so it needs no parameter.
