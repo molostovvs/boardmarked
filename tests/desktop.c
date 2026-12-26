@@ -11,6 +11,8 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#include "org-kde-plasma-virtual-desktop-server-protocol.h"
+#include "plasma-window-management-server-protocol.h"
 #include "viewporter-server-protocol.h"
 #define namespace namespace_
 #include "wlr-layer-shell-unstable-v1-server-protocol.h"
@@ -202,6 +204,8 @@ void release_callbacks(struct screen *s) {
     send_callbacks(&s->held_callbacks);
 }
 
+void answer_callbacks_but_hold_the_next(struct screen *s) { send_callbacks(&s->held_callbacks); }
+
 static void configure(struct surface *surface) {
     if (surface->layer && surface->screen)
         zwlr_layer_surface_v1_send_configure(surface->layer, wl_display_next_serial(desktop.display), surface->screen->logical_w, surface->screen->logical_h);
@@ -319,7 +323,7 @@ static void bind_shell(struct wl_client *client, void *data, uint32_t version, u
 static const struct wl_output_interface output_requests = {.release = destroy};
 
 static void describe(struct screen *s, struct wl_resource *output) {
-    wl_output_send_geometry(output, 0, 0, 600, 340, WL_OUTPUT_SUBPIXEL_UNKNOWN, "Fake", "Screen", s->transform);
+    wl_output_send_geometry(output, s->x, s->y, 600, 340, WL_OUTPUT_SUBPIXEL_UNKNOWN, "Fake", "Screen", s->transform);
     wl_output_send_mode(output, WL_OUTPUT_MODE_CURRENT, s->mode_w, s->mode_h, s->refresh_mhz);
     wl_output_send_scale(output, 1);
     wl_output_send_name(output, s->name);
@@ -339,7 +343,7 @@ static void bind_output(struct wl_client *client, void *data, uint32_t version, 
 struct screen *plug_scaled(const char *name, int w, int h, int logical_w, int logical_h, int transform) {
     struct screen *s = calloc(1, sizeof *s);
     *s = (struct screen){.name = name, .mode_w = w, .mode_h = h, .transform = transform, .logical_w = logical_w, .logical_h = logical_h,
-                         .refresh_mhz = REFRESH_MHZ};
+                         .refresh_mhz = REFRESH_MHZ, .desktop_of_kde = "first"};
     wl_list_init(&s->resources);
     wl_list_init(&s->held_callbacks);
     wl_list_insert(desktop.screens.prev, &s->link);
@@ -453,6 +457,102 @@ void hyprland_open(void) {
     wl_event_loop_add_fd(desktop.loop, event_socket, WL_EVENT_READABLE, accept_event_streams, NULL);
 }
 
+static const char *const desktops_of_kde[] = {"first", "second"};
+enum { DESKTOPS_OF_KDE = sizeof desktops_of_kde / sizeof *desktops_of_kde, VERSION_OF_WINDOWS = 17 };
+static struct wl_list kde_windows;
+static struct wl_resource *kde_manager, *kde_desktop[DESKTOPS_OF_KDE];
+static int windows_ever_opened;
+
+static const struct org_kde_plasma_window_interface window_requests = {.destroy = destroy};
+
+static void get_window(struct wl_client *client, struct wl_resource *manager, uint32_t id, const char *name) {
+    struct kde_window *window;
+    wl_list_for_each(window, &kde_windows, link) {
+        if (strcmp(window->id, name)) continue;
+        window->resource = wl_resource_create(client, &org_kde_plasma_window_interface, wl_resource_get_version(manager), id);
+        wl_resource_set_implementation(window->resource, &window_requests, NULL, NULL);
+    }
+}
+
+static const struct org_kde_plasma_window_management_interface manager_requests = {.get_window_by_uuid = get_window};
+
+static void bind_windows(struct wl_client *client, void *data, uint32_t version, uint32_t id) {
+    kde_manager = wl_resource_create(client, &org_kde_plasma_window_management_interface, version, id);
+    wl_resource_set_implementation(kde_manager, &manager_requests, NULL, NULL);
+}
+
+struct kde_window *kde_open_window(int x, int y, int w, int h, uint32_t state) {
+    struct kde_window *window = calloc(1, sizeof *window);
+    snprintf(window->id, sizeof window->id, "{%d}", ++windows_ever_opened);
+    wl_list_insert(&kde_windows, &window->link);
+    WAIT(kde_manager);
+    org_kde_plasma_window_management_send_window_with_uuid(kde_manager, windows_ever_opened, window->id);
+    WAIT(window->resource);
+    org_kde_plasma_window_send_title_changed(window->resource, "vim");
+    kde_move(window, x, y, w, h);
+    kde_set_state(window, state);
+    org_kde_plasma_window_send_initial_state(window->resource);
+    return window;
+}
+
+void kde_move(struct kde_window *window, int x, int y, int w, int h) { org_kde_plasma_window_send_geometry(window->resource, x, y, w, h); }
+void kde_set_state(struct kde_window *window, uint32_t state) { org_kde_plasma_window_send_state_changed(window->resource, state); }
+void kde_enter_desktop(struct kde_window *window, const char *name) { org_kde_plasma_window_send_virtual_desktop_entered(window->resource, name); }
+void kde_leave_desktop(struct kde_window *window, const char *name) { org_kde_plasma_window_send_virtual_desktop_left(window->resource, name); }
+void kde_enter_activity(struct kde_window *window, const char *activity) { org_kde_plasma_window_send_activity_entered(window->resource, activity); }
+
+void kde_close_window(struct kde_window *window) {
+    org_kde_plasma_window_send_unmapped(window->resource);
+    wl_list_remove(&window->link);
+    free(window);
+}
+
+void kde_show_only_the_desktop(bool only) { org_kde_plasma_window_management_send_show_desktop_changed(kde_manager, only); }
+
+static void tell_where_it_is_shown(int number) {
+    struct wl_resource *resource = kde_desktop[number];
+    bool tells_the_monitor = wl_resource_get_version(resource) >= KDE_WITH_A_DESKTOP_PER_MONITOR, shown = false;
+    struct screen *s;
+    wl_list_for_each(s, &desktop.screens, link) {
+        if (strcmp(s->desktop_of_kde, desktops_of_kde[number])) continue;
+        shown = true;
+        if (tells_the_monitor) org_kde_plasma_virtual_desktop_send_output_entered(resource, s->name);
+    }
+    if (shown) org_kde_plasma_virtual_desktop_send_activated(resource); else org_kde_plasma_virtual_desktop_send_deactivated(resource);
+    org_kde_plasma_virtual_desktop_send_done(resource);
+}
+
+void kde_show_desktop(struct screen *s, const char *name) {
+    s->desktop_of_kde = name;
+    for (int i = 0; i < DESKTOPS_OF_KDE; i++) tell_where_it_is_shown(i);
+}
+
+static const struct org_kde_plasma_virtual_desktop_interface no_desktop_requests;
+
+static void get_desktop(struct wl_client *client, struct wl_resource *manager, uint32_t id, const char *name) {
+    int number = 0;
+    while (strcmp(desktops_of_kde[number], name)) number++;
+    kde_desktop[number] = wl_resource_create(client, &org_kde_plasma_virtual_desktop_interface, wl_resource_get_version(manager), id);
+    wl_resource_set_implementation(kde_desktop[number], &no_desktop_requests, NULL, NULL);
+    org_kde_plasma_virtual_desktop_send_desktop_id(kde_desktop[number], name);
+    tell_where_it_is_shown(number);
+}
+
+static const struct org_kde_plasma_virtual_desktop_management_interface desktops_requests = {.get_virtual_desktop = get_desktop};
+
+static void bind_desktops(struct wl_client *client, void *data, uint32_t version, uint32_t id) {
+    struct wl_resource *manager = wl_resource_create(client, &org_kde_plasma_virtual_desktop_management_interface, version, id);
+    wl_resource_set_implementation(manager, &desktops_requests, NULL, NULL);
+    for (int i = 0; i < DESKTOPS_OF_KDE; i++) org_kde_plasma_virtual_desktop_management_send_desktop_created(manager, desktops_of_kde[i], i);
+    org_kde_plasma_virtual_desktop_management_send_done(manager);
+}
+
+void kde_open(int version_of_desktops) {
+    wl_list_init(&kde_windows);
+    wl_global_create(desktop.display, &org_kde_plasma_window_management_interface, VERSION_OF_WINDOWS, NULL, bind_windows);
+    wl_global_create(desktop.display, &org_kde_plasma_virtual_desktop_management_interface, version_of_desktops, NULL, bind_desktops);
+}
+
 enum { FIXED_HEADER = 16, ANSWER = 2, FAILURE = 3, SIGNAL = 4, NOT_CONNECTED = -1 };
 static int bus_socket, bus_client = NOT_CONNECTED;
 static struct wl_event_source *bus_source, *bus_client_source;
@@ -518,9 +618,33 @@ void portal_restart(void) {
     send_signal("NameOwnerChanged", "org.freedesktop.portal.Desktop", "", ":1.8");
 }
 
+static void send_text(char type, uint32_t answer_to, const char *member, const char *text) {
+    struct packet body = {0};
+    put_string(&body, text);
+    send_to_daemon(type, answer_to, member, "s", &body);
+}
+
+void set_activity(const char *activity) {
+    desktop.activity_or_null_without_a_manager = activity;
+    send_text(SIGNAL, 0, "CurrentActivityChanged", activity);
+}
+
+void activity_manager_starts(const char *activity) {
+    desktop.activity_or_null_without_a_manager = activity;
+    send_signal("NameOwnerChanged", "org.kde.ActivityManager", "", ":1.9");
+}
+
+static void answer_the_question_for_the_activity(uint32_t serial, int flags) {
+    enum { ONLY_WHEN_IT_RUNS = 2 };
+    const char *activity = desktop.activity_or_null_without_a_manager;
+    CHECK(flags & ONLY_WHEN_IT_RUNS);
+    if (activity) send_text(ANSWER, serial, NULL, activity); else send_text(FAILURE, serial, NULL, "no such name");
+}
+
 static void answer_call(const char *message, size_t length) {
     uint32_t serial;
     memcpy(&serial, message + 8, sizeof serial);
+    if (memmem(message, length, "CurrentActivity", 16)) answer_the_question_for_the_activity(serial, message[2]);
     bool reads_one = memmem(message, length, "ReadOne", 8), reads_as_before = memmem(message, length, "\4\0\0\0Read", 9);
     if (!reads_one && !reads_as_before) return;
     CHECK(memmem(message, length, "org.freedesktop.appearance", 27) && memmem(message, length, "color-scheme", 13));

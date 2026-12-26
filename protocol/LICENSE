@@ -27,6 +27,16 @@ ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 
 --------------------------------------------------------------------------------
+plasma-window-management.xml and org-kde-plasma-virtual-desktop.xml, from
+plasma-wayland-protocols:
+
+SPDX-FileCopyrightText: 2013-2014 Pier Luigi Fiorini
+SPDX-FileCopyrightText: 2018 Marco Martin
+SPDX-License-Identifier: LGPL-2.1-or-later
+
+The text of this license is in LICENSE.LGPL-2.1.
+
+--------------------------------------------------------------------------------
 xdg-shell.xml, from wayland-protocols:
 
 Copyright © 2008-2013 Kristian Høgsberg

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=boardmarkedd
+Comment=Draws the wallpaper
+Exec=@bindir@/boardmarkedd
+Icon=boardmarked
+NoDisplay=true
+X-KDE-Wayland-Interfaces=org_kde_plasma_window_management

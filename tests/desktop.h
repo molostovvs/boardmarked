@@ -16,12 +16,13 @@ struct frame {
 struct screen {
     struct wl_list link;
     const char *name;
-    int mode_w, mode_h, transform, logical_w, logical_h, refresh_mhz;
+    int mode_w, mode_h, transform, logical_w, logical_h, refresh_mhz, x, y;
     struct wl_global *global;
     struct wl_list resources;
 
     int windows, special_windows;
     bool special_open, fullscreen;
+    const char *desktop_of_kde;
     const char *title_of_last_window;
 
     struct surface *surface;
@@ -34,6 +35,12 @@ struct screen {
     int frames;
     struct frame *frame;
     uint32_t *picture;
+};
+
+struct kde_window {
+    struct wl_list link;
+    char id[16];
+    struct wl_resource *resource;
 };
 
 extern struct desktop {
@@ -50,6 +57,7 @@ extern struct desktop {
     int color_scheme;
     bool portal_is_old, portal_is_silent;
     int bus_connections, questions_to_portal;
+    const char *activity_or_null_without_a_manager;
 
     pid_t daemon;
     bool daemon_ended, end_expected;
@@ -71,16 +79,30 @@ struct screen *plug(const char *name, int w, int h);
 void unplug(struct screen *s);
 void resize(struct screen *s, int w, int h);
 void release_callbacks(struct screen *s);
+void answer_callbacks_but_hold_the_next(struct screen *s);
 const struct frame *latest(const struct screen *s);
 
 void hyprland_open(void);
 void hyprland_event(const char *event);
 void hyprland_drop_event_streams(void);
+enum { KDE_WITH_ONE_DESKTOP_FOR_ALL_MONITORS = 3, KDE_WITH_A_DESKTOP_PER_MONITOR = 4 };
+void kde_open(int version_of_desktops);
+struct kde_window *kde_open_window(int x, int y, int w, int h, uint32_t state);
+void kde_move(struct kde_window *window, int x, int y, int w, int h);
+void kde_set_state(struct kde_window *window, uint32_t state);
+void kde_enter_desktop(struct kde_window *window, const char *desktop);
+void kde_leave_desktop(struct kde_window *window, const char *desktop);
+void kde_enter_activity(struct kde_window *window, const char *activity);
+void kde_close_window(struct kde_window *window);
+void kde_show_desktop(struct screen *s, const char *desktop);
+void kde_show_only_the_desktop(bool only);
 void bus_open(void);
 void bus_close(void);
 bool bus_is_connected(void);
 void set_color_scheme(int scheme);
 void portal_restart(void);
+void set_activity(const char *activity);
+void activity_manager_starts(const char *activity);
 void set_windows(struct screen *s, int n);
 void round_trip(void);
 void round_trips_for(double seconds);

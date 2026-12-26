@@ -32,7 +32,7 @@ tools/lint-comments.py
 `ninja` also builds the Rust programs, with a target directory of its own; `-Dgui=false` leaves out the window.
 
 `meson test` needs no GPU, no desktop and no network: `tests/test-daemon.c` runs the real daemon on the fake compositor and
-the fake Hyprland of `tests/desktop.c`, and the software driver lavapipe draws. It is found when it is installed
+the fake Hyprland and KDE of `tests/desktop.c`, and the software driver lavapipe draws. It is found when it is installed
 (`vulkan-swrast` on Arch, `mesa-vulkan-drivers` elsewhere), or with `-Dsoftware_vulkan=lvp_icd.json`; without it these
 tests are skipped. A new test function there also goes into `cases` in `tests/meson.build`.
 `meson test -C build --suite gpu` runs the tests for the real GPU and the live desktop, `--benchmark --suite gpu` the

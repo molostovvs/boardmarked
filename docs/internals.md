@@ -12,8 +12,23 @@ so this is where to look when something seems pointless. Each entry starts with 
 - `forget_callback_that_was_never_committed`: the driver commits the surface when it presents. A present that failed did not
   commit the callback either, so it will never come.
 - `ignored_by_compositor`: a compositor sends no frame callbacks to a surface that nobody can see, for example on a monitor
-  that is off. That is the only sign of it outside of Hyprland. Behind windows Sway 1.12 sends none, niri 26.04 one each
-  995 ms, and KWin 6.8 all of them.
+  that is off. That is the only sign of it outside of Hyprland and KDE. Behind windows Sway 1.12 sends none, niri 26.04 one
+  each 995 ms, and KWin 6.8 all of them.
+- `ask_again_without_a_frame`: a late callback comes from niri, which sends one per second also to a hidden surface, or from a
+  compositor that shows the surface again. Only the time of the next answer tells which one it is. The damage makes sure
+  that a compositor which draws only changes answers at all.
+- `kde.c`: KWin tells its windows only through a protocol that was made for the taskbar of Plasma. The wallpaper and the
+  panels of Plasma are layers and not in that list.
+- `boardmarkedd.desktop`: KWin 6.1 to 6.7 offer that protocol only to a program whose desktop file asks for it, and find the
+  file by the path in `Exec`. KWin 6.8 offers it to every program outside of a sandbox.
+- `WINDOWS_VERSION`: Plasma 5.27 and 6.0 both have version 16 of that protocol. The desktop of Plasma 5.27 is a window in the
+  list, so it would always cover the wallpaper.
+- `current_activity`: with the activity manager of Plasma each window is in an activity, also when there is only one. Only
+  D-Bus tells the current one.
+- `ONLY_WHEN_IT_RUNS`: a question over D-Bus would start the activity manager, also in a KWin without Plasma.
+- `EVERY_MONITOR`: before version 4 of the protocol all monitors show the same virtual desktop.
+- `POINTS_LEFT_FOR_PANELS_AND_GAPS`: tiled windows leave gaps, and a panel lies beside them, not in the list. So the daemon
+  looks at 32 x 32 points, and a tenth of them may be in sight.
 - `needs_a_frame` in `create_surface`: also a covered monitor gets one picture, so that it is never without one when a window
   moves away.
 - `compositor_can_scale`: without a viewport a compositor takes one pixel of the image for each unit of its layout.
@@ -50,15 +65,15 @@ so this is where to look when something seems pointless. Each entry starts with 
   measures together leave 33 MB instead of 48 MB, or 52 MB instead of 86 MB when the driver had to compile the shaders. The
   compiler of NVIDIA keeps 15 MB of that until the process ends.
 
-- `portal.c` speaks D-Bus itself, because it needs four calls and two signals. `libsystemd` took 0.18 MB more memory and
+- `session_bus.c` speaks D-Bus itself, because it needs five calls and three signals. `libsystemd` took 0.18 MB more memory and
   0.15 ms more at every start, also with `theme = "dark"`, and not every system has it.
-- `portal_open` sends everything at once and waits for nothing: the bus reads the login and the calls after it in order. The
+- `session_bus_open` sends everything at once and waits for nothing: the bus reads the login and the calls after it in order. The
   portal may need seconds to start, because the first question starts it, or never answer.
 - `read_in_old_portals`: before version 2 of its settings the portal has no `ReadOne`, and `Read` puts the value into two
   variants.
 - `preference_changes` names the setting (`arg0`, `arg1`), so that the bus does not wake the daemon up for fonts and cursors.
 - `portal_starts`: the theme can change while the portal is away. So it is asked again when it comes back.
-- `portal_open` in `read_config`: a bus that went away usually ends with the session, so only a change of the config looks
+- `session_bus_open` in `read_config`: a bus that went away usually ends with the session, so only a change of the config looks
   for a new one. Until then the last theme stays.
 - `read_config` in `run` comes before the connection to the compositor, so the answer of the portal is there before the first
   frame.
@@ -249,7 +264,8 @@ so this is where to look when something seems pointless. Each entry starts with 
 - `take_frames_sent_earlier`: frames come on the Wayland socket and questions on that of Hyprland. The loop may see the
   question first, although the frame was sent before it.
 - `bus_open`: a bus and a portal in one, written byte by byte, because the containers of CI have no bus. It answers only what
-  the daemon asks. `portal.c` was tried by hand with `dbus-broker` and `dbus-daemon`.
+  the daemon asks. `session_bus.c` was tried by hand with `dbus-broker` and `dbus-daemon`.
+- `kde_open`: a KWin that tells only what the daemon listens to. `kde.c` was tried by hand with Plasma 6.8 and with KWin 6.7.5.
 - `release_callbacks`, `wl_buffer_send_release`: Mesa waits for a free buffer, so the fake compositor returns the old one with
   every new one.
 - `SMALLER_THAN_THE_GUARD_PAGE`: larger steps can jump over the page after the stack that nobody may write to. The next

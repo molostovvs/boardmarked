@@ -14,9 +14,10 @@
 #include "crash.h"
 #include "gpu.h"
 #include "ipc.h"
+#include "kde.h"
 #include "monitor.h"
 #include "offscreen.h"
-#include "portal.h"
+#include "session_bus.h"
 #include "status.h"
 #include "linux-dmabuf-unstable-v1-client-protocol.h"
 #include "viewporter-client-protocol.h"
@@ -33,7 +34,7 @@ static char config_path[PATH_MAX], config_error[1024];
 static bool config_changed;
 static struct watcher watcher;
 static struct hypr hypr = {.events = -1};
-static struct portal portal;
+static struct session_bus session_bus;
 static bool warned_about_hyprland;
 static volatile sig_atomic_t quit;
 
@@ -87,7 +88,7 @@ static bool files_changed(void) {
 
 static void choose_theme(void) {
     enum theme theme = config_theme(&desktop.config);
-    bool light = theme == THEME_LIGHT || (theme == THEME_AUTO && portal.prefers_light);
+    bool light = theme == THEME_LIGHT || (theme == THEME_AUTO && session_bus.prefers_light);
     if (light == desktop.light_theme) return;
     desktop.light_theme = light;
     desktop.theme_changed_at = seconds_now();
@@ -106,8 +107,9 @@ static void read_config(void) {
     if (*config_error && strcmp(config_error, error_before)) fprintf(stderr, "%s: %s\n", config_path, config_error);
     free(text);
     bool follows_the_desktop = config_theme(&desktop.config) == THEME_AUTO;
-    if (!follows_the_desktop) portal_close(&portal);
-    else if (portal.bus == NO_BUS) portal_open(&portal);
+    bool needs_the_bus = follows_the_desktop || kde_is_found();
+    if (!needs_the_bus) session_bus_close(&session_bus);
+    else if (session_bus.socket == NO_BUS) session_bus_open(&session_bus);
     choose_theme();
 }
 
@@ -138,6 +140,16 @@ static bool ask_hyprland(void) {
     if (!knows_one_monitor && !warned_about_hyprland) fprintf(stderr, "warning: no answer from Hyprland, drawing even when covered\n");
     warned_about_hyprland = !knows_one_monitor;
     return answered;
+}
+
+static void look_at_the_windows_of_kde(void) {
+    kde_set_activity(session_bus.activity);
+    bool windows_changed = kde_has_changed_since_the_last_question();
+    for (struct monitor *m = monitors; m; m = m->next_monitor) {
+        if (!windows_changed && !m->area_changed) continue;
+        m->cover = kde_cover(m->name, (struct area){m->x, m->y, m->logical_w, m->logical_h});
+        m->area_changed = false;
+    }
 }
 
 static void find_hyprland(void) {
@@ -242,6 +254,7 @@ static void on_global(void *data, struct wl_registry *r, uint32_t id, const char
     if (!strcmp(name, wp_viewporter_interface.name)) desktop.viewporter_or_null = wl_registry_bind(r, id, &wp_viewporter_interface, 1);
     if (!strcmp(name, wl_output_interface.name)) monitor_add(r, id, version);
     if (!strcmp(name, zwp_linux_dmabuf_v1_interface.name) && version >= DMABUF_VERSION_WITH_FEEDBACK) gpu_ask_compositor(r, id);
+    kde_on_global(r, id, name, version);
 }
 
 static void on_global_remove(void *data, struct wl_registry *r, uint32_t id) {
@@ -298,11 +311,12 @@ static int run(void) {
     crash_open(runtime_dir);
     vk_before_the_driver_ends_the_program = blame_the_scenes;
 
-    portal.bus = NO_BUS;
+    session_bus.socket = NO_BUS;
     find_config();
     config_parse(&desktop.config, "", error, sizeof error);
     read_config();
     connect_to_compositor();
+    if (kde_is_found()) session_bus_follow_activities(&session_bus);
     struct wl_display *wl = desktop.display;
     vk.preferred_device = gpu_of_compositor;
     vk_open(wl);
@@ -311,7 +325,7 @@ static int run(void) {
     reload();
     find_hyprland();
 
-    enum { WAYLAND, HYPRLAND, PORTAL, FILES, LOADED, IPC, FDS = IPC + IPC_FDS };
+    enum { WAYLAND, HYPRLAND, SESSION_BUS, FILES, LOADED, IPC, FDS = IPC + IPC_FDS };
     struct pollfd fds[FDS];
     double read_files_at = INFINITY, ask_hyprland_at = 0;
     while (!quit) {
@@ -336,6 +350,7 @@ static int run(void) {
             ask_hyprland_at = now;
         }
         if (hypr_is_found(&hypr) && now >= ask_hyprland_at) ask_hyprland_at = ask_hyprland() ? INFINITY : now + SECONDS_BETWEEN_TRIES_OF_HYPRLAND;
+        if (kde_is_found()) look_at_the_windows_of_kde();
 
         bool a_monitor_waits_for_compositor = false;
         double tick = INFINITY;
@@ -351,7 +366,7 @@ static int run(void) {
         bool hyprland_can_wait_for_the_next_frame = !a_monitor_is_hidden && tick - now <= 0.1;
         fds[WAYLAND] = (struct pollfd){wl_display_get_fd(wl), compositor_can_wait_for_the_next_frame ? 0 : POLLIN, 0};
         fds[HYPRLAND] = (struct pollfd){hypr.events, hyprland_can_wait_for_the_next_frame ? 0 : POLLIN, 0};
-        fds[PORTAL] = (struct pollfd){portal.bus, POLLIN, 0};
+        fds[SESSION_BUS] = (struct pollfd){session_bus.socket, POLLIN, 0};
         fds[FILES] = (struct pollfd){watcher.fd, POLLIN, 0};
         fds[LOADED] = (struct pollfd){desktop.event_scene_has_opened, POLLIN, 0};
         wake = fmin(fmin(wake, tick), ipc_poll(&ipc, fds + IPC));
@@ -364,8 +379,8 @@ static int run(void) {
             if (wl_display_read_events(wl) < 0) die("the connection to the compositor is lost");
         } else wl_display_cancel_read(wl);
         if (hypr_is_connected(&hypr) && (fds[HYPRLAND].revents || now >= tick) && hypr_read(&hypr)) ask_hyprland_at = now;
-        if (fds[PORTAL].revents) {
-            portal_read(&portal);
+        if (fds[SESSION_BUS].revents) {
+            session_bus_read(&session_bus);
             choose_theme();
         }
         if (fds[FILES].revents) watch_read(&watcher);

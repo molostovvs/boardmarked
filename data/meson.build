@@ -1,5 +1,7 @@
 configure_file(input: 'boardmarked.service.in', output: 'boardmarked.service', configuration: {'bindir': bin_dir},
   install: true, install_dir: get_option('prefix') / 'lib/systemd/user')
+configure_file(input: 'boardmarkedd.desktop.in', output: 'boardmarkedd.desktop', configuration: {'bindir': bin_dir},
+  install: true, install_dir: share_dir / 'applications')
 
 if gui
   install_data('boardmarked.desktop', install_dir: share_dir / 'applications')
@@ -20,6 +22,6 @@ custom_target('man pages and completions', input: '../docs/config.md',
 install_data('../docs/config.md', '../docs/ipc.md', '../docs/scenes.md', install_dir: share_dir / 'doc/boardmarked')
 install_subdir('../skills', install_dir: data_dir)
 
-install_data('../LICENSE', install_dir: license_dir)
+install_data('../LICENSE', '../protocol/LICENSE.LGPL-2.1', install_dir: license_dir)
 install_data('../protocol/LICENSE', '../third_party/stb/LICENSE', '../third_party/tomlc17/LICENSE', install_dir: license_dir,
   rename: ['LICENSE.wayland-protocols', 'LICENSE.stb', 'LICENSE.tomlc17'])

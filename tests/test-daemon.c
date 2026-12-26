@@ -1,4 +1,5 @@
 #include "desktop.h"
+#include "plasma-window-management-server-protocol.h"
 #include <limits.h>
 #include <signal.h>
 
@@ -234,6 +235,119 @@ static void draws_without_hyprland(void) {
     CHECK_STR(field("DP-1", "state"), "running");
 }
 
+enum { PLAIN = ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_CLOSEABLE, MAXIMIZED = PLAIN | ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_MAXIMIZED,
+       MINIMIZED = MAXIMIZED | ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_MINIMIZED, PANEL = 2 };
+
+static struct screen *start_in_kde(const char *config, int version_of_desktops) {
+    write_probe("one", 1);
+    write_config(config);
+    kde_open(version_of_desktops);
+    struct screen *s = plug("DP-1", W, H);
+    s->x = 1000;
+    start_daemon();
+    WAIT(s->frames > 0);
+    return s;
+}
+
+static void check_covered(const struct screen *s) {
+    wait_for_field(s->name, "state", "covered");
+    WAIT(s->images == 0);
+}
+
+static void check_running(struct screen *s) {
+    wait_for_field(s->name, "state", "running");
+    wait_for_frames(s, 2);
+    CHECK_STR(field(s->name, "state"), "running");
+}
+
+static void windows_of_kde_cover_when_they_hide_nearly_everything(void) {
+    struct screen *s = start_in_kde("scene = \"one\"\nfps = 240\n", KDE_WITH_A_DESKTOP_PER_MONITOR);
+    struct kde_window *left = kde_open_window(1000, 0, W / 2, H - PANEL, PLAIN);
+    check_running(s);
+    struct kde_window *right = kde_open_window(1000 + W / 2, 0, W / 2, H - PANEL, PLAIN);
+    check_covered(s);
+    kde_move(right, 1000 + W / 2, 0, W / 2, H / 2);
+    check_running(s);
+    kde_set_state(right, MAXIMIZED);
+    check_covered(s);
+    kde_set_state(right, MINIMIZED);
+    check_running(s);
+    kde_set_state(right, MAXIMIZED);
+    check_covered(s);
+    kde_show_only_the_desktop(true);
+    check_running(s);
+    kde_show_only_the_desktop(false);
+    check_covered(s);
+    kde_close_window(right);
+    check_running(s);
+    kde_move(left, 1000, 0, W, H);
+    check_covered(s);
+}
+
+static void fullscreen_mode_draws_behind_many_windows_of_kde(void) {
+    struct screen *s = start_in_kde("scene = \"one\"\nfps = 240\npause = \"fullscreen\"\n", KDE_WITH_A_DESKTOP_PER_MONITOR);
+    struct kde_window *window = kde_open_window(1000, 0, W, H, PLAIN);
+    check_running(s);
+    kde_set_state(window, PLAIN | ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_FULLSCREEN);
+    check_covered(s);
+}
+
+static void kde_covers_each_monitor_on_its_own(void) {
+    struct screen *s = start_in_kde("scene = \"one\"\nfps = 240\n", KDE_WITH_A_DESKTOP_PER_MONITOR), *scaled = plug_scaled("DP-2", W, H, W / 2, H / 2, WL_OUTPUT_TRANSFORM_NORMAL);
+    scaled->x = 1000 + W;
+    WAIT(scaled->frames > 0);
+    struct kde_window *window = kde_open_window(1000 + W, 0, W / 2, H / 2, PLAIN);
+    check_covered(scaled);
+    check_running(s);
+    kde_move(window, 1000, 0, W, H);
+    check_covered(s);
+    check_running(scaled);
+    kde_move(window, 1000, 0, W + W / 2, H);
+    check_covered(s);
+    check_covered(scaled);
+}
+
+static void windows_on_a_hidden_desktop_of_kde_do_not_cover(void) {
+    struct screen *s = start_in_kde("scene = \"one\"\nfps = 240\n", KDE_WITH_ONE_DESKTOP_FOR_ALL_MONITORS);
+    struct kde_window *window = kde_open_window(1000, 0, W, H, MAXIMIZED);
+    kde_enter_desktop(window, "first");
+    check_covered(s);
+    kde_show_desktop(s, "second");
+    check_running(s);
+    kde_enter_desktop(window, "second");
+    check_covered(s);
+    kde_leave_desktop(window, "second");
+    check_running(s);
+    kde_leave_desktop(window, "first");
+    check_covered(s);
+}
+
+static void windows_on_a_desktop_of_another_monitor_do_not_cover(void) {
+    struct screen *s = start_in_kde("scene = \"one\"\nfps = 240\n", KDE_WITH_A_DESKTOP_PER_MONITOR), *other = plug("DP-2", W, H);
+    WAIT(other->frames > 0);
+    kde_show_desktop(other, "second");
+    struct kde_window *window = kde_open_window(1000, 0, W, H, MAXIMIZED);
+    kde_enter_desktop(window, "second");
+    check_running(s);
+    kde_show_desktop(s, "second");
+    check_covered(s);
+}
+
+static void windows_in_a_hidden_activity_of_kde_do_not_cover(void) {
+    bus_open();
+    struct screen *s = start_in_kde("scene = \"one\"\nfps = 240\ntheme = \"dark\"\n", KDE_WITH_A_DESKTOP_PER_MONITOR);
+    struct kde_window *window = kde_open_window(1000, 0, W, H, MAXIMIZED);
+    check_covered(s);
+    kde_enter_activity(window, "work");
+    check_running(s);
+    activity_manager_starts("work");
+    check_covered(s);
+    set_activity("home");
+    check_running(s);
+    kde_enter_activity(window, "home");
+    check_covered(s);
+}
+
 static void animation_time_stands_still_while_covered(void) {
     enum { STEP_MS = 34, COVERED_MS = 500 };
     struct screen *s = start("scene = \"one\"\nfps = 30\n");
@@ -272,6 +386,25 @@ static void no_frame_before_the_compositor_asks(void) {
     wait_for_frames(s, 1);
     check_no_new_frames_for(s, 0.3);
     WAIT(s->images == 0);
+    CHECK_STR(field("DP-1", "state"), "covered");
+    release_callbacks(s);
+    wait_for_frames(s, 5);
+    CHECK_STR(field("DP-1", "state"), "running");
+}
+
+static void compositor_that_asks_once_per_second_hides_the_wallpaper(void) {
+    struct screen *s = start("scene = \"one\"\nfps = 240\npause = \"never\"\n");
+    s->holds_callbacks = true;
+    wait_for_frames(s, 1);
+    WAIT(s->images == 0);
+    int before = s->frames;
+    for (int i = 0; i < 3; i++) {
+        double hidden_until = seconds_now() + 0.7;
+        while (seconds_now() < hidden_until) round_trip();
+        answer_callbacks_but_hold_the_next(s);
+        WAIT(!wl_list_empty(&s->held_callbacks));
+    }
+    CHECK(s->frames == before && s->images == 0);
     CHECK_STR(field("DP-1", "state"), "covered");
     release_callbacks(s);
     wait_for_frames(s, 5);

@@ -61,8 +61,8 @@ An animated wallpaper is usually a video player, or a shader that computes every
   still is drawn once and kept: `snowfall` draws its 5700 trees at the start, and after that only the snow.
 - **It draws only as often as it has to.** Slow motion looks smooth at 30 frames per second, so nearly all scenes stop there,
   also on a monitor with 165 Hz. Between two frames the program sleeps.
-- **It stops when nobody sees it.** Behind a window it draws nothing, gives most of its video memory back, and later goes on
-  where it stopped. That needs a compositor that [tells what is hidden](docs/config.md#when-it-stops).
+- **It stops when nobody sees it.** Behind windows it draws nothing, gives most of its video memory back, and later goes on
+  where it stopped. That works on Hyprland, KDE Plasma, niri and Sway, [each in its own way](docs/config.md#when-it-stops).
 - **Nothing else runs.** It is one small C program that talks to the graphics driver: no browser, no video player, no game
   engine.
 - **Every scene is measured.** `boardmarked check SCENE` tells what a scene costs on your graphics card. None of these takes

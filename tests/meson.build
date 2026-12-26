@@ -31,7 +31,8 @@ software = environment({'ASAN_OPTIONS': without_leaks_at_exit, 'BOARDMARKED_DATA
 add_test_setup('default', is_default: true, exclude_suites: ['gpu'])
 
 server_protocols = []
-foreach xml : [meson.project_source_root() / 'protocol/wlr-layer-shell-unstable-v1.xml', protocols / 'stable/viewporter/viewporter.xml']
+foreach xml : [meson.project_source_root() / 'protocol/wlr-layer-shell-unstable-v1.xml', meson.project_source_root() / 'protocol/plasma-window-management.xml',
+    meson.project_source_root() / 'protocol/org-kde-plasma-virtual-desktop.xml', protocols / 'stable/viewporter/viewporter.xml']
   server_protocols += custom_target(fs.stem(xml) + '-server-protocol.h', input: xml, output: fs.stem(xml) + '-server-protocol.h',
     command: [wayland_scanner, 'server-header', '@INPUT@', '@OUTPUT@'])
 endforeach
@@ -48,10 +49,17 @@ cases = [
   'lost_event_stream_is_opened_again',
   'unknown_answer_of_hyprland_warns_and_draws',
   'draws_without_hyprland',
+  'windows_of_kde_cover_when_they_hide_nearly_everything',
+  'fullscreen_mode_draws_behind_many_windows_of_kde',
+  'kde_covers_each_monitor_on_its_own',
+  'windows_on_a_hidden_desktop_of_kde_do_not_cover',
+  'windows_on_a_desktop_of_another_monitor_do_not_cover',
+  'windows_in_a_hidden_activity_of_kde_do_not_cover',
   'animation_time_stands_still_while_covered',
   'never_faster_than_the_configured_fps',
   'fps_is_at_most_the_refresh_rate',
   'no_frame_before_the_compositor_asks',
+  'compositor_that_asks_once_per_second_hides_the_wallpaper',
   'fps_0_draws_one_frame',
   'setting_changes_one_frame_of_a_stopped_wallpaper',
   'settings_change_without_a_restart',

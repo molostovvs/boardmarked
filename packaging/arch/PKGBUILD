@@ -5,7 +5,7 @@ pkgrel=1
 pkgdesc='Animated wallpaper for Wayland compositors with wlr-layer-shell'
 arch=(x86_64)
 url='https://github.com/molostovvs/boardmarked'
-license=(AGPL-3.0-or-later MIT HPND-sell-variant OFL-1.1)
+license=(AGPL-3.0-or-later MIT HPND-sell-variant LGPL-2.1-or-later OFL-1.1)
 depends=(
   glibc
   hicolor-icon-theme

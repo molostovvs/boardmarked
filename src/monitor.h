@@ -1,6 +1,7 @@
 #pragma once
 #include "config.h"
 #include "hyprland.h"
+#include "kde.h"
 #include "playlist.h"
 #include "vk.h"
 #include "watch.h"
@@ -25,6 +26,7 @@ struct monitor {
     char name[64];
     int mode_w, mode_h, transform;
     int seen_w, seen_h;
+    int x, y;
     double refresh;
     bool needs_apply;
 
@@ -38,7 +40,9 @@ struct monitor {
     struct zwlr_layer_surface_v1 *layer;
     struct wp_viewport *viewport;
     uint32_t logical_w, logical_h;
+    bool area_changed;
     struct wl_callback *frame_callback;
+    double asked_for_callback_at;
     bool ignored_by_compositor;
     struct output out;
     bool has_images, images_have_wrong_size, out_of_memory;

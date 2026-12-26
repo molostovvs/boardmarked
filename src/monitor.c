@@ -25,7 +25,7 @@ static const double SECONDS_FROM_THEME_TO_THEME = 1;
 static const double SECONDS_A_SCENE_MAY_BE_TOO_SLOW = 3;
 static const double SECONDS_BETWEEN_FRAMES_THAT_ARE_ALL_TIMED = 0.1;
 enum { NOT_SLOW = -1 };
-static const double SECONDS_UNTIL_IGNORED_BY_COMPOSITOR = 1;
+static const double SECONDS_UNTIL_IGNORED_BY_COMPOSITOR = 0.5;
 
 static double seconds_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
 
@@ -65,7 +65,7 @@ static void on_configure(void *data, struct zwlr_layer_surface_v1 *layer, uint32
     if (m->logical_w == w && m->logical_h == h) return;
     m->logical_w = w;
     m->logical_h = h;
-    m->needs_a_frame = m->images_have_wrong_size = true;
+    m->needs_a_frame = m->images_have_wrong_size = m->area_changed = true;
 }
 
 static void forget_callback(struct monitor *m) {
@@ -108,16 +108,39 @@ static void create_surface(struct monitor *m) {
     m->ignored_by_compositor = false;
 }
 
-static void on_shown(void *data, struct wl_callback *callback, uint32_t time) {
+static double ignored_from(const struct monitor *m) { return m->asked_for_callback_at + SECONDS_UNTIL_IGNORED_BY_COMPOSITOR; }
+
+static void ask_for_callback(struct monitor *m, double now);
+
+static void ask_again_without_a_frame(struct monitor *m, double now) {
+    ask_for_callback(m, now);
+    wl_surface_damage(m->surface, 0, 0, 1, 1);
+    wl_surface_commit(m->surface);
+}
+
+static void on_callback(void *data, struct wl_callback *callback, uint32_t time) {
     struct monitor *m = data;
+    double now = seconds_now();
     wl_callback_destroy(callback);
     m->frame_callback = NULL;
-    m->ignored_by_compositor = false;
+    bool may_still_be_hidden = m->ignored_by_compositor && now >= ignored_from(m);
+    if (may_still_be_hidden) ask_again_without_a_frame(m, now);
+    else m->ignored_by_compositor = false;
 }
-static const struct wl_callback_listener shown_listener = {on_shown};
+static const struct wl_callback_listener callback_listener = {on_callback};
+
+static void ask_for_callback(struct monitor *m, double now) {
+    m->asked_for_callback_at = now;
+    m->frame_callback = wl_surface_frame(m->surface);
+    wl_callback_add_listener(m->frame_callback, &callback_listener, m);
+}
 
 static void on_geometry(void *data, struct wl_output *o, int x, int y, int width_mm, int height_mm, int subpixel, const char *make, const char *model, int transform) {
-    ((struct monitor *)data)->transform = transform;
+    struct monitor *m = data;
+    m->transform = transform;
+    m->x = x;
+    m->y = y;
+    m->area_changed = true;
 }
 
 static void on_mode(void *data, struct wl_output *o, uint32_t flags, int w, int h, int refresh) {
@@ -530,8 +553,7 @@ static void draw(struct monitor *m, double now, bool moving) {
     m->animation_seconds += step;
     go_on_to_the_theme(m, now, moving);
     m->last_frame_at = now;
-    m->frame_callback = wl_surface_frame(m->surface);
-    wl_callback_add_listener(m->frame_callback, &shown_listener, m);
+    ask_for_callback(m, now);
     scene_draw(m->scene, image, &(struct moment){m->animation_seconds, step_for_shaders, rate_for_shaders, m->frames_of_scene++, with_soft_start_and_end(m->way_to_light)});
     vk_submit(&m->out, image, frames_come_slowly);
     m->needs_a_frame = m->out.out_of_date;
@@ -539,7 +561,6 @@ static void draw(struct monitor *m, double now, bool moving) {
     if (compositor_sets_the_pace) m->next_frame_at = now;
 }
 
-static double ignored_from(const struct monitor *m) { return m->last_frame_at + SECONDS_UNTIL_IGNORED_BY_COMPOSITOR; }
 static bool last_frame_may_not_be_on_screen(const struct monitor *m, double now) { return m->frame_callback && now < ignored_from(m); }
 static void forget_callback_that_was_never_committed(struct monitor *m) { forget_callback(m); }
 

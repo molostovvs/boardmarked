@@ -67,12 +67,18 @@ enabled = false        # leave this monitor to another wallpaper program
 ## When it stops
 
 A stopped wallpaper keeps its last picture, uses no GPU time and frees its images. Only buffers that a scene needs for
-its next frame stay in video memory. Animation time and `every` stand still. On Hyprland, `"covered"` looks at the
-workspace that the monitor shows and at an open special workspace, for each monitor on its own, and `"fullscreen"` also
-counts a maximized window. Other compositors do not tell what covers a wallpaper. There it stops when the compositor
-stops asking for frames, whatever `pause` says. Sway does that when windows hide the wallpaper completely. niri goes on
-asking once per second, so the wallpaper draws one frame per second there. KDE Plasma asks for every frame, so the wallpaper
-does not stop behind windows. On every compositor it stops on a monitor that is off.
+its next frame stay in video memory. Animation time and `every` stand still. Each monitor stops on its own. When it is
+`"covered"` or `"fullscreen"` depends on the compositor:
+
+- On Hyprland every window covers the wallpaper, when it is on the workspace that the monitor shows or on an open special
+  workspace. `"fullscreen"` also counts a maximized window.
+- On KDE Plasma 6.1 and later, windows cover the wallpaper when they hide nine tenths of the monitor together, or when one
+  is maximized or fullscreen. Only the current virtual desktop and activity count. `"fullscreen"` also counts a maximized
+  window.
+- Other compositors, for example niri and Sway, do not tell which windows are open, but they ask for fewer frames or none
+  when windows hide the wallpaper completely. Then it stops, whatever `pause` says.
+
+On every compositor it stops on a monitor that is off.
 
 A change of a setting draws one frame also on a stopped wallpaper, so that you see it between the windows.
 
