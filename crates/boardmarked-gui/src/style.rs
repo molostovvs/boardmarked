@@ -48,7 +48,7 @@ fn line(color: Color) -> Border {
 
 pub fn focus(focused: bool) -> impl Fn(&Theme) -> container::Style {
     move |theme| container::Style {
-        border: line(if focused { TEXT.on(theme) } else { Color::TRANSPARENT }),
+        border: if focused { line(TEXT.on(theme)) } else { Border::default() },
         ..Default::default()
     }
 }

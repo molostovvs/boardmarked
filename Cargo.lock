@@ -164,6 +164,7 @@ dependencies = [
  "boardmarked",
  "iced",
  "iced_runtime",
+ "iced_tiny_skia",
  "png",
  "rustix 1.1.7",
  "serde_json",

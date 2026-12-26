@@ -11,6 +11,7 @@ use iced::{Color, Element, Fill, FillPortion, Length, Padding, Pixels, Shrink, S
 use crate::app::{App, Card, Control, Message, Page, decimal, is_named, position_of_speed, web_source};
 use crate::color::{Hsv, rgb};
 use crate::crisp::{self, Crisp, pt, px};
+use crate::glide::Glide;
 use crate::pictures::Picture;
 use crate::style::{
     self, ACCENT, BODY, EDGE, ERROR, FAINT, GRAY, HANDLE, LINE, MOUNT, PAPER, SMALL, TEXT, TITLE, Tone,
@@ -59,7 +60,7 @@ fn page(app: &App) -> Piece<'_> {
         row![scenes(app), upright(), scene, upright(), panel("general", general(app), px(PANEL_WIDTH).into())].into()
     };
     page = page.push(container(body).height(Fill)).push(line()).push(shortcuts(app));
-    container(page).style(style::fill(PAPER)).width(Fill).height(Fill).into()
+    container(page).width(Fill).height(Fill).into()
 }
 
 fn pad(vertical: f32, horizontal: f32) -> Padding {
@@ -349,7 +350,7 @@ fn scenes(app: &App) -> Piece<'_> {
     grid = grid.push(container(more.spacing(px(5.0)).wrap()).padding(px(FOCUS_FRAME)));
     let content = column![container(head).padding(pad(0.0, FOCUS_FRAME)), grid].spacing(px(12.0));
     let area = container(content).padding(pad(12.0, EDGES - FOCUS_FRAME));
-    scrollable(area).id("scenes").width(Fill).height(Fill).style(style::scroll).direction(bar()).into()
+    Glide(scrollable(area).id("scenes").width(Fill).height(Fill).style(style::scroll).direction(bar()).into()).into()
 }
 
 fn bar() -> scrollable::Direction {
@@ -430,7 +431,7 @@ fn card<'a>(app: &'a App, card: Card<'a>, members: Option<&[String]>) -> Piece<'
 
 fn panel<'a>(id: &'static str, content: Piece<'a>, width: Length) -> Piece<'a> {
     let content = container(content).max_width(px(MAX_PANEL_WIDTH));
-    scrollable(content).id(id).width(width).height(Fill).style(style::scroll).direction(bar()).into()
+    Glide(scrollable(content).id(id).width(width).height(Fill).style(style::scroll).direction(bar()).into()).into()
 }
 
 fn section<'a>() -> iced::widget::Column<'a, Message> {

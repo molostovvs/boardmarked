@@ -5,6 +5,7 @@ mod crisp;
 mod daemon;
 mod desktop;
 mod disk;
+mod glide;
 mod pictures;
 mod reveal;
 #[cfg(test)]

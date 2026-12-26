@@ -162,6 +162,15 @@ so this is where to look when something seems pointless. Each entry starts with 
   (`scale_factor` in `main.rs` cancels the scale of the compositor), and every widget starts and ends at a whole pixel.
 - `pictures::scale`: tiny-skia places a picture that it has to scale up to a pixel beside its frame, and draws it slower
   and rougher than one that already has the right size.
+- `Glide`: iced moves the content by a whole notch of the wheel at once, 60 px. `Glide` spreads it over the next frames, in
+  whole pixels, and asks for no more frames as soon as the content stops. A touchpad sends small steps already, so they pass
+  through.
+- `first_and_largest_damage`: iced_tiny_skia repaints the parts that changed, and does not see that they overlap. A step of the
+  scenes gave up to 102 parts and cost 95 ms, a repaint of the whole window 3 ms. iced merges the parts in the order of the
+  distance of their center from the corner of the window. So an empty layer that is larger than the scroll area lies around
+  that corner, comes first and takes in the others. Its size follows from the places of the widgets, so it counts as
+  changed only when something moved.
+- `focus` in `style.rs`: tiny-skia blends a transparent border like any other, over the whole area of a card.
 - `Effect::MeasureWindow`: after a change of the scale, iced 0.14 converts the size in `Resized` by the scale from before.
   Only a question for the size gets the right one.
 - `desktop::follow` speaks D-Bus itself. The feature `linux-theme-detection` of iced does the same with 37 more crates and an
