@@ -73,5 +73,14 @@ Point point_of_terrain(float across, float row) {
     float hollow = mix(1.0, smoothstep(-0.1, 0.55, open), param_light), ambient = mix(0.22, 0.12, param_light);
     float line_light = 1.5 * smoothstep(0.02, 0.2, facing) * mix(ambient, 1.0, lamp * sqrt(lamp)) * (0.35 + 0.65 * open) * (0.25 + 0.75 * clearness) * (0.55 + 0.45 * open) * hollow * moonlight;
     float ground_light = lamp * lamp * open * clearness * mix(0.10 * lamp * open * even, 0.34 * pool * pool, param_light);
+    if (iLight > 0.0) {
+        float shade = 1.0 - lamp, crest = smoothstep(0.15, 0.95, open), mist = param_light * smoothstep(-0.6, 1.3, clouds);
+        float air = 0.12 + 0.88 * clearness, out_of_mist = 1.0 - 0.75 * mist;
+        float line_ink = smoothstep(0.02, 0.2, facing) * (0.10 + 0.50 * crest) * (0.45 + 0.75 * shade) * air * out_of_mist;
+        float ink_gathered_at_ridge = 0.25 * smoothstep(0.45, 0.0, facing);
+        float wash = crest * (0.08 + 0.52 * shade * shade + ink_gathered_at_ridge) * air * out_of_mist;
+        line_light = mix(line_light, line_ink, iLight);
+        ground_light = mix(ground_light, wash, iLight);
+    }
     return Point(vec2(across, up), row / float(param_spacing), line_spacing, line_light, ground_light, clearness, facing);
 }

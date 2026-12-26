@@ -8,6 +8,7 @@ loop = 1800
 [params.color]
 type = "color"
 default = "#fbfcff"
+light = "#23404e"
 label = "Line color"
 
 [params.spacing]
