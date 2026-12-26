@@ -5,14 +5,14 @@ layout(location = 3) out float gust;
 layout(location = 4) flat out vec3 moon;
 layout(location = 5) out vec3 haze;
 
-const float ROWS = 240.0, COLUMNS = 300.0, FARTHEST = 5000.0, ROWS_NARROW_TO_HORIZON = 1.35;
+const float ROWS = 240.0, COLUMNS = 300.0, FARTHEST = 5000.0, ROWS_NARROW_TO_HORIZON = 1.35, UNDER_THE_EYE = 1.7;
 const int WAVES = 18;
 
 void main() {
     float row = float(gl_InstanceIndex + (gl_VertexIndex & 1));
-    float lowest = (1.0 + HORIZON) / FOCAL_LENGTH * 1.35, highest = EYE_HEIGHT / FARTHEST;
+    float lowest = (1.0 + HORIZON) / FOCAL_LENGTH * 1.05, highest = EYE_HEIGHT / FARTHEST;
     float down = row / ROWS;
-    float drop = highest + (lowest - highest) * pow(down, ROWS_NARROW_TO_HORIZON);
+    float drop = highest + (lowest - highest) * pow(down, ROWS_NARROW_TO_HORIZON) + UNDER_THE_EYE * pow(down, 45.0);
     float drop_per_row = lowest * ROWS_NARROW_TO_HORIZON * pow(max(down, 0.5 / ROWS), ROWS_NARROW_TO_HORIZON - 1.0) / ROWS;
     float depth = EYE_HEIGHT / drop, depth_per_row = depth * depth / EYE_HEIGHT * drop_per_row;
     float across = (float(gl_VertexIndex >> 1) / COLUMNS * 2.0 - 1.0) * aspect() * 1.12;
@@ -28,7 +28,7 @@ void main() {
         float turn = spread * (fract(n * 0.618034 + 0.31) - 0.5) + 0.15;
         vec2 direction = vec2(WIND.x * cos(turn) - WIND.y * sin(turn), WIND.x * sin(turn) + WIND.y * cos(turn));
         float wave_number = TAU / size;
-        float steepness = param_swell * (i < 5 ? 0.030 : 0.036);
+        float steepness = param_swell * (i < 6 ? 0.040 : 0.036);
         float turn_per_row = wave_number * direction.y * depth_per_row;
         float seen = exp(-0.12 * turn_per_row * turn_per_row) * seen_as_wave_at_this_speed(wave_number);
         float phase = wave_number * dot(direction, flat_place) - turning(wave_number) + TAU * fract(n * 0.754878);

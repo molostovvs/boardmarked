@@ -1,5 +1,5 @@
-const float TAU = 6.2831853, LOOP_SECONDS = 1200.0, GRAVITY = 9.81, PACE = 0.6;
-const float EYE_HEIGHT = 5.0, FOCAL_LENGTH = 2.0, HORIZON = 0.30;
+const float TAU = 6.2831853, LOOP_SECONDS = 1200.0, GRAVITY = 9.81, PACE = 0.5;
+const float EYE_HEIGHT = 5.5, FOCAL_LENGTH = 2.0, HORIZON = 0.30;
 const float MOON_ALTITUDE = 0.42;
 const vec2 WIND = vec2(0.42, -0.91);
 
@@ -28,7 +28,7 @@ vec3 sky_light(vec3 direction, vec3 moon) {
     float glow = toward_moon * toward_moon;
     glow *= glow; glow *= glow;
     float haze = exp(-mix(6.0, 4.5, iLight) * up);
-    vec3 night = mix(vec3(0.0036, 0.0062, 0.0112), vec3(0.0175, 0.0285, 0.0430), haze);
+    vec3 night = mix(vec3(0.0042, 0.0074, 0.0128), vec3(0.0230, 0.0365, 0.0530), haze);
     night += moonlight() * vec3(0.72, 0.95, 1.20) * glow * (0.013 + 0.020 * haze);
     vec3 morning = mix(vec3(0.62, 0.69, 0.74), vec3(0.83, 0.86, 0.87), haze) + moonlight() * 0.13 * glow;
     return mix(night, morning, iLight);
