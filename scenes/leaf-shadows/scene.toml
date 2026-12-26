@@ -69,5 +69,11 @@ frag = "far.frag"
 channels = [{ source = "a", filter = "mipmap" }]
 
 [[pass]]
+target = "d"
+format = "rgba8"
+still = true
+frag = "plaster.frag"
+
+[[pass]]
 frag = "wall.frag"
-channels = ["b", "c"]
+channels = ["b", "c", { source = "d", filter = "nearest" }]

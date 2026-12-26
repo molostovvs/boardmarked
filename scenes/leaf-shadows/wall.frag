@@ -1,23 +1,10 @@
 #include "disk.glsl"
+#include "plaster.glsl"
 
 const float FRAME_SOFTNESS = 0.017, PIER_HALF_WIDTH = 0.16;
 const vec2 PANE = vec2(0.56, 0.60);
 const vec3 NIGHT_SHADE = vec3(0.026, 0.032, 0.044), DAY_SHADE = vec3(0.800, 0.824, 0.838);
 const vec3 THROUGH_A_LEAF = vec3(0.90, 1.05, 0.72);
-const vec2 LIGHT_ACROSS_THE_PLASTER = vec2(0.86, -0.5);
-
-float slope_of_noise(vec2 p, vec2 towards) {
-    ivec2 i = ivec2(floor(p));
-    vec2 f = fract(p), u = f * f * (3.0 - 2.0 * f), slope = 6.0 * f * (1.0 - f);
-    float a = hash(i), b = hash(i + ivec2(1, 0)), c = hash(i + ivec2(0, 1)), d = hash(i + 1);
-    return dot(slope * vec2(mix(b - a, d - c, u.y), mix(c - a, d - b, u.x)), towards);
-}
-
-float plaster(vec2 p) {
-    return slope_of_noise(p * vec2(19.0, 25.0), LIGHT_ACROSS_THE_PLASTER) * 0.6
-        + slope_of_noise(p.yx * 83.0 + 7.0, LIGHT_ACROSS_THE_PLASTER.yx) * 0.7
-        + slope_of_noise(p * 210.0, LIGHT_ACROSS_THE_PLASTER) * 0.6;
-}
 
 float inside(float distance, float softness) { return smoothstep(-softness, softness, distance); }
 
@@ -54,7 +41,8 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     vec3 shade = mix(NIGHT_SHADE * (0.55 + 0.75 * scattered), DAY_SHADE * (0.955 + 0.055 * scattered), iLight);
     vec3 lit = param_light * mix(param_window ? 0.60 : 0.47, 1.0, iLight);
     vec3 color = mix(shade, lit, light) + green * THROUGH_A_LEAF * mix(0.014, 0.020, iLight);
-    color *= 1.0 + plaster(p) * mix(0.030, 0.0085, iLight) * (0.3 + light);
+    float plaster = (texelFetch(iChannel2, ivec2(fragCoord), 0).r * 2.0 - 1.0) * STEEPEST_PLASTER;
+    color *= 1.0 + plaster * mix(0.030, 0.0085, iLight) * (0.3 + light);
     float grain = hash(ivec2(fragCoord)) - 0.5;
     fragColor = vec4(color + grain * 1.5 / 255.0, 1.0);
 }
