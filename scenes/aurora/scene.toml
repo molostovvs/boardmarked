@@ -47,5 +47,17 @@ instances = 360
 blend = "add"
 
 [[pass]]
+target = "c"
+format = "rgba8"
+still = true
+frag = "landscape.frag"
+
+[[pass]]
+target = "d"
+scale = 0.25
+still = true
+frag = "blotches.frag"
+
+[[pass]]
 frag = "night.frag"
-channels = ["a", "b"]
+channels = ["a", "b", { source = "c", filter = "nearest" }, "d"]
