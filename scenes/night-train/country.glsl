@@ -41,12 +41,31 @@ float hash(ivec2 p) {
     return float(n * 2246822519u >> 8) / 16777216.0;
 }
 
+const int ENDLESS = 0;
+
 int around(int cell, int cells) { return (cell + 2 * cells) % cells; }
+
+int around_once(int cell, int cells) { return cell < 0 ? cell + cells : cell >= cells ? cell - cells : cell; }
+
+vec4 hash_of_corners(ivec2 left_low, int columns, int rows) {
+    const uvec2 STEP = uvec2(1597334673u, 3812015801u);
+    uvec2 low = uvec2(left_low) * STEP;
+    uvec2 qx = uvec2(low.x, left_low.x + 1 == columns ? 0u : low.x + STEP.x), qy = uvec2(low.y, left_low.y + 1 == rows ? 0u : low.y + STEP.y);
+    uvec4 n = (qx.xyxy ^ qy.xxyy) * 1597334673u;
+    n ^= n >> 15;
+    return vec4(n * 2246822519u >> 8) / 16777216.0;
+}
+
+float between_corners(vec4 corners, vec2 f) {
+    f = f * f * (3.0 - 2.0 * f);
+    vec2 rows = mix(corners.xz, corners.yw, f.x);
+    return mix(rows.x, rows.y, f.y);
+}
 
 float along_track(float meters, float cell_meters, int row) {
     int cells = int(round(TRACK_METERS / cell_meters));
     float place = meters / TRACK_METERS * float(cells), left = floor(place), f = place - left;
-    int cell = around(int(left), cells);
+    int cell = around_once(int(left), cells);
     return mix(hash(ivec2(cell, row)), hash(ivec2(cell + 1 == cells ? 0 : cell + 1, row)), f * f * (3.0 - 2.0 * f));
 }
 
@@ -85,6 +104,12 @@ float distance_on_plain(float screen_height) { return -PLAIN * FOCAL_LENGTH / ma
 
 float height_on_screen(float meters_up, int layer) { return HORIZON + meters_up * screen_per_meter(layer); }
 
+float always_covered_below(int layer) {
+    const float PLAIN_FADES_IN = 0.05, SLACK = 0.004;
+    return layer < VALLEY ? height_on_screen(GROUND[layer + 1], layer + 1) - SLACK
+        : layer == VALLEY ? height_on_screen(PLAIN, VALLEY) - PLAIN_FADES_IN - SLACK : -1.1;
+}
+
 vec3 ink() { return mix(vec3(0.0085, 0.0110, 0.0160), vec3(0.385, 0.428, 0.460), iLight); }
 
 float disk_across() { return 0.40 * aspect(); }
@@ -108,9 +133,8 @@ float grain(vec2 pixel) {
 
 float smooth_noise(vec2 p, int columns) {
     vec2 left = floor(p), f = p - left;
-    int x = around(int(left.x), columns), next = x + 1 == columns ? 0 : x + 1, y = int(left.y) + 500;
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(ivec2(x, y)), hash(ivec2(next, y)), f.x), mix(hash(ivec2(x, y + 1)), hash(ivec2(next, y + 1)), f.x), f.y);
+    ivec2 left_low = ivec2(around_once(int(left.x), columns), int(left.y) + 500);
+    return between_corners(hash_of_corners(left_low, columns, ENDLESS), f);
 }
 
 float noise_in_the_air(float cells_on_screen, float bend, float height, int layer, float across) {

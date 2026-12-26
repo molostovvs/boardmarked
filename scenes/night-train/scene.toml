@@ -39,10 +39,37 @@ frag = "sky.frag"
 channels = [{ source = "a", wrap = "repeat" }]
 
 [[pass]]
-vert = "land.vert"
-frag = "land.frag"
+vert = "far.vert"
+frag = "far.frag"
 topology = "triangle-strip"
 vertices = 4
-instances = 16445
+instances = 8105
+blend = "over"
+channels = [{ source = "trees.png", filter = "mipmap", wrap = "clamp" }, { source = "a", wrap = "repeat" }]
+
+[[pass]]
+vert = "plain.vert"
+frag = "plain.frag"
+topology = "triangle-strip"
+vertices = 4
+instances = 256
+blend = "over"
+channels = [{ source = "trees.png", filter = "mipmap", wrap = "clamp" }, { source = "a", wrap = "repeat" }]
+
+[[pass]]
+vert = "village.vert"
+frag = "village.frag"
+topology = "triangle-strip"
+vertices = 4
+instances = 636
+blend = "over"
+channels = [{ source = "trees.png", filter = "mipmap", wrap = "clamp" }, { source = "a", wrap = "repeat" }]
+
+[[pass]]
+vert = "near.vert"
+frag = "near.frag"
+topology = "triangle-strip"
+vertices = 4
+instances = 8834
 blend = "over"
 channels = [{ source = "trees.png", filter = "mipmap", wrap = "clamp" }, { source = "a", wrap = "repeat" }]

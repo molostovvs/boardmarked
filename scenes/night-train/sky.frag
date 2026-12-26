@@ -1,4 +1,3 @@
-const float HIDDEN_BY_THE_PLAIN = -0.45;
 const float DISK_HEIGHT = 0.42;
 const float DISK_RADIUS = 0.032, STAR_CELL = 82.0, VEILS_IN_A_TILE = 10.0;
 
@@ -24,7 +23,7 @@ float veils(vec2 p) {
 
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     vec2 p = (2.0 * fragCoord - iResolution.xy) / iResolution.y;
-    if (p.y < HIDDEN_BY_THE_PLAIN) {
+    if (p.y < height_on_screen(GROUND[MOUNTAINS], MOUNTAINS) - 0.004) {
         fragColor = vec4(0.0, 0.0, 0.0, 1.0);
         return;
     }
@@ -40,6 +39,6 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     color += disk_light * (disk + halo * mix(0.26, 0.65, iLight));
     color *= 1.0 + mix(0.8, -0.055, iLight) * (cloud - 0.4) * exp(-0.8 * up);
     float clear = (1.0 - iLight) * (1.0 - 0.9 * cloud) * smoothstep(0.3, 1.0, up) * smoothstep(0.1, 0.7, d);
-    color += 0.42 * vec3(0.82, 0.90, 1.0) * clear * stars(fragCoord * 1440.0 / iResolution.y);
+    if (clear > 0.0) color += 0.42 * vec3(0.82, 0.90, 1.0) * clear * stars(fragCoord * 1440.0 / iResolution.y);
     fragColor = vec4(color + grain(fragCoord), 1.0);
 }
