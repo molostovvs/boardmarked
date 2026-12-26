@@ -22,6 +22,7 @@ scenes_with_shaders_bin = [
   'rain',
   'sand-figures',
   'saturn',
+  'shoreline',
   'snowfall',
   'solar-system',
   'starlings',
