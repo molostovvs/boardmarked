@@ -1,6 +1,6 @@
 const float CIRCUMRADIUS = 1.7320508, CAMERA_DISTANCE = 6.5, SIZE_ON_SCREEN = 0.72, REACH = SIZE_ON_SCREEN * 1.12;
 const float ZOOM = SIZE_ON_SCREEN * 3.6172;
-const int PAIRS_OF_FACES = 16;
+const int PAIRS_OF_FACES = 16, TILES_IN_A_ROW = 32, MOST_FACES_IN_A_TILE = 22;
 const float GOLDEN = 0.6180340, INRADIUS = 1.3763819, OCTAHEDRON_EDGES = 1.2247449;
 const vec2 HALFWAY_TO_ICOSAHEDRON = vec2(1.4733704, 1.6180340), HALFWAY_TO_CUBE = vec2(1.2247449, 1.4142136);
 const float CLEARANCE = 0.5, AWAY = CIRCUMRADIUS + CLEARANCE;
@@ -55,13 +55,18 @@ mat3 object_to_camera() {
         * turn(vec3(0.0, 1.0, 0.0), a * LOOP_SECONDS / SECONDS_PER_TURN);
 }
 
-vec3 face_normal(Solid solid, int pair) {
-    if (pair >= 12) return normalize(vec3((pair & 1) * 2 - 1, (pair & 2) - 1, 1.0));
-    vec2 cube = normalize(vec2(1.0, solid.cube_split)), edge = normalize(vec2(1.0, 1.0 - solid.twist));
+struct Normals { mat3 view; vec2 cube; vec2 edge; };
+
+Normals normals_of(Solid solid, mat3 view) {
+    return Normals(view, normalize(vec2(1.0, solid.cube_split)), normalize(vec2(1.0, 1.0 - solid.twist)));
+}
+
+vec3 face_normal(Normals normals, int pair) {
+    if (pair >= 12) return normals.view * (vec3((pair & 1) * 2 - 1, (pair & 2) - 1, 1.0) / CIRCUMRADIUS);
     float mirrored = pair % 6 < 3 ? 1.0 : -1.0;
-    vec3 normal = pair < 6 ? vec3(0.0, cube.x, mirrored * cube.y) : vec3(mirrored * edge.y, edge.x, 0.0);
-    for (int turns = pair % 3; turns > 0; turns--) normal = normal.zxy;
-    return normal;
+    vec3 normal = pair < 6 ? vec3(0.0, normals.cube.x, mirrored * normals.cube.y) : vec3(mirrored * normals.edge.y, normals.edge.x, 0.0);
+    int turns = pair % 3;
+    return normals.view * (turns == 0 ? normal : turns == 1 ? normal.zxy : normal.yzx);
 }
 
 float face_distance(Solid solid, int pair) { return pair < 6 ? solid.cube_faces : pair < 12 ? solid.edge_faces : solid.corner_faces; }

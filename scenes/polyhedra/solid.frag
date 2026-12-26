@@ -14,11 +14,6 @@ float line(float d) {
 
 float glow(float d) { return exp(-3.0 * d / (GLOW_PIXELS * iResolution.y / 1440.0)); }
 
-float glint(Face a, Face b, vec3 at, vec3 lamp) {
-    vec3 outward = normalize(a.normal + b.normal + vec3(0.0, 0.0, 1e-4)), halfway = normalize(normalize(lamp - at) + vec3(0.0, 0.0, 1.0));
-    return pow(max(dot(outward, halfway), 0.0), 10.0);
-}
-
 float soft_window(vec3 at, vec3 direction, vec3 lamp, vec2 size) {
     vec3 towards = normalize(lamp), side = normalize(cross(vec3(0.0, 1.0, 0.0), towards)), up = cross(towards, side);
     vec3 ray = direction + 0.22 * at;
@@ -36,29 +31,28 @@ vec2 light_in_glass(vec3 at, vec3 normal) {
         soft_window(at, mirrored, SECOND_LAMP, vec2(0.45, 1.1)));
 }
 
-vec3 point_at(float nearness) { return vec3(0.0, 0.0, CAMERA_DISTANCE) + vec3(place, -ZOOM) / max(nearness, 0.1); }
-
 vec4 wash(vec3 pigment, float density) { return vec4(pigment, 1.0) * clamp(density, 0.0, 1.0); }
 
 vec4 over(vec4 top, vec4 below) { return top + below * (1.0 - top.a); }
 
 void main() {
-    if (dot(place, place) > REACH * REACH) discard;
     Face front, back;
     find_faces(front, back);
-    vec3 front_point = point_at(front.nearness), back_point = point_at(back.nearness);
+    vec3 front_point = point_at(place, front.nearness), back_point = point_at(place, back.nearness);
+    vec3 halfway = halfway_to_lamp(front_point);
     float beyond = -1e9;
     vec2 lines = vec2(0.0), glows = vec2(0.0);
-    for (int i = 0; i < FACES; i++) {
+    for (int i = 0; i < MOST_FACES_IN_A_TILE; i++) {
+        if (i >= faces_here) break;
         Face f = face_at(i), seen = f.front ? front : back;
         beyond = max(beyond, beyond_outline(f, front, back));
-        float d = pixels(distance_to_edge(f, seen)), light = crease(f, seen) * (0.54 + 0.46 * glint(f, seen, front_point, LAMP));
+        float d = pixels(abs(distance_between(f, seen))), light = light_on_edge(f, seen, halfway);
         vec2 layer = f.front ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
         lines = max(lines, layer * line(d) * light);
         glows = max(glows, layer * glow(d) * light);
     }
     bool inside = front.nearness > back.nearness;
-    float outline = 0.60 + 0.40 * glint(front, back, front_point, LAMP);
+    float outline = 0.60 + 0.40 * glint(front, back, halfway);
     lines = max(lines * float(inside), vec2(line(pixels(abs(beyond))) * outline, 0.0));
     glows = max(glows * float(inside), vec2(glow(pixels(abs(beyond))) * outline, 0.0));
     vec2 glass = vec2(0.0);

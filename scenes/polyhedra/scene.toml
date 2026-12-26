@@ -41,6 +41,7 @@ vert = "echo.vert"
 frag = "echo.frag"
 topology = "triangle-strip"
 vertices = 4
+instances = 1024
 blend = "over"
 
 [[pass]]
@@ -52,4 +53,5 @@ vert = "solid.vert"
 frag = "solid.frag"
 topology = "triangle-strip"
 vertices = 4
+instances = 1024
 blend = "over"
