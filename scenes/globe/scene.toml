@@ -1,6 +1,6 @@
 name = "Globe"
 description = "The Earth at night from high above, its cities, its weather and the first light of the day"
-author = "boardmarked. City lights: NASA Black Marble 2016. Clouds: NASA Blue Marble. Coasts and relief: Natural Earth. All in the public domain"
+author = "boardmarked. City lights: NASA Black Marble 2016. Clouds: NASA VIIRS, 15 July 2019. Coasts and relief: Natural Earth. All in the public domain"
 license = "AGPL-3.0-or-later"
 tags = ["space", "night", "calm"]
 fps = 30
@@ -36,7 +36,7 @@ label = "Northern lights"
 
 [[pass]]
 frag = "earth.frag"
-channels = [{ source = "earth.jpg", wrap = "repeat" }, "lights.png", { source = "glow.png", wrap = "repeat" }]
+channels = [{ source = "earth.jpg", filter = "mipmap" }, { source = "lights.png", filter = "mipmap" }, { source = "glow.png", wrap = "repeat" }]
 
 [[pass]]
 vert = "aurora.vert"
