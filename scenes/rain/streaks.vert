@@ -16,6 +16,8 @@ void main() {
     float aspect = iResolution.x / iResolution.y;
     float end = mix(HORIZON - 0.06, -1.40, clamp(nearness * 1.6 + 0.5 * chance.y * step(0.10, nearness), 0.0, 1.0));
     float height = mix(0.05, 0.30, nearness) * (0.7 + 0.6 * chance.w);
+    float sharp_height = height;
+    height += (1.05 - end) * falls / LOOP_SECONDS * exposure_beyond_normal();
     float up = float(gl_VertexIndex >> 1) / float(ROWS - 1);
     vec2 p = vec2((chance.x * 2.0 - 1.0) * (aspect + 0.15), mix(1.05, end, fract(progress)) + up * height);
     float falling = step(chance.z, gust(iTime - age, p.x)) * (1.0 - smoothstep(0.94, 1.0, fract(progress)));
@@ -34,7 +36,7 @@ void main() {
         vec2 d = p - LAMP[i].place - vec2(0.0, HORIZON);
         lit += LAMP[i].light / (1.0 + 70.0 * dot(d, d));
     }
-    float body = sin(up * 0.5 * TAU) * falling * wanted_half_width / half_width;
+    float body = sin(up * 0.5 * TAU) * falling * wanted_half_width / half_width * sharp_height / height;
     vec3 night = (param_color * 0.055 + param_lamps * 0.20 * lit) * param_brightness;
     float ink = mix(0.16, 0.30, nearness);
     light = mix(vec4(night, 0.0), vec4(param_color * ink, ink), iLight) * body;

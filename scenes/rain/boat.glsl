@@ -3,9 +3,10 @@ const vec2 LANTERN_RADIUS = vec2(0.050, 0.075);
 const float HALF_BOAT = 0.082;
 
 vec2 place_on_boat(vec2 p) {
-    float t = loop_angle(), roll = 0.030 * sin(430.0 * t) + 0.018 * sin(281.0 * t + 1.0);
+    float t = loop_angle(), rocking = 1.0 / (1.0 + 12.0 * exposure_beyond_normal());
+    float roll = rocking * (0.030 * sin(430.0 * t) + 0.018 * sin(281.0 * t + 1.0));
     vec2 boat = vec2(-0.80 + 0.16 * sin(2.0 * t), -0.170);
-    vec2 q = (p - boat) / HALF_BOAT - vec2(0.0, 0.012 * sin(367.0 * t));
+    vec2 q = (p - boat) / HALF_BOAT - vec2(0.0, 0.012 * rocking * sin(367.0 * t));
     return vec2(q.x + roll * q.y, q.y - roll * q.x);
 }
 

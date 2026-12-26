@@ -1,12 +1,15 @@
 #include "shore.glsl"
 #include "boat.glsl"
 
-const float SHORE_WATER = 0.006;
+const float SHORE_WATER = 0.006, STEEPEST_IN_INK = 0.40;
 
 vec3 water(vec2 p, vec2 slope, float depth, float rain) {
     vec3 view = vec3(p, FOCAL_LENGTH), normal = normalize(vec3(-slope.x, 1.0, -slope.y));
     vec3 mirrored = reflect(view, normal);
     vec2 seen = vec2(mirrored.x, max(mirrored.y, 0.0)) * FOCAL_LENGTH / max(mirrored.z, 0.05);
+    float gentle = STEEPEST_IN_INK * depth;
+    vec2 seen_in_calm = vec2(p.x, depth), bent = clamp((seen - seen_in_calm) / gentle, -8.0, 8.0);
+    seen = mix(seen, seen_in_calm + gentle * tanh(bent), iLight);
     float facing = clamp(-dot(normalize(view), normal), 0.0, 1.0);
     float reflected = 0.32 + 0.68 * pow(1.0 - facing, 3.0);
     vec3 color = mix(wash(vec3(0.006, 0.010, 0.014), 0.38), hills(sky(seen), seen, 0.02 + 0.16 * depth, rain), reflected);
