@@ -158,6 +158,10 @@ class Scenes(unittest.TestCase):
                 errors = self.errors(toml, **{**good, "image_frag": GRAY, **changed})
                 self.assertEqual(errors[:len(expected)], expected)
 
+    def test_character_that_is_not_ascii(self):
+        self.need_gpu()
+        self.assertRegex(self.errors(IMAGE, image_frag="\nvoid mainImage(out vec4 o, in vec2 f) { o = vec4(1.0 \u2212 0.5); }\n")[0], "^test/image.frag:2: .*\ufffd")
+
     def test_no_way_to_include_a_file_outside_of_the_scene(self):
         self.need_gpu()
         outside = f"{self.dir}/outside.glsl"

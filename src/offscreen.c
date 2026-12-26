@@ -12,6 +12,7 @@
 #include "offscreen.h"
 #include "scene.h"
 #include "vk.h"
+#include "status.h"
 
 enum { HISTORY_SECONDS = 60 };
 enum { CHECK_SECONDS = 90, PICTURE_SECONDS = 25, MOST_SLOW_FRAMES = 20 };
@@ -181,15 +182,6 @@ static int render(int w, int h, const char *prefix, char **times, int count) {
     return 0;
 }
 
-static void print_string(FILE *to, const char *s, size_t n) {
-    fputc('"', to);
-    for (; n--; s++)
-        if (*s == '"' || *s == '\\') fprintf(to, "\\%c", *s);
-        else if ((unsigned char)*s < 32) fprintf(to, "\\u%04x", *s);
-        else fputc(*s, to);
-    fputc('"', to);
-}
-
 static void print_errors(FILE *to, char *lines) {
     char *line, *rest = lines, *comma = "";
     fputs("\"errors\": [", to);
@@ -199,13 +191,14 @@ static void print_errors(FILE *to, char *lines) {
         int number = 0, after = 0;
         fprintf(to, "%s{\"file\": ", comma);
         if (line[file] == ':' && memchr(line, '/', file)) {
-            print_string(to, line, file);
+            line[file] = 0;
+            print_json_string(to, line);
             line += file + 1;
             if (sscanf(line, "%d:%n", &number, &after) == 1 && after) line += after;
             line += *line == ' ';
         } else fputs("null", to);
         fprintf(to, number ? ", \"line\": %d, \"message\": " : ", \"line\": null, \"message\": ", number);
-        print_string(to, line, strlen(line));
+        print_json_string(to, line);
         fputc('}', to);
         comma = ", ";
     }
@@ -431,14 +424,14 @@ static int measure_scene(FILE *to, int full_w, int full_h, double at) {
     if (!measured) fprintf(warnings, "gpu_ms is an estimate from a smaller size\n");
     fclose(warnings);
     fprintf(to, "{\"ok\": true, \"width\": %d, \"height\": %d, \"device\": ", w, h);
-    print_string(to, vk.device_name, strlen(vk.device_name));
+    print_json_string(to, vk.device_name);
     fprintf(to, ", \"at\": %.10g, \"gpu_ms\": %.3f, \"vram_mb\": %.1f, \"compile_ms\": %.0f, \"scale\": %.2f, ", at, ms, vram_mb, compile_ms, scale);
     if (can_look) fprintf(to, "\"mean\": %.1f, \"peak\": %.0f, \"dark\": %.3f, ", look.mean, look.peak, look.dark_share);
     fputs("\"errors\": [], \"warnings\": [", to);
     char *line, *left = text;
     for (const char *comma = ""; (line = strsep(&left, "\n")) && *line; comma = ", ") {
         fputs(comma, to);
-        print_string(to, line, strlen(line));
+        print_json_string(to, line);
     }
     fputs("]}\n", to);
     return 0;
