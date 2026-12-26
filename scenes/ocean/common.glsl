@@ -13,7 +13,7 @@ float turning(float wave_number) {
 
 float seen_as_wave_at_this_speed(float wave_number) {
     float turned = PACE * sqrt(GRAVITY * wave_number) * iTimeDelta;
-    return exp(-0.35 * turned * turned);
+    return exp(-0.18 * turned * turned);
 }
 
 vec3 moon_direction() {

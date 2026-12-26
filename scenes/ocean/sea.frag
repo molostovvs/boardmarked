@@ -17,13 +17,13 @@ float kept(float texel_level) { return exp2(-0.5 * texel_level * texel_level * 0
 
 float blur_by_motion(float wave_number) {
     float turned = PACE * PACE * GRAVITY * wave_number * iTimeDelta * iTimeDelta;
-    return 0.6 * min(turned, 1.0);
+    return 0.4 * min(turned, 1.0);
 }
 
 void main() {
     float distance_ = length(vec3(place.xy, EYE_HEIGHT - place.z));
     vec3 to_eye = vec3(-place.xy, EYE_HEIGHT - place.z) / distance_;
-    float across = 2.0 / (FOCAL_LENGTH * iResolution.y) * place.y, along = across / max(to_eye.z, 0.001);
+    float across = 2.0 / (FOCAL_LENGTH * iResolution.y) * place.y, along = across / max(dot(to_eye, normalize(vec3(-slope, 1.0))), 0.0015);
 
     float level_a = level(19.0, across, along), level_b = level(4.1, across, along);
     vec2 ripples = 0.090 * textureLod(iChannel0, place.xy / 19.0, level_a).rg;
@@ -37,8 +37,10 @@ void main() {
     float rough = 0.0007 + lost_slope + 0.0068 * (1.0 - kept_a * kept_a) + 0.0096 * (1.0 - kept_b * kept_b);
     rough += blur_by_motion(TAU / 4.0) * 0.0068 * kept_a * kept_a + blur_by_motion(TAU / 0.6) * 0.0096 * kept_b * kept_b;
     vec2 change = fwidth(s);
-    rough += 0.12 * dot(change, change);
+    rough += min(0.12 * dot(change, change), 0.006);
 
+    float turned_away = max(0.7 * sqrt(rough) - dot(vec3(-s, 1.0), to_eye), 0.0);
+    s -= turned_away * to_eye.xy;
     vec3 normal = normalize(vec3(-s, 1.0));
     float facing = dot(normal, to_eye);
     float cosine = sqrt(facing * facing + 0.35 * rough);
