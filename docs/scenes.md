@@ -62,6 +62,7 @@ target = "a"             # buffer a, b, c or d; without a target the pass draws 
 frag = "buffer-a.frag"
 format = "rgba16f"       # the default, or "rgba32f" as on Shadertoy, or "rgba8"
 scale = 0.5              # of the drawing resolution, for buffers
+still = true             # drawn once and kept, for buffers without motion; the default is false
 
 [[pass]]
 frag = "image.frag"
@@ -77,6 +78,11 @@ An image is a PNG or JPEG file and stands upright: (0, 0) is its bottom left cor
 
 A buffer that reads itself, or a buffer that a later pass writes, gets the content of the previous frame. Buffers start
 at 0, and start again when the size of the monitor changes; `iFrame` is 0 then.
+
+A pass with `still = true` is drawn once, and later frames only read its buffer. It is drawn again when the wallpaper comes
+back, when its size or a parameter changes, and in each frame while the theme changes. So it can use parameters, `iLight` and
+images, but `iTime` and `iFrame` stand still in it, and it can read only other still buffers. Use it for everything
+expensive that does not move: a landscape, a table of numbers, thousands of leaves.
 
 A parameter needs `type` and `default`. `min`, `max` and `label` are optional, a color and a bool have no `min` and
 `max`. An `int` without them goes from -16777216 to 16777216. All files are in the directory of the scene or below it. A
@@ -110,7 +116,7 @@ from `gl_VertexIndex` and `gl_InstanceIndex`. This is much cheaper than testing 
 [[pass]]
 vert = "lines.vert"
 frag = "lines.frag"
-topology = "triangle-strip"   # or "triangles", "lines", "points"
+topology = "triangle-strip"   # the default, or "triangles", "lines", "points"
 vertices = 4                  # of one instance
 instances = 2000              # a number (default 1), or the name of an int parameter with a min and a max
 blend = "add"                 # or "over", "alpha", "none" (default)

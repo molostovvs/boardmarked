@@ -10,7 +10,7 @@ common = "common.glsl"
 [params.color]
 type = "color"
 default = "#d6d0c6"
-light = "#4a3a2c"
+light = "#8a7864"
 label = "Color of the ice"
 
 [params.planet]

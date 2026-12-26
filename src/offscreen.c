@@ -69,6 +69,12 @@ static double draw(int64_t frame, double seconds) {
     return draw_gpu_ms(scene, &out, &m);
 }
 
+static double draw_only_buffers(int64_t frame, double seconds) {
+    struct moment m = moment_at(frame, seconds);
+    m.only_buffers = true;
+    return draw_gpu_ms(scene, &out, &m);
+}
+
 static double fastest_ms_at(double seconds) {
     struct moment m = moment_at(0, seconds);
     return fastest_gpu_ms(scene, &out, &m);
@@ -156,7 +162,7 @@ static int render(int w, int h, const char *prefix, char **times, int count) {
         t = atof(*times);
         int64_t frames_between = scene->needs_previous_frames ? lround(fmin((t > last ? t - last : t) / step, most_frames_before)) - (frame && t > last) : 0;
         for (; frames_between > 0; frames_between--) {
-            double ms = draw(frame++, t - frames_between * step);
+            double ms = draw_only_buffers(frame++, t - frames_between * step);
             if (ms < SAFE_MS || ++slow_frames < MOST_SLOW_FRAMES) continue;
             snprintf(error, sizeof error, "too slow: a frame at %dx%d takes about %.0f ms, and this scene needs the frames before it", w, h, ms);
             die(error);

@@ -34,6 +34,7 @@ float *param_value_in_theme(struct param *p, bool light);
 struct scene {
     bool needs_previous_frames;
     bool out_of_memory;
+    bool still_passes_are_old;
 };
 
 struct moment {
@@ -41,6 +42,7 @@ struct moment {
     double fps;
     int64_t frame;
     double light;
+    bool only_buffers;
 };
 
 struct scene *scene_open(const struct scene_info *info, char *error, size_t size);

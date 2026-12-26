@@ -42,7 +42,7 @@ struct shader_scene {
     struct buffer buffer[BUFFERS];
     struct picture picture[MAX_PICTURES];
     int picture_count, picture_of[MAX_PASSES][CHANNELS];
-    bool alternates, needs_black;
+    bool alternates, needs_black, has_still_passes;
     struct image black;
 
     VkPipeline pipeline[MAX_PASSES];
@@ -60,6 +60,7 @@ struct shader_scene {
     bool restart_frame_number;
     int64_t first_frame;
     int variant;
+    double light_of_still_passes;
 };
 
 static const uint32_t full_vert[] = {
@@ -129,6 +130,7 @@ static bool find_needed_images(struct shader_scene *s, char *error, size_t size)
             if (!b->used) b->first_pass = i;
             b->used = true;
             b->last_pass = i;
+            s->has_still_passes |= all->pass[i].still;
         }
     for (int i = 0; i < all->count; i++)
         for (int k = 0; k < CHANNELS; k++) {
@@ -231,6 +233,7 @@ struct scene *scene_open(const struct scene_info *info, char *error, size_t size
 
 void scene_configure(struct scene *scene, const struct scene_info *info) {
     ((struct shader_scene *)scene)->info = *info;
+    scene->still_passes_are_old = true;
 }
 
 static uint32_t levels(uint32_t w, uint32_t h) {
@@ -415,11 +418,14 @@ static void write_sets(struct shader_scene *s) {
         }
 }
 
-static void record(struct shader_scene *s, struct output *o, uint32_t image, int variant) {
-    o->variant = variant;
+static int recording_of(int variant, bool with_still_passes) { return variant + (with_still_passes ? 0 : 2); }
+
+static void record(struct shader_scene *s, struct output *o, uint32_t image, int variant, bool with_still_passes) {
+    o->variant = recording_of(variant, with_still_passes);
     VkCommandBuffer c = vk_begin(o, image);
     for (int i = 0; i < s->passes.count; i++) {
         const struct pass *p = &s->passes.pass[i];
+        if (p->still && !with_still_passes) continue;
         const struct buffer *b = p->target == SCREEN ? NULL : &s->buffer[p->target];
         struct image to = b ? image_to_draw(b, b->reads_itself ? variant : 0) : o->image[image];
         if (!i || p[-1].target != p->target) {
@@ -456,7 +462,11 @@ void scene_start(struct scene *scene, struct output *o) {
     if (s->scene.out_of_memory) return;
     write_sets(s);
     for (uint32_t i = 0; i < o->count; i++)
-        for (int v = 0; v <= s->alternates; v++) record(s, o, i, v);
+        for (int v = 0; v <= s->alternates; v++) {
+            record(s, o, i, v, true);
+            if (s->has_still_passes) record(s, o, i, v, false);
+        }
+    s->scene.still_passes_are_old = true;
 }
 
 void scene_stop(struct scene *scene) {
@@ -475,7 +485,10 @@ void scene_draw(struct scene *scene, uint32_t image, const struct moment *m) {
     if (s->restart_frame_number) s->first_frame = m->frame;
     s->restart_frame_number = false;
     if (s->alternates) s->variant = !s->variant;
-    s->out->variant = s->variant;
+    bool with_still_passes = !s->has_still_passes || scene->still_passes_are_old || m->light != s->light_of_still_passes;
+    s->out->variant = recording_of(s->variant, with_still_passes);
+    scene->still_passes_are_old = false;
+    s->light_of_still_passes = m->light;
 
     struct timespec t;
     struct tm d;
@@ -493,7 +506,8 @@ void scene_draw(struct scene *scene, uint32_t image, const struct moment *m) {
     for (int i = 0; i < s->passes.count; i++) {
         const struct pass *p = &s->passes.pass[i];
         uint32_t instances = p->instances_param < 0 ? p->instances : mixed_value(&s->info.params[p->instances_param], 0, m->light);
-        f.draw[i] = (VkDrawIndirectCommand){p->vertices, instances, 0, 0};
+        bool draws = p->target != SCREEN || !m->only_buffers;
+        f.draw[i] = (VkDrawIndirectCommand){p->vertices, draws ? instances : 0, 0, 0};
     }
     memcpy(s->frame_data + image * FRAME_STRIDE, &f, sizeof f);
 }

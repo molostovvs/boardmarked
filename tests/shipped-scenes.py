@@ -29,8 +29,8 @@ def faults_of_picture(picture):
         yield f"has only {len(colors)} colors"
 
 
-def faults_of_motion(first, second, later, last):
-    step, jump = distance(first, second), distance(last, first)
+def faults_of_motion(first, later, before_last, last, next_loop):
+    step, jump = distance(before_last, last), distance(last, next_loop)
     print(f"a step changes {step:.3f} levels, the end of the loop {jump:.3f}, a later moment {distance(first, later):.3f}")
     if first == later:
         yield "nothing moves"
@@ -41,11 +41,11 @@ def faults_of_motion(first, second, later, last):
 daemon, scene = sys.argv[1], pathlib.Path(sys.argv[2])
 declared = tomllib.loads((scene / "scene.toml").read_text())
 loop = declared.get("loop", DEFAULT_LOOP_SECONDS)
-times = [f"{t:.4f}" for t in (0, STEP_SECONDS, loop * AWAY_FROM_ANY_SYMMETRY, loop - STEP_SECONDS)]
+times = [f"{t:.4f}" for t in (0, loop * AWAY_FROM_ANY_SYMMETRY, loop - 2 * STEP_SECONDS, loop - STEP_SECONDS, loop)]
 with tempfile.TemporaryDirectory(prefix="boardmarked-test-") as directory:
     subprocess.run([daemon, "render", scene, f"{directory}/f", "--size", "344x144", *times], check=True)
-    first, second, later, last = (pixels(f"{directory}/f-{t}.ppm") for t in times)
+    first, later, before_last, last, next_loop = (pixels(f"{directory}/f-{t}.ppm") for t in times)
 faults = [f"the first picture {fault}" for fault in faults_of_picture(first)]
 faults += [f"the later picture {fault}" for fault in faults_of_picture(later)]
-faults += faults_of_motion(first, second, later, last)
+faults += faults_of_motion(first, later, before_last, last, next_loop)
 sys.exit("\n".join(faults) or 0)
