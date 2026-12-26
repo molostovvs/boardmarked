@@ -25,7 +25,7 @@ const vec2 VIEW_CENTER = vec2(0.25, 0.0);
 float beats_now() { return iTime / SECONDS_PER_BEAT; }
 float beats_in_a_frame() { return iTimeDelta / SECONDS_PER_BEAT; }
 
-float too_fast_to_follow() { return smoothstep(0.08, 0.20, beats_in_a_frame()); }
+float too_fast_to_follow() { return smoothstep(0.12, 0.20, beats_in_a_frame()); }
 
 float balance_angle(float beats) {
     int beat = int(floor(beats));
@@ -150,5 +150,3 @@ const int MOMENTS = 6;
 bool is_pinion(int part) { return part >= 3 && (part & 1) == 1 && part <= CENTER_PINION_PART; }
 
 const float FRAMES_IN_A_BLUR = 1.6, FRAMES_IN_THE_BLUR_OF_THE_BALANCE = 2.4;
-
-float blur_beats(float frames) { return mix(frames * beats_in_a_frame(), 2.0, too_fast_to_follow()); }

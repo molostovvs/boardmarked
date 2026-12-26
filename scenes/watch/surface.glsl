@@ -25,11 +25,11 @@ vec2 slope(float d) {
     return g / max(length(g), 1e-6);
 }
 
-vec3 lit_metal(vec3 metal, float d, vec2 outward, vec2 along, float grooves) {
+vec3 lit_metal(vec3 metal, float d, vec2 outward, float reflection) {
     vec2 to_lamp = normalize(lamp().xy - place);
     float facing = dot(outward, to_lamp);
     float edge = inside(-d - bevel, 1.5 * pixel);
-    float surface = SURFACE_IN_THE_DARK + SURFACE_IN_THE_LIGHT * brushed(place, along) * grooves;
+    float surface = SURFACE_IN_THE_DARK + SURFACE_IN_THE_LIGHT * reflection;
     float chamfer = 0.10 + 0.80 * pow(max(facing, 0.0), 2.0) + 0.08 * max(-facing, 0.0);
     return metal * mix(surface, chamfer, edge) * param_contrast;
 }
@@ -42,16 +42,21 @@ vec3 inked(vec3 wash, float d, vec2 outward) {
     return mix(wash - pooled_wash, param_color, min(ink * param_contrast, 1.0));
 }
 
-Layer painted_with_slope(Look look, float d, vec2 outward, vec2 along, float grooves) {
-    float cover = inside(d, 1.3 * pixel);
-    if (cover <= 0.0) return Layer(vec3(0.0), 0.0);
+bool is_outside(float d) { return d >= 0.65 * pixel; }
+
+Layer painted_with(Look look, float d, vec2 outward, float reflection) {
+    if (is_outside(d)) return Layer(vec3(0.0), 0.0);
     vec3 result = vec3(0.0);
-    if (iLight < 1.0) result += (1.0 - iLight) * lit_metal(look.metal, d, outward, along, grooves);
+    if (iLight < 1.0) result += (1.0 - iLight) * lit_metal(look.metal, d, outward, reflection);
     if (iLight > 0.0) result += iLight * inked(look.wash, d, outward);
-    return Layer(result, cover * mix(1.0, OPACITY_OF_WASH, iLight));
+    return Layer(result, inside(d, 1.3 * pixel) * mix(1.0, OPACITY_OF_WASH, iLight));
 }
 
-Layer painted(Look look, float d, vec2 along, float grooves) { return painted_with_slope(look, d, slope(d), along, grooves); }
+Layer painted(Look look, float d, vec2 along, float grooves) {
+    vec2 outward = slope(d);
+    if (is_outside(d)) return Layer(vec3(0.0), 0.0);
+    return painted_with(look, d, outward, brushed(place, along) * grooves);
+}
 
 void put(inout vec4 below, Layer layer) { below = vec4(layer.color, 1.0) * layer.cover + below * (1.0 - layer.cover); }
 

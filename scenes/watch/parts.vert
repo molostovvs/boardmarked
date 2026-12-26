@@ -9,28 +9,35 @@ float part_angle(float beats) {
     return phase(arbor) + turned(arbor, train_beats(beats));
 }
 
+float angle_at_moment(int moment) {
+    float share = float(moment) / float(MOMENTS - 1), frame = beats_in_a_frame();
+    if (part == ESCAPE_WHEEL_PART) return part_angle(beats_now() - FRAMES_IN_A_BLUR * frame * share);
+    if (part == LEVER_PART)
+        return mix(part_angle(beats_now() - FRAMES_IN_A_BLUR * frame * share), part_angle(float(moment & 1)), too_fast_to_follow());
+    if (part == BALANCE_PART)
+        return mix(part_angle(beats_now() - FRAMES_IN_THE_BLUR_OF_THE_BALANCE * frame * share), part_angle(share), too_fast_to_follow());
+    return part_angle(beats_now());
+}
+
 void main() {
     part = gl_InstanceIndex;
     int arbor = ARBOR_OF_PART[part];
-    vec2 center;
-    float reach;
+    vec2 center, half_size;
+    float leaning = 0.0;
     if (part == LEVER_PART) {
-        center = 0.5 * (PALLETS + BALANCE) - 0.1 * vec2(0.866, -0.5);
-        reach = 0.78;
+        center = PALLETS + turn(vec2(0.295, 0.0), LINE_OF_ESCAPEMENT);
+        half_size = vec2(0.60, 0.56);
+        leaning = LINE_OF_ESCAPEMENT;
     } else if (part == BALANCE_PART) {
         center = BALANCE;
-        reach = 1.12;
+        half_size = vec2(1.12);
     } else {
         center = PLACE[arbor];
-        reach = is_pinion(part) ? 0.5 * PINION_MODULE[arbor] * float(LEAVES[arbor] + 4) + 0.05
-            : 0.5 * WHEEL_MODULE[arbor] * float(TEETH[arbor] + 4) + 0.10;
+        half_size = vec2(is_pinion(part) ? 0.5 * PINION_MODULE[arbor] * float(LEAVES[arbor] + 4) + 0.05
+            : 0.5 * WHEEL_MODULE[arbor] * float(TEETH[arbor] + 4) + 0.10);
     }
-    float between_moments = 0.0;
-    if (part == ESCAPE_WHEEL_PART) between_moments = FRAMES_IN_A_BLUR * beats_in_a_frame() / float(MOMENTS);
-    if (part == LEVER_PART) between_moments = blur_beats(FRAMES_IN_A_BLUR) / float(MOMENTS);
-    if (part == BALANCE_PART) between_moments = blur_beats(FRAMES_IN_THE_BLUR_OF_THE_BALANCE) / float(MOMENTS - 1);
-    for (int i = 0; i < MOMENTS; i++) angle_at[i] = part_angle(beats_now() - between_moments * float(i));
+    for (int i = 0; i < MOMENTS; i++) angle_at[i] = angle_at_moment(i);
     vec2 corner = vec2(gl_VertexIndex & 1, gl_VertexIndex >> 1) * 2.0 - 1.0;
-    place = center + corner * reach;
+    place = center + turn(corner * half_size, leaning);
     gl_Position = vec4(to_clip(place), 0.0, 1.0);
 }

@@ -90,16 +90,17 @@ vec4 escape_wheel() {
     vec2 s = p - shadow_offset(0.04);
     vec4 result = shadow(max(length(s) - 0.80 * ESCAPE_RADIUS, 0.62 * ESCAPE_RADIUS - length(s)), 0.035, 0.7);
     if (r > 1.06 * ESCAPE_RADIUS) return result;
+    float reflection = brushed(place, around(p)) * circular_grooves(r);
     int samples = moments_that_differ();
-    vec4 sum = vec4(0.0);
+    vec4 wheel = vec4(0.0);
     for (int i = 0; i < samples; i++) {
         float angle = direction - angle_at[i];
         float d = max(escape_wheel_edge(p, r, angle), spokes(r, angle, 5, 0.13, 0.62 * ESCAPE_RADIUS, 0.026));
-        vec4 one = result;
-        put(one, painted(Look(STEEL, STEEL_WASH), d, around(p), circular_grooves(r)));
-        sum += one;
+        Layer layer = painted_with(Look(STEEL, STEEL_WASH), d, slope(d), reflection);
+        wheel += vec4(layer.color, 1.0) * layer.cover;
     }
-    return sum / float(samples);
+    wheel /= float(samples);
+    return wheel + result * (1.0 - wheel.a);
 }
 
 float capsule(vec2 p, vec2 from, vec2 to, float from_width, float to_width) {
@@ -145,21 +146,27 @@ float lever_body(vec2 p) {
     return max(d, 0.262 - length(p - vec2(0.0, REACH))) * ESCAPE_RADIUS;
 }
 
-vec4 lever_at(float angle) {
-    vec2 p = turn(place - PALLETS, -angle) / ESCAPE_RADIUS, s = turn(place - PALLETS - shadow_offset(0.03), -angle) / ESCAPE_RADIUS;
-    vec4 result = shadow(lever_body(s), 0.025, 0.6);
-    put(result, painted(Look(STEEL, STEEL_WASH), lever_body(p), vec2(cos(angle), sin(angle)), 1.0));
-    float jewel = min(stone_edge(p, ENTRY), stone_edge(p, EXIT)) * ESCAPE_RADIUS;
-    put(result, painted(Look(param_jewels * 1.6, mix(PAPER, param_jewels, 0.55)), jewel, vec2(cos(angle), sin(angle)), 1.0));
-    put(result, painted(Look(STEEL * 1.2, STEEL_WASH), (length(p) - 0.055) * ESCAPE_RADIUS, around(p), 1.0));
+vec4 lever_at(float angle, float reflection) {
+    vec2 p = turn(place - PALLETS, -angle) / ESCAPE_RADIUS;
+    float body = lever_body(p), stones = min(stone_edge(p, ENTRY), stone_edge(p, EXIT)) * ESCAPE_RADIUS;
+    vec4 result = vec4(0.0);
+    put(result, painted_with(Look(STEEL, STEEL_WASH), body, slope(body), reflection));
+    put(result, painted_with(Look(param_jewels * 1.6, mix(PAPER, param_jewels, 0.55)), stones, slope(stones), reflection));
     return result;
 }
 
 vec4 lever() {
-    vec4 sum = vec4(0.0);
-    int samples = moments_that_differ();
-    for (int i = 0; i < samples; i++) sum += lever_at(angle_at[i]);
-    return sum / float(samples);
+    float middle = 0.5 * (angle_at[0] + angle_at[MOMENTS - 1]);
+    vec2 along = vec2(cos(middle), sin(middle)), from_pivot = place - PALLETS;
+    float reflection = brushed(place, along);
+    int samples = too_fast_to_follow() == 1.0 ? 2 : moments_that_differ();
+    vec4 moving = vec4(0.0);
+    for (int i = 0; i < samples; i++) moving += lever_at(angle_at[i], reflection);
+    moving /= float(samples);
+    vec4 result = shadow(lever_body(turn(from_pivot - shadow_offset(0.03), -middle) / ESCAPE_RADIUS), 0.025, 0.6);
+    result = moving + result * (1.0 - moving.a);
+    put(result, painted(Look(STEEL * 1.2, STEEL_WASH), length(from_pivot) - 0.0315, around(from_pivot), 1.0));
+    return result;
 }
 
 float mainspring_coils(float r) { return r / 0.052 + (1.0 / 0.0235 - 1.0 / 0.052) * 0.03 * log(1.0 + exp((r - 0.90) / 0.03)); }
@@ -179,7 +186,8 @@ vec4 barrel() {
     float beside = (fract(coil) - 0.5) * spacing;
     vec4 inner = vec4(mix(vec3(0.010), PAPER - 0.02, iLight), 1.0);
     bevel = 0.0025;
-    put(inner, painted_with_slope(Look(STEEL, STEEL_WASH), abs(beside) - 0.0070, p / r * sign(beside), around(p), circular_grooves(r)));
+    put(inner, painted_with(Look(STEEL, STEEL_WASH), abs(beside) - 0.0070, p / r * sign(beside),
+        brushed(place, around(p)) * circular_grooves(r)));
     inner.rgb *= 1.0 - mix(0.75, 0.10, iLight) * smoothstep(0.10, 0.0, wall - r);
     put(result, Layer(inner.rgb, inside(r - wall, pixel)));
     return result;
