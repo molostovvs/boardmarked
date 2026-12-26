@@ -40,19 +40,20 @@ Animated wallpapers for all Wayland compositors except GNOME, so cheap that you 
 <tr>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/polyhedra-light.webp"><img alt="polyhedra" src="docs/images/polyhedra-dark.webp"></picture><br>polyhedra</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/rain-light.webp"><img alt="rain" src="docs/images/rain-dark.webp"></picture><br>rain</td>
-<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/sand-figures-light.webp"><img alt="sand-figures" src="docs/images/sand-figures-dark.webp"></picture><br>sand-figures</td>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/roads-light.webp"><img alt="roads" src="docs/images/roads-dark.webp"></picture><br>roads</td>
 </tr>
 <tr>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/sand-figures-light.webp"><img alt="sand-figures" src="docs/images/sand-figures-dark.webp"></picture><br>sand-figures</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/shoreline-light.webp"><img alt="shoreline" src="docs/images/shoreline-dark.webp"></picture><br>shoreline</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/silk-light.webp"><img alt="silk" src="docs/images/silk-dark.webp"></picture><br>silk</td>
-<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/snowfall-light.webp"><img alt="snowfall" src="docs/images/snowfall-dark.webp"></picture><br>snowfall</td>
 </tr>
 <tr>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/snowfall-light.webp"><img alt="snowfall" src="docs/images/snowfall-dark.webp"></picture><br>snowfall</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/solar-system-light.webp"><img alt="solar-system" src="docs/images/solar-system-dark.webp"></picture><br>solar-system</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/starlings-light.webp"><img alt="starlings" src="docs/images/starlings-dark.webp"></picture><br>starlings</td>
-<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/terrain-light.webp"><img alt="terrain" src="docs/images/terrain-dark.webp"></picture><br>terrain</td>
 </tr>
 <tr>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/terrain-light.webp"><img alt="terrain" src="docs/images/terrain-dark.webp"></picture><br>terrain</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/watch-light.webp"><img alt="watch" src="docs/images/watch-dark.webp"></picture><br>watch</td>
 </tr>
 </table>
