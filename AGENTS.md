@@ -51,6 +51,5 @@ measurements. `meson setup build-asan -Db_sanitize=address,undefined` runs the s
   never wakes up more than once per frame.
 - Close a swapchain only after the frame callback of its last frame. Otherwise Hyprland can stop updating the surface.
 - Animation time comes from the frames drawn, not from the clock, so a hidden scene continues where it stopped.
-- `terrain` is the default scene and has an approved look. Show pictures from before and after to the user when you change it.
 - Ship only shaders written for this project, or under a license that allows it. The default license on Shadertoy
   (CC BY-NC-SA 3.0) does not.

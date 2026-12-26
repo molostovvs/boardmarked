@@ -1,44 +1,44 @@
 # boardmarked
 
-Animated wallpapers for Hyprland and other Wayland compositors, so cheap that you can leave them on.
-
-<p align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/aurora-light.webp"><img alt="aurora" src="docs/images/aurora-dark.webp"></picture><br>aurora</p>
+Animated wallpapers for all Wayland compositors except GNOME, so cheap that you can leave them on.
 
 <p align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/cloud-sea-light.webp"><img alt="cloud-sea" src="docs/images/cloud-sea-dark.webp"></picture><br>cloud-sea</p>
 
+<p align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/saturn-light.webp"><img alt="saturn" src="docs/images/saturn-dark.webp"></picture><br>saturn</p>
+
 <table>
 <tr>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/aurora-light.webp"><img alt="aurora" src="docs/images/aurora-dark.webp"></picture><br>aurora</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/black-hole-light.webp"><img alt="black-hole" src="docs/images/black-hole-dark.webp"></picture><br>black-hole</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/contours-light.webp"><img alt="contours" src="docs/images/contours-dark.webp"></picture><br>contours</td>
-<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/drift-light.webp"><img alt="drift" src="docs/images/drift-dark.webp"></picture><br>drift</td>
 </tr>
 <tr>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/drift-light.webp"><img alt="drift" src="docs/images/drift-dark.webp"></picture><br>drift</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/frost-light.webp"><img alt="frost" src="docs/images/frost-dark.webp"></picture><br>frost</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/galaxy-light.webp"><img alt="galaxy" src="docs/images/galaxy-dark.webp"></picture><br>galaxy</td>
-<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/globe-light.webp"><img alt="globe" src="docs/images/globe-dark.webp"></picture><br>globe</td>
 </tr>
 <tr>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/globe-light.webp"><img alt="globe" src="docs/images/globe-dark.webp"></picture><br>globe</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/harmonograph-light.webp"><img alt="harmonograph" src="docs/images/harmonograph-dark.webp"></picture><br>harmonograph</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/jellyfish-light.webp"><img alt="jellyfish" src="docs/images/jellyfish-dark.webp"></picture><br>jellyfish</td>
-<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/knot-light.webp"><img alt="knot" src="docs/images/knot-dark.webp"></picture><br>knot</td>
 </tr>
 <tr>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/knot-light.webp"><img alt="knot" src="docs/images/knot-dark.webp"></picture><br>knot</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/koi-light.webp"><img alt="koi" src="docs/images/koi-dark.webp"></picture><br>koi</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/leaf-shadows-light.webp"><img alt="leaf-shadows" src="docs/images/leaf-shadows-dark.webp"></picture><br>leaf-shadows</td>
-<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/meadow-light.webp"><img alt="meadow" src="docs/images/meadow-dark.webp"></picture><br>meadow</td>
 </tr>
 <tr>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/meadow-light.webp"><img alt="meadow" src="docs/images/meadow-dark.webp"></picture><br>meadow</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/night-train-light.webp"><img alt="night-train" src="docs/images/night-train-dark.webp"></picture><br>night-train</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/ocean-light.webp"><img alt="ocean" src="docs/images/ocean-dark.webp"></picture><br>ocean</td>
-<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/pendulums-light.webp"><img alt="pendulums" src="docs/images/pendulums-dark.webp"></picture><br>pendulums</td>
 </tr>
 <tr>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/pendulums-light.webp"><img alt="pendulums" src="docs/images/pendulums-dark.webp"></picture><br>pendulums</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/polyhedra-light.webp"><img alt="polyhedra" src="docs/images/polyhedra-dark.webp"></picture><br>polyhedra</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/rain-light.webp"><img alt="rain" src="docs/images/rain-dark.webp"></picture><br>rain</td>
-<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/sand-figures-light.webp"><img alt="sand-figures" src="docs/images/sand-figures-dark.webp"></picture><br>sand-figures</td>
 </tr>
 <tr>
-<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/saturn-light.webp"><img alt="saturn" src="docs/images/saturn-dark.webp"></picture><br>saturn</td>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/sand-figures-light.webp"><img alt="sand-figures" src="docs/images/sand-figures-dark.webp"></picture><br>sand-figures</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/snowfall-light.webp"><img alt="snowfall" src="docs/images/snowfall-dark.webp"></picture><br>snowfall</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/solar-system-light.webp"><img alt="solar-system" src="docs/images/solar-system-dark.webp"></picture><br>solar-system</td>
 </tr>
@@ -53,29 +53,35 @@ Every scene has a dark and a light picture and follows the theme of your desktop
 shows you. The clips are small copies, some faster than the scene. The wallpaper itself is not a video: the GPU draws every
 frame at the resolution of your monitor.
 
-## Cost
+## Why it is so cheap
 
-Measured on an RTX 3070 Ti at 3440x1440 with `terrain` at 30 fps:
+An animated wallpaper is usually a video player, or a shader that computes every pixel of every frame. This one is neither:
 
-| | on screen | behind a window |
-|---|---|---|
-| GPU time per frame | 0.12 ms, or 0.5 ms at the low clock of an idle GPU | nothing is drawn |
-| extra power | 1.5 W | not measurable |
-| video memory | 54 MiB | 7 MiB |
-| CPU, of one core | 1.6 % | 0.02 % |
-| RAM (PSS) | 32 MB | 32 MB |
+- **It draws only what moves.** The scenes are made of lines, points and small shapes wherever that is enough. What stands
+  still is drawn once and kept: `snowfall` draws its 5700 trees at the start, and after that only the snow.
+- **It draws only as often as it has to.** Slow motion looks smooth at 30 frames per second, so nearly all scenes stop there,
+  also on a monitor with 165 Hz. Between two frames the program sleeps.
+- **It stops when nobody sees it.** Behind a window it draws nothing, gives most of its video memory back, and later goes on
+  where it stopped. That needs a compositor that [tells what is hidden](docs/config.md#when-it-stops).
+- **Nothing else runs.** It is one small C program that talks to the graphics driver: no browser, no video player, no game
+  engine.
+- **Every scene is measured.** `boardmarked check SCENE` tells what a scene costs on your graphics card. None of these takes
+  more than 1 ms per frame on the one below.
 
-The other scenes take 0.03 to 1 ms. On Hyprland the wallpaper stops as soon as a window covers it, and goes on where it
-stopped. `boardmarked check SCENE` measures a scene on your machine.
+For example `terrain` at 30 frames per second, on screen, on an RTX 3070 Ti at 3440x1440:
 
-The RAM is that of a fresh start. After a tour through all scenes it is 40 to 70 MB, because the driver of NVIDIA keeps a
-part of what it needed to compile them. Tools that show the resident size (RSS) count about 135 MB more: the libraries of
-the driver, which all programs share.
+| | |
+|---|---|
+| GPU | 0.13 ms per frame, 0.4 % of its time |
+| CPU | 1.5 % of one core |
+| power | less than 2 W more |
+| RAM | 30 to 40 MB, and the libraries of the graphics driver, which all programs share |
+| video memory | 57 MB |
 
 ## Install
 
-You need a Vulkan 1.3 driver and a compositor with `wlr-layer-shell`. Hyprland is the one it is tested on; Sway, river, niri
-and KDE Plasma have the protocol too. GNOME does not.
+You need a Vulkan 1.3 driver and a compositor with `wlr-layer-shell`, which nearly all have, but not GNOME. It is tested on
+Hyprland, KDE Plasma, niri and Sway.
 
 ```sh
 git clone https://github.com/molostovvs/boardmarked && cd boardmarked
@@ -84,6 +90,9 @@ meson install -C build
 systemctl --user daemon-reload
 systemctl --user enable --now boardmarked
 ```
+
+On KDE Plasma the wallpaper lies above the one of Plasma and its desktop icons. When you see the one of Plasma instead,
+`systemctl --user restart boardmarked` brings it back.
 
 To build: `meson`, `cargo`, `shaderc`, `vulkan-headers`, `wayland`, `wayland-protocols`, `libxkbcommon`. Keep `shaderc`: it
 compiles your own scenes.

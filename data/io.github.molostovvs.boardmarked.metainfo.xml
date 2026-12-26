@@ -20,7 +20,7 @@
       <li>Different scenes on each monitor, and playlists</li>
       <li>A command and an MCP server for AI agents</li>
     </ul>
-    <p>It needs a compositor with wlr-layer-shell, for example Hyprland, Sway or niri, and a Vulkan 1.3 driver.</p>
+    <p>It works on all Wayland compositors with wlr-layer-shell, which GNOME does not have, and needs a Vulkan 1.3 driver.</p>
   </description>
   <launchable type="desktop-id">boardmarked.desktop</launchable>
   <icon type="stock">boardmarked</icon>

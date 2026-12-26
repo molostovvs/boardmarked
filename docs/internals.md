@@ -12,7 +12,8 @@ so this is where to look when something seems pointless. Each entry starts with 
 - `forget_callback_that_was_never_committed`: the driver commits the surface when it presents. A present that failed did not
   commit the callback either, so it will never come.
 - `ignored_by_compositor`: a compositor sends no frame callbacks to a surface that nobody can see, for example on a monitor
-  that is off. That is the only sign of it outside of Hyprland.
+  that is off. That is the only sign of it outside of Hyprland. Behind windows Sway 1.12 sends none, niri 26.04 one each
+  995 ms, and KWin 6.8 all of them.
 - `needs_a_frame` in `create_surface`: also a covered monitor gets one picture, so that it is never without one when a window
   moves away.
 - `compositor_can_scale`: without a viewport a compositor takes one pixel of the image for each unit of its layout.
