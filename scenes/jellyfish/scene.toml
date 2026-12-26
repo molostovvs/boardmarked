@@ -48,7 +48,7 @@ target = "a"
 vert = "arms.vert"
 frag = "arms.frag"
 topology = "triangle-strip"
-vertices = 48384
+vertices = 72128
 instances = "count"
 blend = "add"
 

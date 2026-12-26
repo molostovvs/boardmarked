@@ -2,7 +2,7 @@ layout(location = 0) out vec3 normal;
 layout(location = 1) out vec3 place;
 layout(location = 2) flat out float clearness;
 
-const int ARMS = 4, FRILLS = 2, ACROSS = 12, ALONG = 250, STRIPS = ARMS * FRILLS * ACROSS, CORNERS_PER_STRIP = 2 * ALONG + 4;
+const int ARMS = 4, FRILLS = 2, ACROSS = 14, ALONG = 320, STRIPS = ARMS * FRILLS * ACROSS, CORNERS_PER_STRIP = 2 * ALONG + 4;
 
 float length_of_arms() { return 0.8 + 0.5 * param_tentacles; }
 
@@ -15,7 +15,7 @@ vec3 arm(Animal a, int which, int frill, float along, float across) {
     float width = (0.04 + 0.13 * smoothstep(0.0, 0.35, way)) * pow(max(1.0 - along, 0.0), 0.8) * (0.75 + 0.25 * sin(6.0 * way + trunk));
 
     float curl = 12.0 * way + seed + 1.1 * sin(3.1 * way + seed), crimp = 34.0 * way + 2.0 * seed + 1.4 * sin(7.0 * way + seed);
-    float lace = 74.0 * way + 3.0 * seed + 1.6 * sin(15.0 * way + seed);
+    float lace = 60.0 * way + 3.0 * seed + 1.6 * sin(15.0 * way + seed);
     float edge2 = across * across;
     float lifted = 0.30 * edge2 * sin(curl) + 0.50 * edge2 * sin(crimp) + 0.26 * edge2 * edge2 * sin(lace);
     float spread = across * (0.85 + 0.15 * sin(9.0 * way + 2.0 * trunk)) + sign(across) * edge2 * (0.22 * cos(crimp) + 0.12 * edge2 * cos(lace));
