@@ -68,6 +68,7 @@ cases = [
   'next_and_previous_answer_with_the_scene_on_the_screen',
   'next_while_a_scene_opens_goes_to_the_one_after_it',
   'next_changes_only_the_named_monitor',
+  'changes_of_the_scene_leave_no_pools_of_memory_behind',
   'show_answers_with_the_named_scene_on_the_screen',
   'status_knows_the_config_that_was_saved_before_it',
   'show_finds_a_scene_that_appeared_after_the_start',

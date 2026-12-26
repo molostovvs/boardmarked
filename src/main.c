@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include <errno.h>
+#include <malloc.h>
 #include <math.h>
 #include <poll.h>
 #include <signal.h>
@@ -291,6 +292,7 @@ static int run(void) {
     if (!runtime_dir || !*runtime_dir) die("XDG_RUNTIME_DIR is not set");
     if (!ipc_open(&ipc, runtime_dir, error, sizeof error)) die(error);
 
+    mallopt(M_ARENA_MAX, 1);
     sigset_t mask_that_lets_signals_quit = block_quit_signals_also_in_later_threads();
     signal(SIGPIPE, SIG_IGN);
     crash_open(runtime_dir);

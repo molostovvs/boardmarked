@@ -1,6 +1,7 @@
 #include "monitor.h"
 #include "cost.h"
 #include "crash.h"
+#include <malloc.h>
 #include <math.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -342,6 +343,8 @@ static bool opened_scene_stops_the_desktop(struct monitor *m) {
     return false;
 }
 
+static void give_free_memory_back(void) { malloc_trim(0); }
+
 static void show_opened_scene(struct monitor *m) {
     struct opening *o = m->opened_and_waiting;
     m->opened_and_waiting = NULL;
@@ -360,6 +363,7 @@ static void show_opened_scene(struct monitor *m) {
     m->keep_images_until = seconds_now() + SECONDS_TO_KEEP_IMAGES_FOR_MORE_CHANGES;
     apply_settings_of_scene(m);
     free(o);
+    give_free_memory_back();
     name_suspects();
     fprintf(stderr, "%s: %s\n", m->name, m->name_on_screen);
 }

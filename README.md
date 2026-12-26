@@ -68,6 +68,10 @@ Measured on an RTX 3070 Ti at 3440x1440 with `terrain` at 30 fps:
 The other scenes take 0.03 to 1 ms. On Hyprland the wallpaper stops as soon as a window covers it, and goes on where it
 stopped. `boardmarked check SCENE` measures a scene on your machine.
 
+The RAM is that of a fresh start. After a tour through all scenes it is 40 to 70 MB, because the driver of NVIDIA keeps a
+part of what it needed to compile them. Tools that show the resident size (RSS) count about 135 MB more: the libraries of
+the driver, which all programs share.
+
 ## Install
 
 You need a Vulkan 1.3 driver and a compositor with `wlr-layer-shell`. Hyprland is the one it is tested on; Sway, river, niri

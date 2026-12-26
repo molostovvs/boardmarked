@@ -43,6 +43,11 @@ so this is where to look when something seems pointless. Each entry starts with 
 - `crash_open`: after a crash systemd starts the daemon again, and the scene that broke the graphics driver would break it
   again, until systemd gives up. So the daemon leaves the names of the scenes on screen in a file, and does not open those again.
 - `crash_enter_thread`: a full stack leaves no room for the signal handler, so each thread needs another stack for it.
+- `M_ARENA_MAX`: glibc gives each thread that allocates a pool of its own and keeps it for later threads. A scene opens in a
+  thread, and the pool kept up to 30 MB of what the driver of NVIDIA had needed to compile its shaders.
+- `give_free_memory_back`: glibc returns free memory to the system only from the end of a pool. After all 26 scenes both
+  measures together leave 33 MB instead of 48 MB, or 52 MB instead of 86 MB when the driver had to compile the shaders. The
+  compiler of NVIDIA keeps 15 MB of that until the process ends.
 
 - `portal.c` speaks D-Bus itself, because it needs four calls and two signals. `libsystemd` took 0.18 MB more memory and
   0.15 ms more at every start, also with `theme = "dark"`, and not every system has it.

@@ -1,4 +1,5 @@
 #include "desktop.h"
+#include <limits.h>
 #include <signal.h>
 
 enum { W = 64, H = 32 };
@@ -756,6 +757,31 @@ static void buffer_of_a_scene_outlives_the_covered_time(void) {
     set_windows(s, 0);
     wait_for_frames(s, 5);
     for (int i = 0; i < s->frames; i++) CHECK(number_in(&s->frame[i], 0) == i + 1);
+}
+
+static int pools_of_other_threads(pid_t process) {
+    static const unsigned long RESERVED_FOR_A_POOL = 64ul << 20;
+    char path[64], line[PATH_MAX + 128], access[5];
+    unsigned long start, end, used_from = 0, used_to = 0;
+    int pools = 0;
+    snprintf(path, sizeof path, "/proc/%d/maps", process);
+    FILE *f = fopen(path, "r");
+    CHECK(f != NULL);
+    while (fgets(line, sizeof line, f)) {
+        if (sscanf(line, "%lx-%lx %4s", &start, &end, access) != 3) continue;
+        bool is_rest_of_a_pool = !strcmp(access, "---p") && start == used_to && used_from % RESERVED_FOR_A_POOL == 0 && end >= used_from + RESERVED_FOR_A_POOL;
+        pools += is_rest_of_a_pool;
+        used_from = used_to = 0;
+        if (!strcmp(access, "rw-p")) { used_from = start; used_to = end; }
+    }
+    fclose(f);
+    return pools;
+}
+
+static void changes_of_the_scene_leave_no_pools_of_memory_behind(void) {
+    start("scene = [\"one\", \"two\", \"three\"]\nevery = \"0\"\nfps = 240\n");
+    for (int i = 0; i < 6; i++) request("next");
+    CHECK(pools_of_other_threads(desktop.daemon) == 0);
 }
 
 static struct screen *start_with_portal(const char *config, int scheme) {
