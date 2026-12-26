@@ -19,7 +19,7 @@
 #include "offscreen.h"
 #include "session_bus.h"
 #include "status.h"
-#include "linux-dmabuf-unstable-v1-client-protocol.h"
+#include "linux-dmabuf-v1-client-protocol.h"
 #include "viewporter-client-protocol.h"
 #define namespace namespace_
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"

@@ -2,7 +2,7 @@ wayland_scanner = find_program(scanner.get_variable('wayland_scanner'))
 protocol_sources = []
 foreach xml : [meson.project_source_root() / 'protocol/wlr-layer-shell-unstable-v1.xml', meson.project_source_root() / 'protocol/plasma-window-management.xml',
     meson.project_source_root() / 'protocol/org-kde-plasma-virtual-desktop.xml', protocols / 'stable/xdg-shell/xdg-shell.xml',
-    protocols / 'stable/viewporter/viewporter.xml', protocols / 'unstable/linux-dmabuf/linux-dmabuf-unstable-v1.xml']
+    protocols / 'stable/viewporter/viewporter.xml', protocols / 'stable/linux-dmabuf/linux-dmabuf-v1.xml']
   name = fs.stem(xml)
   protocol_sources += custom_target(name + '-protocol.c', input: xml, output: name + '-protocol.c',
     command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])

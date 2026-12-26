@@ -1,7 +1,7 @@
 #include "gpu.h"
 #include <string.h>
 #include <unistd.h>
-#include "linux-dmabuf-unstable-v1-client-protocol.h"
+#include "linux-dmabuf-v1-client-protocol.h"
 
 dev_t gpu_of_compositor;
 
