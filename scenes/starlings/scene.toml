@@ -1,0 +1,53 @@
+name = "Starlings"
+description = "A murmuration folds and stretches over a marsh in the last light"
+author = "boardmarked"
+license = "AGPL-3.0-or-later"
+tags = ["birds", "sky", "particles"]
+fps = 30
+loop = 1800
+common = "common.glsl"
+
+[params.glow]
+type = "color"
+default = "#d29a62"
+light = "#f3dfc8"
+label = "Color of the last light"
+
+[params.count]
+type = "int"
+default = 80000
+min = 20000
+max = 90000
+label = "Number of birds"
+
+[params.wingspan]
+type = "float"
+default = 1.0
+min = 0.7
+max = 1.2
+label = "Size of a bird"
+
+[[pass]]
+target = "a"
+scale = 0.5
+frag = "sky.frag"
+
+[[pass]]
+frag = "marsh.frag"
+channels = ["a"]
+
+[[pass]]
+vert = "birds.vert"
+frag = "birds.frag"
+topology = "triangle-strip"
+vertices = 4
+instances = "count"
+blend = "over"
+
+[[pass]]
+vert = "reeds.vert"
+frag = "reeds.frag"
+topology = "triangle-strip"
+vertices = 18
+instances = 1500
+blend = "over"
