@@ -29,8 +29,9 @@ vec3 metal_plate(vec2 p) {
     float d = recess(p), pixel = world_pixel();
     vec2 lit_from = normalize(lamp().xy - p);
     float sunk = inside(d, pixel);
-    float floor_light = 0.030 + 0.16 * brushed(p, normalize(vec2(1.0, 0.35))) * (0.8 + 0.4 * smooth_noise(dot(p, vec2(-0.33, 0.944)) * 420.0));
-    float light = mix(0.020 + 0.34 * perlage(p), 0.6 * floor_light, sunk);
+    float grooves = 0.8 + 0.4 * smooth_noise(dot(p, vec2(-0.33, 0.944)) * 420.0);
+    float floor_light = 0.030 + 0.16 * brushed(p, vec2(0.944, 0.33)) * grooves;
+    float light = mix(0.020 + 0.21 * perlage(p), 0.6 * floor_light, sunk);
     light *= 1.0 - 0.45 * sunk * exp(min(d, 0.0) / 0.06);
     light += 0.10 * exp(-abs(d) / (1.5 * pixel));
     return STEEL * light * param_contrast;

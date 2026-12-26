@@ -9,19 +9,28 @@ const int POINTS_OF_A_SIGN = 13;
 const int SIGNS = 14;
 const vec2 END = vec2(-1.0);
 const vec2 SIGN[SIGNS * POINTS_OF_A_SIGN] = vec2[](
-    vec2(2.0, 6.0), vec2(0.8, 5.6), vec2(0.1, 4.2), vec2(0.1, 1.8), vec2(0.8, 0.4), vec2(2.0, 0.0), vec2(3.2, 0.4), vec2(3.9, 1.8), vec2(3.9, 4.2), vec2(3.2, 5.6), vec2(2.0, 6.0), END, END,
+    vec2(2.0, 6.0), vec2(0.8, 5.6), vec2(0.1, 4.2), vec2(0.1, 1.8), vec2(0.8, 0.4), vec2(2.0, 0.0), vec2(3.2, 0.4),
+        vec2(3.9, 1.8), vec2(3.9, 4.2), vec2(3.2, 5.6), vec2(2.0, 6.0), END, END,
     vec2(0.8, 4.4), vec2(2.6, 6.0), vec2(2.6, 0.0), END, END, END, END, END, END, END, END, END, END,
-    vec2(0.2, 4.6), vec2(0.8, 5.6), vec2(2.0, 6.0), vec2(3.3, 5.6), vec2(3.8, 4.5), vec2(3.4, 3.3), vec2(0.0, 0.0), vec2(4.0, 0.0), END, END, END, END, END,
-    vec2(0.4, 5.4), vec2(1.8, 6.0), vec2(3.3, 5.5), vec2(3.6, 4.5), vec2(3.1, 3.5), vec2(1.6, 3.1), vec2(3.3, 2.7), vec2(3.9, 1.6), vec2(3.4, 0.5), vec2(1.9, 0.0), vec2(0.2, 0.6), END, END,
+    vec2(0.2, 4.6), vec2(0.8, 5.6), vec2(2.0, 6.0), vec2(3.3, 5.6), vec2(3.8, 4.5), vec2(3.4, 3.3), vec2(0.0, 0.0),
+        vec2(4.0, 0.0), END, END, END, END, END,
+    vec2(0.4, 5.4), vec2(1.8, 6.0), vec2(3.3, 5.5), vec2(3.6, 4.5), vec2(3.1, 3.5), vec2(1.6, 3.1), vec2(3.3, 2.7),
+        vec2(3.9, 1.6), vec2(3.4, 0.5), vec2(1.9, 0.0), vec2(0.2, 0.6), END, END,
     vec2(3.0, 0.0), vec2(3.0, 6.0), vec2(0.0, 1.6), vec2(4.0, 1.6), END, END, END, END, END, END, END, END, END,
-    vec2(3.6, 6.0), vec2(0.7, 6.0), vec2(0.4, 3.3), vec2(1.8, 3.8), vec2(3.4, 3.3), vec2(3.9, 1.9), vec2(3.3, 0.5), vec2(1.8, 0.0), vec2(0.2, 0.6), END, END, END, END,
-    vec2(3.2, 6.0), vec2(1.4, 4.7), vec2(0.2, 2.6), vec2(0.3, 1.0), vec2(1.2, 0.1), vec2(2.7, 0.1), vec2(3.8, 1.1), vec2(3.7, 2.6), vec2(2.6, 3.5), vec2(1.3, 3.3), vec2(0.2, 2.2), END, END,
+    vec2(3.6, 6.0), vec2(0.7, 6.0), vec2(0.4, 3.3), vec2(1.8, 3.8), vec2(3.4, 3.3), vec2(3.9, 1.9), vec2(3.3, 0.5),
+        vec2(1.8, 0.0), vec2(0.2, 0.6), END, END, END, END,
+    vec2(3.2, 6.0), vec2(1.4, 4.7), vec2(0.2, 2.6), vec2(0.3, 1.0), vec2(1.2, 0.1), vec2(2.7, 0.1), vec2(3.8, 1.1),
+        vec2(3.7, 2.6), vec2(2.6, 3.5), vec2(1.3, 3.3), vec2(0.2, 2.2), END, END,
     vec2(0.0, 6.0), vec2(4.0, 6.0), vec2(1.4, 0.0), END, END, END, END, END, END, END, END, END, END,
-    vec2(2.0, 3.2), vec2(0.6, 3.9), vec2(0.6, 5.3), vec2(2.0, 6.0), vec2(3.4, 5.3), vec2(3.4, 3.9), vec2(2.0, 3.2), vec2(0.2, 2.2), vec2(0.3, 0.6), vec2(2.0, 0.0), vec2(3.7, 0.6), vec2(3.8, 2.2), vec2(2.0, 3.2),
-    vec2(0.8, 0.0), vec2(2.6, 1.3), vec2(3.8, 3.4), vec2(3.7, 5.0), vec2(2.8, 5.9), vec2(1.3, 5.9), vec2(0.2, 4.9), vec2(0.3, 3.4), vec2(1.4, 2.5), vec2(2.7, 2.7), vec2(3.8, 3.8), END, END,
+    vec2(2.0, 3.2), vec2(0.6, 3.9), vec2(0.6, 5.3), vec2(2.0, 6.0), vec2(3.4, 5.3), vec2(3.4, 3.9), vec2(2.0, 3.2),
+        vec2(0.2, 2.2), vec2(0.3, 0.6), vec2(2.0, 0.0), vec2(3.7, 0.6), vec2(3.8, 2.2), vec2(2.0, 3.2),
+    vec2(0.8, 0.0), vec2(2.6, 1.3), vec2(3.8, 3.4), vec2(3.7, 5.0), vec2(2.8, 5.9), vec2(1.3, 5.9), vec2(0.2, 4.9),
+        vec2(0.3, 3.4), vec2(1.4, 2.5), vec2(2.7, 2.7), vec2(3.8, 3.8), END, END,
     vec2(0.3, 4.0), vec2(3.5, 4.0), vec2(0.0, 0.0), vec2(3.7, 0.0), END, END, END, END, END, END, END, END, END,
-    vec2(0.2, 0.0), vec2(4.6, 6.0), vec2(3.4, 5.0), vec2(2.4, 5.2), vec2(1.0, 4.4), vec2(0.5, 3.0), vec2(1.0, 1.6), vec2(2.4, 0.8), vec2(3.8, 1.6), vec2(4.3, 3.0), vec2(3.8, 4.4), vec2(2.4, 5.2), END,
-    vec2(0.6, 6.0), vec2(0.0, 5.3), vec2(0.6, 4.6), vec2(1.2, 5.3), vec2(0.6, 6.0), END, END, END, END, END, END, END, END,
+    vec2(0.2, 0.0), vec2(4.6, 6.0), vec2(3.4, 5.0), vec2(2.4, 5.2), vec2(1.0, 4.4), vec2(0.5, 3.0), vec2(1.0, 1.6),
+        vec2(2.4, 0.8), vec2(3.8, 1.6), vec2(4.3, 3.0), vec2(3.8, 4.4), vec2(2.4, 5.2), END,
+    vec2(0.6, 6.0), vec2(0.0, 5.3), vec2(0.6, 4.6), vec2(1.2, 5.3), vec2(0.6, 6.0), END, END, END, END, END, END, END,
+        END,
     vec2(0.4, 3.7), vec2(3.8, 3.7), END, vec2(0.4, 2.0), vec2(3.8, 2.0), END, END, END, END, END, END, END, END);
 const int Z = 10, DIAMETER = 11, DEGREE = 12, EQUALS = 13;
 
@@ -86,7 +95,8 @@ void draw_line(int line) {
     else if (line < LINES) {
         const float RADIUS = 0.40, STEP = PI / 36.0;
         float from = -float(line - 14) * STEP;
-        draw(PLACE[ESCAPE] + RADIUS * vec2(cos(from), sin(from)), PLACE[ESCAPE] + RADIUS * vec2(cos(from - STEP), sin(from - STEP)), 0.9, FULL);
+        vec2 start = vec2(cos(from), sin(from)), end = vec2(cos(from - STEP), sin(from - STEP));
+        draw(PLACE[ESCAPE] + RADIUS * start, PLACE[ESCAPE] + RADIUS * end, 0.9, FULL);
     }
 }
 

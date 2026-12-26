@@ -25,7 +25,7 @@ void main() {
     float beats = beats_now(), unit = iResolution.y / 1440.0, pixel = world_pixel();
     float whole_swing = too_fast_to_follow();
     float now = mix(balance_angle(beats), SWING, whole_swing);
-    float before = mix(balance_angle(beats - beats_in_a_frame()), -SWING, whole_swing);
+    float before = mix(balance_angle(beats - FRAMES_IN_A_BLUR * beats_in_a_frame()), -SWING, whole_swing);
     Coil coil = coil_at(winding, now), earlier = coil_at(winding, before);
     float climb = (HAIRSPRING_OUTSIDE - HAIRSPRING_INSIDE) / (TAU * HAIRSPRING_TURNS);
     float moved = (earlier.radius - coil.radius) - climb * (earlier.direction - coil.direction);

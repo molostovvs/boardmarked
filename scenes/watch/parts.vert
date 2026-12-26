@@ -26,9 +26,9 @@ void main() {
             : 0.5 * WHEEL_MODULE[arbor] * float(TEETH[arbor] + 4) + 0.10;
     }
     float between_moments = 0.0;
-    if (part == ESCAPE_WHEEL_PART) between_moments = beats_in_a_frame() / float(MOMENTS);
-    if (part == LEVER_PART) between_moments = shutter_beats() / float(MOMENTS);
-    if (part == BALANCE_PART) between_moments = shutter_beats() / float(MOMENTS - 1);
+    if (part == ESCAPE_WHEEL_PART) between_moments = FRAMES_IN_A_BLUR * beats_in_a_frame() / float(MOMENTS);
+    if (part == LEVER_PART) between_moments = blur_beats(FRAMES_IN_A_BLUR) / float(MOMENTS);
+    if (part == BALANCE_PART) between_moments = blur_beats(FRAMES_IN_THE_BLUR_OF_THE_BALANCE) / float(MOMENTS - 1);
     for (int i = 0; i < MOMENTS; i++) angle_at[i] = part_angle(beats_now() - between_moments * float(i));
     vec2 corner = vec2(gl_VertexIndex & 1, gl_VertexIndex >> 1) * 2.0 - 1.0;
     place = center + corner * reach;

@@ -30,8 +30,8 @@ vec3 lit_metal(vec3 metal, float d, vec2 outward, vec2 along, float grooves) {
     float facing = dot(outward, to_lamp);
     float edge = inside(-d - bevel, 1.5 * pixel);
     float surface = SURFACE_IN_THE_DARK + SURFACE_IN_THE_LIGHT * brushed(place, along) * grooves;
-    float bevel = 0.10 + 0.80 * pow(max(facing, 0.0), 2.0) + 0.08 * max(-facing, 0.0);
-    return metal * mix(surface, bevel, edge) * param_contrast;
+    float chamfer = 0.10 + 0.80 * pow(max(facing, 0.0), 2.0) + 0.08 * max(-facing, 0.0);
+    return metal * mix(surface, chamfer, edge) * param_contrast;
 }
 
 vec3 inked(vec3 wash, float d, vec2 outward) {
@@ -65,8 +65,10 @@ float circular_grooves(float r) { return 0.70 + 0.60 * smooth_noise(r * 460.0); 
 vec2 shadow_offset(float height) { return height * (place - lamp().xy) * 0.6; }
 
 
-void put_pitch_circle(inout vec4 below, vec2 from_center, float radius, float angle) {
-    if (iLight == 0.0) return;
-    float r = length(from_center), line = ink_line(r - radius, 0.9) * dash_dot(angle * radius);
-    put(below, Layer(param_color, 0.55 * iLight * line));
+void put_pitch_circle(inout vec4 below, vec2 from_center, float radius) {
+    float line = ink_line(length(from_center) - radius, 0.9);
+    if (iLight * line == 0.0) return;
+    float dashes = round(TAU * radius / DASH_DOT_PERIOD);
+    float along = atan(from_center.y, from_center.x) / TAU * dashes * DASH_DOT_PERIOD;
+    put(below, Layer(param_color, 0.55 * iLight * line * dash_dot(along)));
 }

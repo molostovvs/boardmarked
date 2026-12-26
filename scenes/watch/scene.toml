@@ -15,7 +15,7 @@ label = "Color of the wheels, or of the ink"
 
 [params.jewels]
 type = "color"
-default = "#a8323a"
+default = "#8c343a"
 light = "#c4727a"
 label = "Color of the jewels"
 

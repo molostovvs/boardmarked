@@ -44,7 +44,7 @@ vec4 train_wheel(int arbor) {
     float shadow_r = length(s), shadow_angle = atan(s.y, s.x) - angle_at[0];
     vec4 result = shadow(max(shadow_r - pitch_radius, spokes(shadow_r, shadow_angle, arms, hub, rim, 0.050)), 0.045, 0.75);
     put(result, painted(wheel_look(arbor), d, around(p), circular_grooves(r)));
-    put_pitch_circle(result, p, pitch_radius, angle);
+    put_pitch_circle(result, p, pitch_radius);
     return result;
 }
 
@@ -172,7 +172,7 @@ vec4 barrel() {
     vec4 result = shadow(length(p - shadow_offset(0.06)) - 0.5 * float(TEETH[BARREL]) * module_size, 0.05, 0.75);
     Look brass = Look(param_color, BRASS_WASH);
     put(result, painted(brass, max(d, wall - r), around(p), circular_grooves(r)));
-    put_pitch_circle(result, p, 0.5 * float(TEETH[BARREL]) * module_size, direction - angle_at[0]);
+    put_pitch_circle(result, p, 0.5 * float(TEETH[BARREL]) * module_size);
     if (r > wall) return result;
     float coil = mainspring_coils(r) - direction / TAU;
     float spacing = 0.002 / (mainspring_coils(r + 0.001) - mainspring_coils(r - 0.001));
@@ -192,14 +192,16 @@ float share_of_period_before(float angle, float period, float half_width) {
 
 float swept(float r, float direction, float period, float widest) {
     float half_width = min(widest, 0.5 * period);
-    float sum = 0.0, softness = min(pixel / r, 0.5 * period);
+    float sum = 0.0, weights = 0.0, softness = min(max(pixel / r, 1.2 * too_fast_to_follow()), 0.5 * period);
     for (int i = 0; i < MOMENTS - 1; i++) {
+        float weight = mix(float(min(i + 1, MOMENTS - 1 - i)), 1.0, too_fast_to_follow());
+        weights += weight;
         float middle = 0.5 * (angle_at[i] + angle_at[i + 1]);
         float width = max(abs(angle_at[i + 1] - angle_at[i]), softness);
-        sum += (share_of_period_before(direction - middle + 0.5 * width, period, half_width)
+        sum += weight * (share_of_period_before(direction - middle + 0.5 * width, period, half_width)
             - share_of_period_before(direction - middle - 0.5 * width, period, half_width)) / width;
     }
-    return sum / float(MOMENTS - 1);
+    return sum / weights;
 }
 
 float half_angle(float r, float center_radius, float radius) {

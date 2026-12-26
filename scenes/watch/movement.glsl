@@ -134,9 +134,10 @@ float ink_line(float distance, float width_pixels) {
     return clamp(0.5 * width + 0.5 - abs(distance) / pixel, 0.0, 1.0) * min(width, 1.0);
 }
 
+const float DASH_DOT_PERIOD = 0.070;
+
 float dash_dot(float along) {
-    const float PERIOD = 0.070;
-    float x = abs(fract(along / PERIOD) - 0.5) * PERIOD;
+    float x = abs(fract(along / DASH_DOT_PERIOD) - 0.5) * DASH_DOT_PERIOD;
     return max(inside(0.0135 - x, world_pixel()), inside(x - 0.0025, world_pixel()));
 }
 
@@ -148,4 +149,6 @@ const int MOMENTS = 6;
 
 bool is_pinion(int part) { return part >= 3 && (part & 1) == 1 && part <= CENTER_PINION_PART; }
 
-float shutter_beats() { return mix(beats_in_a_frame(), 2.0, too_fast_to_follow()); }
+const float FRAMES_IN_A_BLUR = 1.6, FRAMES_IN_THE_BLUR_OF_THE_BALANCE = 2.4;
+
+float blur_beats(float frames) { return mix(frames * beats_in_a_frame(), 2.0, too_fast_to_follow()); }
