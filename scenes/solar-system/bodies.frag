@@ -134,8 +134,9 @@ vec3 in_sunlight(vec3 surface, vec3 n, float light) {
 vec3 in_ink(vec3 surface, vec3 s, float light, float r) {
     vec3 wash = mix(PAPER, surface, 0.50) * mix(0.80, 1.05, light);
     float rows = 1.0 / clamp(5.5 / radius_in_pixels, 0.03, 0.5);
-    float row = abs(fract(s.z * rows) - 0.5) / rows * radius_in_pixels;
-    float tone = 0.55 * (1.0 - light);
+    float latitude = asin(clamp(s.z, -1.0, 1.0));
+    float row = abs(fract(latitude * rows) - 0.5) / rows * radius_in_pixels;
+    float tone = 0.55 * (1.0 - light) * smoothstep(1.45, 0.75, abs(latitude));
     float drawn = clamp(0.5 * tone / rows * radius_in_pixels - row + 0.5, 0.0, 1.0) * step(0.02, tone);
     float outline = smoothstep(1.7, 0.7, abs(1.0 - r) * radius_in_pixels);
     return mix(wash, INK, max(0.30 * mix(tone, drawn, smoothstep(9.0, 22.0, radius_in_pixels)), 0.80 * outline));

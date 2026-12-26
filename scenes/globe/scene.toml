@@ -32,12 +32,11 @@ type = "float"
 default = 1.0
 min = 0.0
 max = 2.0
-light = 0.0
 label = "Northern lights"
 
 [[pass]]
 frag = "earth.frag"
-channels = [{ source = "earth.jpg", wrap = "repeat" }, "lights.png"]
+channels = [{ source = "earth.jpg", wrap = "repeat" }, "lights.png", { source = "glow.png", wrap = "repeat" }]
 
 [[pass]]
 vert = "aurora.vert"
@@ -45,4 +44,4 @@ frag = "aurora.frag"
 topology = "triangle-strip"
 vertices = 1202
 instances = 3
-blend = "add"
+blend = "over"

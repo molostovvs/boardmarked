@@ -2,7 +2,7 @@ const float MAP_REACH_DEGREES = 3.0;
 const float DEGREE = TAU / 360.0;
 const vec4 LIGHTS_SIZE = vec4(1440.0, 2.0, 1444.0, 4.0);
 
-struct Ground { float coast; float relief; float clouds; float cities; float latitude; float longitude; };
+struct Ground { float coast; float relief; float clouds; float cloud_slope; float cities; float glow; float latitude; float longitude; };
 
 vec2 map_place(float longitude, float latitude) {
     return vec2(longitude / TAU + 0.5, (latitude - SOUTH_EDGE) / (NORTH_EDGE - SOUTH_EDGE));
@@ -15,6 +15,24 @@ float city_lights(vec2 place) {
     return root * root;
 }
 
+float glow_of_cities(vec2 place) {
+    const float BRIGHTEST = 0.6;
+    float root = texture(iChannel2, place).r;
+    return BRIGHTEST * root * root;
+}
+
+float cloud_noise(vec3 p) {
+    ivec3 i = ivec3(floor(p));
+    vec3 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    ivec2 a = i.xy + 57 * i.z, b = a + 57;
+    float low = mix(mix(hash(a), hash(a + ivec2(1, 0)), f.x), mix(hash(a + ivec2(0, 1)), hash(a + ivec2(1, 1)), f.x), f.y);
+    float high = mix(mix(hash(b), hash(b + ivec2(1, 0)), f.x), mix(hash(b + ivec2(0, 1)), hash(b + ivec2(1, 1)), f.x), f.y);
+    return mix(low, high, f.z);
+}
+
+float cloud_cover(vec2 place) { return texture(iChannel0, place).b; }
+
 Ground ground_at(vec3 view_normal) {
     vec3 n = earth_from_view(view_normal);
     Ground g;
@@ -26,7 +44,16 @@ Ground ground_at(vec3 view_normal) {
     g.coast = (map.r * 255.0 - 128.0) / 127.0 * MAP_REACH_DEGREES;
     g.relief = map.g;
     float drift = (TURNS_OF_CLOUDS - TURNS_OF_EARTH) * loop_angle();
-    g.clouds = clamp(texture(iChannel0, vec2(place.x - drift / TAU + 0.3, place.y)).b * param_clouds, 0.0, 1.0);
+    vec2 above = vec2(place.x - drift / TAU + 0.3, place.y);
+    vec3 moving = vec3(turned(n.xz, TURNS_OF_CLOUDS * loop_angle()), n.y);
+    float detail = 0.6 * cloud_noise(moving * 95.0) + 0.4 * cloud_noise(moving * 230.0) - 0.5;
+    float shrink = max(cos(g.latitude), 0.12);
+    vec3 sun = earth_from_view(SUN), east = vec3(n.z, 0.0, -n.x) / max(length(n.xz), 0.05);
+    vec2 sunward = vec2(dot(sun, east) / (TAU * shrink), dot(sun, cross(n, east)) / (NORTH_EDGE - SOUTH_EDGE));
+    float cover = cloud_cover(above);
+    g.cloud_slope = cover - cloud_cover(above + 0.007 * sunward);
+    g.clouds = clamp((cover + 0.55 * detail * cover * (1.3 - cover)) * param_clouds, 0.0, 1.0);
+    g.glow = glow_of_cities(place);
     g.cities = city_lights(place);
     return g;
 }
@@ -60,11 +87,12 @@ vec3 night_earth(Ground g, vec3 n, float facing, float pixel_degrees) {
     night = mix(night, vec3(0.105, 0.118, 0.138) * moon, 0.75 * g.clouds);
     vec3 sea_day = vec3(0.045, 0.095, 0.150), land_day = mix(vec3(0.10, 0.11, 0.08), vec3(0.46, 0.40, 0.31), g.relief);
     vec3 sunlight = mix(vec3(1.0, 0.52, 0.30), vec3(1.0, 0.96, 0.90), smoothstep(0.0, 0.35, sun));
-    vec3 daylight = mix(mix(sea_day, land_day, land), vec3(0.66, 0.68, 0.70), g.clouds) * sunlight * day;
+    vec3 daylight = mix(mix(sea_day, land_day, land), vec3(0.66, 0.68, 0.70) * clamp(1.0 + 1.5 * g.cloud_slope, 0.45, 1.35), g.clouds) * sunlight * day;
     vec3 color = night + daylight;
     float dark = smoothstep(0.10, -0.12, sun);
     float seen = g.cities * dark * (1.0 - 0.85 * g.clouds) * smoothstep(0.02, 0.30, facing);
     color += param_cities * mix(param_city_color * vec3(0.95, 0.80, 0.62), vec3(0.95, 0.88, 0.76), seen) * pow(seen, 0.85) * 0.92;
+    color += param_cities * param_city_color * vec3(0.90, 0.72, 0.52) * g.glow * dark * smoothstep(0.02, 0.30, facing) * (0.32 + 0.34 * g.clouds);
     float haze = pow(1.0 - facing, 3.0);
     float air = smoothstep(-0.30, 0.35, sun);
     color = mix(color, vec3(0.20, 0.36, 0.56) * air + vec3(0.024, 0.036, 0.056), haze * 0.85);
@@ -109,6 +137,7 @@ float water_lines(float offshore, float pixel_degrees) {
 }
 
 vec3 engraved_earth(Ground g, vec3 n, float facing, float pixel_degrees) {
+    float room_for_ink = smoothstep(0.02, 0.28, facing);
     float pixel = pixel_degrees * mix(1.0, 2.2, 1.0 - facing);
     float land = smoothstep(-0.7, 0.7, g.coast / pixel);
     float shade = smoothstep(0.62, -0.55, dot(n, LAMP));
@@ -118,9 +147,9 @@ vec3 engraved_earth(Ground g, vec3 n, float facing, float pixel_degrees) {
     land_wash -= vec3(0.30, 0.33, 0.36) * clamp(-height * 1.6, 0.0, 0.5);
     vec3 color = mix(sea_wash, land_wash, land) * (1.0 - 0.10 * shade);
     color = mix(color, INK, 0.16 * graticule(g, pixel_degrees));
-    color = mix(color, INK, 0.50 * water_lines(-g.coast, pixel) * (1.0 - land));
+    color = mix(color, INK, 0.50 * room_for_ink * water_lines(-g.coast, pixel) * (1.0 - land));
     color = mix(color, param_city_color, clamp(param_cities * g.cities * land, 0.0, 1.0) * 0.50);
-    color = mix(color, INK, 0.75 * ink_line(abs(g.coast) / pixel, 0.45));
+    color = mix(color, INK, (0.30 + 0.45 * room_for_ink) * ink_line(abs(g.coast) / pixel, 0.45));
     float overcast = 0.80 * smoothstep(0.05, 0.9, g.clouds);
     color = mix(color, vec3(0.975, 0.970, 0.955), overcast);
     return mix(color, INK, 0.34 * hatching(g, 0.62 * shade));
