@@ -35,6 +35,7 @@ so this is where to look when something seems pointless. Each entry starts with 
 - `lock_until_the_process_ends`: the kernel drops the lock with the process, so whoever holds it may replace the socket
   that a crashed daemon left behind.
 - `ipc_answer` writes without waiting: an answer is much smaller than the buffer of a socket.
+- `MOST_DIRECTORIES_AND_LINKS`: somebody may name a home directory as a scene.
 - `watch_file` walks along the path like the kernel does. A change can happen where a symlink stands, where a part is
   missing, and in the directory of the file itself. What to watch can change with every event, so the paths are named again
   after each one, and before the files are read: a change in between would be lost.
