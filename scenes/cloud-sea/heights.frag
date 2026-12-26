@@ -33,7 +33,7 @@ vec2 around_the_peaks(vec2 place) {
 }
 
 const int MASSIF_WITH_SADDLE = 5, LEAPS = 4;
-const float SHORE = 6.45, DEPTH_OF_THE_FALL = 0.21, HALF_WIDTH_OF_THE_FALL = 0.066, LEAP = 0.11, STEEPEST_FALL = 0.7;
+const float SHORE = 6.45, DEPTH_OF_THE_FALL = 0.24, HALF_WIDTH_OF_THE_FALL = 0.066, LEAP = 0.11, STEEPEST_FALL = 0.7;
 
 float ground_of_the_saddle(vec2 place) { return texture(iChannel0, texture_of_sheet(MASSIF_WITH_SADDLE, sheet_of_place(MASSIF_WITH_SADDLE, place), iChannelResolution[0].xy)).x; }
 
@@ -51,11 +51,11 @@ float aside_of_the_fall(vec2 place) {
     return (place.x / place.y - SADDLE_DIRECTION + 0.025 * fallen) / (HALF_WIDTH_OF_THE_FALL * (1.0 - 0.12 * fallen));
 }
 
-float streaks_of_the_fall(vec2 place) {
-    vec2 q = vec2(-2.4 * place.y, 1.7 * aside_of_the_fall(place));
-    float slow = flowing_noise(q - vec2(iTime / LOOP_SECONDS * 180.0, 0.0), 180.0, 0.0);
-    float fast = flowing_noise(q * 2.0 - vec2(iTime / LOOP_SECONDS * 390.0, 7.0), 390.0, 0.0);
-    return (slow + 0.5 * fast) * (1.0 - smoothstep(SHORE - 0.4, SHORE + 0.6, place.y));
+float veils_of_the_fall(vec2 place, float swell) {
+    vec2 q = vec2(-1.5 * place.y, 2.6 * aside_of_the_fall(place) + 5.0 * swell);
+    float wide = flowing_noise(q - vec2(iTime / LOOP_SECONDS * 150.0, 0.0), 150.0, 0.0);
+    float fine = flowing_noise(q * 2.3 - vec2(iTime / LOOP_SECONDS * 380.0, 7.0), 380.0, 0.0);
+    return wide + 0.6 * fine;
 }
 
 float fall_over_the_saddle(vec2 place, float swell, float level) {
@@ -63,7 +63,7 @@ float fall_over_the_saddle(vec2 place, float swell, float level) {
     if (abs(aside) > 2.0 || place.y > 11.0) return LOWEST;
     float lake = level + 0.3 * swell - 0.5 * smoothstep(7.5, 11.0, place.y);
     float sheet = min(lake, sheet_over_the_rocks(place) + 0.5 * swell + 1.2 * smoothstep(SHORE - 0.3, SHORE + 0.9, place.y));
-    return sheet - DEPTH_OF_THE_FALL * aside * aside * mix(1.0, 0.45, smoothstep(SHORE, SHORE + 0.8, place.y)) - 2.0 * (1.0 - smoothstep(4.2, 5.2, place.y));
+    return sheet - DEPTH_OF_THE_FALL * aside * aside * (1.0 - smoothstep(SHORE - 0.2, SHORE + 0.4, place.y)) - 2.0 * (1.0 - smoothstep(4.2, 5.2, place.y));
 }
 
 void mainImage(out vec4 height, in vec2 fragCoord) {
@@ -88,6 +88,6 @@ void mainImage(out vec4 height, in vec2 fragCoord) {
     float breath = 0.06 * sin(5.0 * t) + 0.04 * sin(8.0 * t + 1.0);
     float sea = 0.05 + 0.25 * param_level + breath + sum;
     float fall = fall_over_the_saddle(place, sum, 0.50 + 0.13 * sin(7.0 * t) + 0.10 * param_level), pours = smoothstep(0.0, 0.24, fall - sea);
-    float streaks = pours > 0.0 ? streaks_of_the_fall(place) : 0.0;
-    height = vec4(max(sea, fall + 0.06 * pours * streaks), pours, broad_ground(place), streaks);
+    float veils = pours > 0.0 ? veils_of_the_fall(place, sum) : 0.0;
+    height = vec4(max(sea, fall + 0.10 * pours * veils), pours, broad_ground(place), veils);
 }

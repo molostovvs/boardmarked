@@ -1,4 +1,4 @@
-const float LIGHT_OF_THE_FALL = 0.36;
+const float LIGHT_OF_THE_FALL = 0.40;
 const int STEPS = 16;
 
 void mainImage(out vec4 surface, in vec2 fragCoord) {
@@ -21,5 +21,5 @@ void mainImage(out vec4 surface, in vec2 fragCoord) {
     for (int i = 0; i < 4; i++) around += 0.25 * texture(iChannel0, map_of_ground(place + wide * vec2(i / 2 * 2 - 1, i % 2 * 2 - 1))).x;
     float crest = (here.x - around) * (1.0 - here.y);
     light *= 1.0 - smoothstep(0.0, 1.0, shadow);
-    surface = vec4(here.x, mix(light, LIGHT_OF_THE_FALL + 0.4 * here.w, here.y), crest, 1.0);
+    surface = vec4(here.x, mix(light, clamp(LIGHT_OF_THE_FALL + 0.45 * here.w, 0.0, 1.0), here.y), crest, 1.0);
 }
