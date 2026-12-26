@@ -4,7 +4,7 @@ layout(location = 0) out vec4 color;
 
 const int OCTAVES = 7;
 const float WIDEST_RINGLETS = 34.0;
-const float SPECKS_END = 1.6, CELLS_NEAREST = 900.0, LINES_APART = 7.5;
+const float SPECKS_END = 1.25, CELLS_NEAREST = 900.0, LINES_APART = 7.5;
 
 struct OnScreen { vec2 radius_per_pixel, along_per_pixel; float depth; };
 
@@ -30,22 +30,22 @@ float ringlets(float r, float radius_per_pixel) {
     return sum;
 }
 
-float specks(vec2 place_in_flow, mat2 to_pixels, float cells_per_radius, float cells_along, int layer, float share) {
+float specks(vec2 place_in_flow, mat2 to_pixels, float cells_per_radius, float cells_along, int layer, float share, float size) {
     int around = int(FLOW_IN_LOOP * cells_along);
     vec2 cells = vec2(cells_per_radius, float(around) / FLOW_IN_LOOP), p = place_in_flow * cells;
     ivec2 cell = ivec2(floor(p)), id = ivec2(cell.x + layer * 7919, (cell.y + around) % around);
     vec2 center = 0.14 + 0.72 * vec2(hash(id), hash(id + 3001));
     vec2 d = to_pixels * ((fract(p) - center) / cells);
-    float bigness = hash(id + 7001), radius = (0.35 + 1.5 * bigness * bigness * bigness) * iResolution.y / 1440.0;
-    return clamp(8.0 * (share - hash(id + 9001)), 0.0, 1.0) * (0.35 + 0.75 * bigness) * clamp(1.0 + radius - length(d), 0.0, 1.0);
+    float bigness = hash(id + 7001), radius = (0.35 + 1.5 * bigness * bigness * bigness) * size;
+    return clamp(8.0 * (share - hash(id + 9001)), 0.0, 1.0) * (0.35 + 0.75 * bigness) * clamp(0.55 + 0.45 * size + radius - length(d), 0.0, 1.0);
 }
 
-float specks_of_level(vec2 place_in_flow, mat2 to_pixels, int level, float share) {
+float specks_of_level(vec2 place_in_flow, mat2 to_pixels, int level, float share, float size) {
     float cells_per_radius = CELLS_NEAREST * exp2(-float(level)), cells_along = CELLS_NEAREST * exp2(-0.5 * float(level));
     return max(max(
-        specks(place_in_flow, to_pixels, cells_per_radius, cells_along, 3 * level, share),
-        specks(place_in_flow, to_pixels, cells_per_radius * 0.71, cells_along * 1.13, 3 * level + 1, share)),
-        specks(place_in_flow, to_pixels, cells_per_radius * 1.27, cells_along * 0.63, 3 * level + 2, share));
+        specks(place_in_flow, to_pixels, cells_per_radius, cells_along, 3 * level, share, size),
+        specks(place_in_flow, to_pixels, cells_per_radius * 0.71, cells_along * 1.13, 3 * level + 1, share, size)),
+        specks(place_in_flow, to_pixels, cells_per_radius * 1.27, cells_along * 0.63, 3 * level + 2, share, size));
 }
 
 float in_front_of_planet(vec3 from_camera) {
@@ -68,13 +68,14 @@ void main() {
     cover = clamp(cover * (1.0 - 0.98 * gap), 0.0, 1.0);
     float sun = sunlight_behind_planet(vec3(place, 0.0));
 
-    float as_specks = smoothstep(SPECKS_END, 0.35 * SPECKS_END, away), sparkle = 0.0;
+    float as_specks = smoothstep(SPECKS_END, 0.22 * SPECKS_END, away), sparkle = 0.0;
     if (as_specks > 0.0 && iLight < 1.0) {
         mat2 to_pixels = inverse(mat2(scale.radius_per_pixel.x, scale.along_per_pixel.x, scale.radius_per_pixel.y, scale.along_per_pixel.y));
         vec2 place_in_flow = vec2(r, along + FLOW_IN_LOOP * iTime / LOOP_SECONDS);
+        float size = mix(0.35, 1.0, smoothstep(0.9, 0.2, away)) * iResolution.y / 1440.0;
         float level = max(2.0 * log2(scale.depth / 0.17), 0.0), finer = 1.0 - fract(level);
-        sparkle = finer * specks_of_level(place_in_flow, to_pixels, int(level), param_ice * cover)
-                + (1.0 - finer) * specks_of_level(place_in_flow, to_pixels, int(level) + 1, param_ice * cover);
+        sparkle = finer * specks_of_level(place_in_flow, to_pixels, int(level), param_ice * cover, size)
+                + (1.0 - finer) * specks_of_level(place_in_flow, to_pixels, int(level) + 1, param_ice * cover, size);
     }
 
     float slant = min(away / CAMERA.z, 9.0);

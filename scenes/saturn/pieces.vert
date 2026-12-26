@@ -43,8 +43,8 @@ void main() {
     float density = OPACITY_HERE * (1.0 - share_of_gap(r, along, 0.001)) * clumps(r, along);
     vec3 world = in_rings(r, along, height), center = on_screen(world);
     float share = 1.0 - smoothstep(0.55, 0.98, length(world - CAMERA) / reach);
-    share *= clamp(8.0 * (density * 1.5 * param_ice - hash(id + 500)), 0.0, 1.0);
-    bool exists = r > 2.03 && center.z > 0.03 && share > 0.0;
+    radius *= smoothstep(0.0, 0.12, density * 1.5 * param_ice - hash(id + 500));
+    bool exists = r > 2.03 && center.z > 0.03 && share > 0.0 && radius > 0.0;
     if (gl_InstanceIndex == MOON) {
         id = ivec2(5, 3);
         radius = MOON_RADIUS;

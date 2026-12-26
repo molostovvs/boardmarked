@@ -54,7 +54,8 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
             float day = smoothstep(-0.12, 0.95, sun) * mix(0.50, 1.0, sqrt(facing));
             float band = bands(normal.z);
             vec3 tint = param_planet * mix(vec3(0.70, 0.66, 0.61), vec3(1.10, 1.09, 1.07), band);
-            vec3 night_side = NIGHT + param_planet * 0.020 * (1.0 - facing) * (1.0 - facing);
+            float ringshine = 0.030 * exp(-2.2 * abs(normal.z)) * sqrt(facing) + 0.022 * (1.0 - facing) * (1.0 - facing);
+            vec3 night_side = NIGHT + param_planet * ringshine * param_brightness;
             dark = mix(dark, night_side + tint * day * through_rings * 0.74 * param_brightness, inside);
             float tone = day * through_rings * (0.72 + 0.28 * band);
             float per_pixel = length(vec2(dFdx(normal.z), dFdy(normal.z)));
