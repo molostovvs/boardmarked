@@ -55,4 +55,4 @@ topology = "triangle-strip"
 vertices = 602
 instances = 240
 cull = "back"
-channels = [{ source = "a", filter = "mipmap", wrap = "repeat" }]
+channels = [{ source = "a", filter = "mipmap", wrap = "repeat" }, "b"]

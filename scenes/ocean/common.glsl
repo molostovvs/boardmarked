@@ -35,6 +35,13 @@ vec3 sky_light(vec3 direction, vec3 moon) {
     return mix(night, morning, iLight);
 }
 
+vec3 with_clouds(vec3 sky, vec3 direction, vec3 moon, float cloud) {
+    float near_moon = pow(max(dot(direction, moon), 0.0), 10.0);
+    vec3 at_night = sky * 0.55 + moonlight() * vec3(0.80, 0.95, 1.12) * 0.085 * near_moon;
+    vec3 in_the_morning = vec3(0.10, 0.10, 0.095);
+    return sky + cloud * smoothstep(0.03, 0.20, direction.z) * mix(at_night, in_the_morning, iLight);
+}
+
 vec3 to_screen(vec3 light) { return sqrt(light / (1.0 + light * mix(0.40, 0.08, iLight))); }
 
 float grain(vec2 pixel) {

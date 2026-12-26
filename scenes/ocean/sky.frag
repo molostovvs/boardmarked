@@ -19,12 +19,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     vec3 direction = normalize(vec3(p.x, FOCAL_LENGTH, p.y - HORIZON)), moon = moon_direction();
     vec3 light = sky_light(direction, moon);
     float cloud = texture(iChannel0, fragCoord / iResolution.xy).r, up = max(direction.z, 0.0);
-    float near_moon = max(dot(direction, moon), 0.0);
-    near_moon = pow(near_moon, 10.0);
-    float clear_sky = smoothstep(0.03, 0.20, up);
-    vec3 clouds_at_night = light * 0.55 + moonlight() * vec3(0.80, 0.95, 1.12) * 0.085 * near_moon;
-    vec3 clouds_in_the_morning = vec3(0.10, 0.10, 0.095);
-    light += cloud * clear_sky * mix(clouds_at_night, clouds_in_the_morning, iLight);
+    light = with_clouds(light, direction, moon, cloud);
     light += (1.0 - iLight) * 0.30 * stars(fragCoord * 1440.0 / iResolution.y) * (1.0 - cloud) * smoothstep(0.06, 0.25, up);
     fragColor = vec4(to_screen(light) + grain(fragCoord) * 1.5 / 255.0, 1.0);
 }

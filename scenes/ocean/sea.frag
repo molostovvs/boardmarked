@@ -70,7 +70,10 @@ void main() {
     vec3 deep = mix(DEEP_AT_NIGHT, DEEP_IN_THE_MORNING, iLight);
     float tilted_to_viewer = dot(slope + 0.5 * fine * gust, TOWARD_THE_DEEP);
     deep *= 1.0 + mix(3.0, 1.0, iLight) * tilted_to_viewer / (1.0 + 4.0 * abs(tilted_to_viewer));
-    vec3 light = mix(deep, sky_light(normalize(mirrored), moon), mirror);
+    mirrored = normalize(mirrored);
+    vec2 on_screen = vec2(mirrored.x / aspect(), mirrored.z) * FOCAL_LENGTH / max(mirrored.y, 0.3) + vec2(0.0, HORIZON);
+    float mirrored_cloud = textureLod(iChannel1, on_screen * 0.5 + 0.5, 0.0).r;
+    vec3 light = mix(deep, with_clouds(sky_light(mirrored, moon), mirrored, moon, mirrored_cloud), mirror);
 
     vec3 halfway = to_eye + moon;
     vec2 wanted = -halfway.xy / halfway.z, off = wanted - s;
