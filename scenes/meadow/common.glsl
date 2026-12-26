@@ -1,0 +1,92 @@
+const float TAU = 6.2831853, LOOP_SECONDS = 1800.0, WAVES_PER_LOOP = 2300.0;
+const float HORIZON = -0.06, FOCAL_LENGTH = 1.5, EYE_HEIGHT = 1.55;
+const float MOON_SIDE = 0.85;
+const vec3 PAPER = vec3(0.957, 0.945, 0.910), STRAW = vec3(0.86, 0.79, 0.60);
+const vec3 NIGHT_MIST = vec3(0.106, 0.136, 0.144), DAY_MIST = vec3(0.925, 0.915, 0.868);
+const vec2 WIND_WAY = vec2(0.93, -0.37);
+
+float loop_angle() { return TAU * iTime / LOOP_SECONDS; }
+float aspect() { return iResolution.x / iResolution.y; }
+
+vec4 random(uvec2 seed) {
+    uvec4 v = uvec4(seed, seed.x * 3u + 11u, seed.y * 7u + 5u) * 1664525u + 1013904223u;
+    for (int i = 0; i < 2; i++) {
+        v += v.yzxy * v.wxyz;
+        v ^= v >> 16u;
+    }
+    return vec4(v) / 4294967296.0;
+}
+
+float hash(ivec2 p) {
+    uvec2 q = uvec2(p) * uvec2(1597334673u, 3812015801u);
+    uint n = (q.x ^ q.y) * 1597334673u;
+    n ^= n >> 15;
+    return float(n * 2246822519u >> 8) / 16777216.0;
+}
+
+float smooth_noise(vec2 p) {
+    ivec2 cell = ivec2(floor(p));
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(cell), hash(cell + ivec2(1, 0)), f.x), mix(hash(cell + ivec2(0, 1)), hash(cell + ivec2(1, 1)), f.x), f.y);
+}
+
+float travelling_noise(vec2 p, float cells_per_loop, float seconds) {
+    int period = int(cells_per_loop);
+    p.x += (1.0 - seconds / LOOP_SECONDS) * cells_per_loop;
+    ivec2 cell = ivec2(floor(p));
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    int here = cell.x % period, next = (here + 1) % period;
+    return mix(mix(hash(ivec2(here, cell.y)), hash(ivec2(next, cell.y)), f.x),
+               mix(hash(ivec2(here, cell.y + 1)), hash(ivec2(next, cell.y + 1)), f.x), f.y);
+}
+
+float moving_slower_than_frames(float cycles_per_second) { return 1.0 - smoothstep(0.10, 0.40, cycles_per_second * iTimeDelta); }
+
+float wind_at(vec2 ground, float seconds) {
+    vec2 p = vec2(dot(ground, WIND_WAY), dot(ground, vec2(-WIND_WAY.y, WIND_WAY.x)));
+    p.x += 1.6 * sin(0.45 * p.y) + 0.7 * sin(1.1 * p.y + 1.0);
+    float gust = smoothstep(0.38, 0.80, travelling_noise(p / vec2(7.0, 14.0) + 300.0, 720.0, seconds));
+    float waves = travelling_noise(p / vec2(2.3, 5.5) + 700.0, WAVES_PER_LOOP, seconds);
+    waves = mix(0.5, waves, 0.2 + 0.8 * moving_slower_than_frames(0.5 * WAVES_PER_LOOP / LOOP_SECONDS));
+    return param_wind * (0.10 + gust * (0.28 + 1.02 * waves) + 0.12 * waves);
+}
+
+float paleness(float wind) { return smoothstep(0.22, 1.05, wind); }
+
+float moonlight(float screen_x) {
+    float d = (screen_x - MOON_SIDE) / 1.25;
+    return 0.42 + 0.58 * exp(-d * d);
+}
+
+vec3 grass_color(float tone, float dryness, vec3 night_tint) {
+    vec3 night = param_color * night_tint * tone * (1.0 + 0.25 * dryness);
+    vec3 fresh = param_color, dry = mix(param_color, STRAW, 0.75);
+    vec3 day = mix(fresh, dry, dryness);
+    day = tone < 0.5 ? mix(day * 0.80, mix(day, PAPER, 0.35), tone * 2.0) : mix(mix(day, PAPER, 0.35), mix(STRAW, PAPER, 0.80), tone * 2.0 - 1.0);
+    return mix(night, day, iLight);
+}
+
+vec3 mist() { return mix(NIGHT_MIST, DAY_MIST, iLight); }
+float haze(float distance) { return 1.0 - exp(-pow(distance / 24.0, 1.35)); }
+
+vec3 firefly_place(int i, vec4 chance) {
+    float t = loop_angle(), z = mix(2.7, 9.0, chance.x * chance.x);
+    float x = ((float(i) + 0.15 + 0.7 * chance.y) / float(max(param_fireflies, 1)) * 2.0 - 1.0) * 0.92 * aspect() * z / FOCAL_LENGTH;
+    vec3 whole = floor(18.0 + 50.0 * random(uvec2(i, 41)).xyz), phase = TAU * random(uvec2(i, 42)).xyz;
+    vec3 wander = vec3(0.55, 0.13, 0.35) * sin(whole * t + phase) + vec3(0.16, 0.05, 0.10) * sin((whole.yzx * 3.0 + 1.0) * t + phase.zxy);
+    return vec3(x, 0.93 + 0.25 * chance.z, z) + wander;
+}
+
+float firefly_pulse(vec4 chance) {
+    float pulses = floor(LOOP_SECONDS / mix(4.8, 7.5, chance.w));
+    float seconds = fract(iTime / LOOP_SECONDS * pulses + chance.y) * LOOP_SECONDS / pulses;
+    return smoothstep(0.0, 0.7, seconds) * exp(-max(seconds - 0.7, 0.0) * 0.85) * (1.0 - iLight);
+}
+
+float grain(vec2 pixel) {
+    vec3 p = fract(pixel.xyx * 0.1031);
+    p += dot(p, p.yzx + 33.33);
+    return fract((p.x + p.y) * p.z) - 0.5;
+}
