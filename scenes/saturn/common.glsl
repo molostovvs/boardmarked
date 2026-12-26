@@ -8,7 +8,7 @@ const vec3 TO_SUN = normalize(vec3(0.95, -0.24, 0.25));
 
 const float GAP = 2.214, GAP_HALF_WIDTH = 0.0115;
 const float MOON_RADIUS = 0.0088, WAVE_LENGTH = 0.050, WAVES_REACH = 0.17;
-const float FLOW_IN_LOOP = 24.0;
+const float FLOW_IN_LOOP = 24.0, MOONS_APART = 3.0, MIDDLE_OF_GAP_IN_VIEW = 1.15;
 
 const float SMALLEST_CELL = 0.0030, SIZE_STEP = 1.62, CELLS_IN_REACH = 98.0;
 
@@ -51,10 +51,14 @@ OnScreen scale_on_screen(vec3 from_camera, vec2 outward) {
     return OnScreen(vec2(dot(per_x, outward), dot(per_y, outward)), vec2(dot(per_x, forward_along), dot(per_y, forward_along)), depth);
 }
 
-float moon_along() { return 0.17 + 0.10 * sin(2.0 * loop_angle()); }
+float from_nearest_moon(float along) {
+    return (fract((along + FLOW_IN_LOOP * iTime / LOOP_SECONDS) / MOONS_APART) - 0.5) * MOONS_APART;
+}
+
+float moon_in_view() { return MIDDLE_OF_GAP_IN_VIEW - from_nearest_moon(MIDDLE_OF_GAP_IN_VIEW); }
 
 float share_of_gap(float r, float along, float softness) {
-    float behind_moon = along - moon_along();
+    float behind_moon = from_nearest_moon(along);
     float wave = 0.50 * GAP_HALF_WIDTH * sin(TAU * behind_moon / WAVE_LENGTH) * exp(-abs(behind_moon) / WAVES_REACH) * smoothstep(0.0, 0.02, abs(behind_moon));
     float inner = GAP - GAP_HALF_WIDTH + (behind_moon > 0.0 ? wave : 0.0);
     float outer = GAP + GAP_HALF_WIDTH + (behind_moon < 0.0 ? wave : 0.0);

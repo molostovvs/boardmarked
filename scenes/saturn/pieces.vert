@@ -4,7 +4,7 @@ layout(location = 2) flat out vec4 look;
 layout(location = 3) flat out mat3 tumbled;
 
 const int LANES = 100, PIECES_PER_LANE = 130, PIECES_PER_SIZE = LANES * PIECES_PER_LANE, MOON = 0;
-const float RADIUS_IN_CELL = 0.135, DISK_THICKNESS = 0.010, OPACITY_HERE = 0.42;
+const float RADIUS_IN_CELL = 0.135, MOON_APPEARS_AT = 2.6, MOON_IS_WHOLE_AT = 2.2, DISK_THICKNESS = 0.010, OPACITY_HERE = 0.42;
 
 void leave_out() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); }
 
@@ -48,9 +48,9 @@ void main() {
     if (gl_InstanceIndex == MOON) {
         id = ivec2(5, 3);
         radius = MOON_RADIUS;
-        world = in_rings(GAP, moon_along(), 0.0);
+        world = in_rings(GAP, moon_in_view(), 0.0);
         center = on_screen(world);
-        share = 1.0;
+        share = smoothstep(MOON_APPEARS_AT, MOON_IS_WHOLE_AT, moon_in_view());
         exists = true;
     }
     if (!exists) { leave_out(); return; }
