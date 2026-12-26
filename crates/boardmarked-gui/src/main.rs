@@ -6,6 +6,7 @@ mod daemon;
 mod desktop;
 mod disk;
 mod pictures;
+mod reveal;
 #[cfg(test)]
 mod snapshots;
 mod style;
@@ -23,10 +24,10 @@ use boardmarked::{Dirs, Theme, ipc};
 use disk::Disk;
 use iced::futures::channel::mpsc::{UnboundedSender, unbounded};
 use iced::futures::executor::ThreadPool;
-use iced::widget::selector::{self, find};
 use iced::widget::{Id, operation};
 use iced::{Size, Subscription, Task, keyboard, theme, window};
 use pictures::Wanted;
+use reveal::reveal;
 
 const SIZE: Size = Size::new(1100.0, 720.0);
 const LONGEST_WAIT_FOR_THE_THEME: Duration = Duration::from_millis(100);
@@ -183,6 +184,7 @@ impl Desk {
                 }
             }),
             Effect::FocusAndReveal(control) => return focus(app, &control),
+            Effect::RevealScene(id) => return reveal(view::card_id(&id)),
             Effect::Blur => return operation::focus(Id::new("nothing")),
             Effect::MeasureWindow => {
                 let size = window::latest().and_then(window::size);
@@ -202,32 +204,7 @@ fn focus(app: &App, control: &Control) -> Task<Message> {
         (Control::Grid, Some(scene)) => view::card_id(scene),
         _ => view::id(control),
     };
-    let reveal = ["scenes", "settings", "general"].map(|area| {
-        let target = target.clone();
-        find(selector::id(area)).and_then(move |area_found| {
-            let selector::Target::Scrollable { bounds: area_bounds, translation, .. } = area_found else {
-                return Task::none();
-            };
-            find(selector::id(target.clone())).and_then(move |item| {
-                let item = item.bounds();
-                let inside = (area_bounds.x..area_bounds.x + area_bounds.width).contains(&item.center_x());
-                let above = area_bounds.y - (item.y - translation.y);
-                let below = (item.y - translation.y + item.height) - (area_bounds.y + area_bounds.height);
-                let by = if above > 0.0 {
-                    -above - 8.0
-                } else if below > 0.0 {
-                    below + 8.0
-                } else {
-                    0.0
-                };
-                match inside && by != 0.0 {
-                    true => operation::scroll_by(area, operation::AbsoluteOffset { x: 0.0, y: by }),
-                    false => Task::none(),
-                }
-            })
-        })
-    });
-    Task::batch([operation::focus(view::id(control))].into_iter().chain(reveal))
+    Task::batch([operation::focus(view::id(control)), reveal(target)])
 }
 
 struct OneThread(ThreadPool);

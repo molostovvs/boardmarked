@@ -628,3 +628,36 @@ fn pictures_of_the_other_theme_stay_until_the_new_ones_come() {
     desk.send(Message::Picture("rain".into(), Theme::Light, picture(200)));
     assert_eq!(shown(&desk), 200);
 }
+
+fn revealed(effects: Vec<Effect>) -> Option<String> {
+    effects.into_iter().find_map(|effect| match effect {
+        Effect::RevealScene(id) => Some(id),
+        _ => None,
+    })
+}
+
+#[test]
+fn only_an_opening_window_scrolls_to_the_chosen_scene() {
+    let mut desk = Desk::new("scene = \"rain\"\n");
+    let shown = |width| Message::Shown(Size::new(width, 720.0));
+    let resized = |width| Message::Window(window::Event::Resized(Size::new(width, 720.0)));
+    let picture = |id: &str| Message::Picture(id.into(), Theme::Dark, Picture::Failed(String::new()));
+    assert_eq!(revealed(desk.send(resized(900.0))), None, "there is nothing to scroll yet");
+    assert_eq!(revealed(desk.send(shown(900.0))).as_deref(), Some("rain"));
+    assert_eq!(revealed(desk.send(picture("dunes"))), None);
+    assert_eq!(revealed(desk.send(resized(700.0))).as_deref(), Some("rain"), "the compositor gives the last size late");
+    desk.now += LONGEST_TIME_TO_OPEN;
+    assert_eq!(revealed(desk.send(resized(800.0))), None);
+
+    desk.send(shown(900.0));
+    desk.send(Message::ShowScene("dunes".into()));
+    assert_eq!(revealed(desk.send(resized(700.0))), None, "the user is at work");
+}
+
+#[test]
+fn a_window_with_changing_scenes_opens_at_the_top() {
+    for scenes in ["\"all\"", "[\"rain\", \"orbits\"]"] {
+        let mut desk = Desk::new(&format!("scene = {scenes}\n"));
+        assert_eq!(revealed(desk.send(Message::Shown(Size::new(900.0, 720.0)))), None, "{scenes}");
+    }
+}

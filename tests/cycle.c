@@ -1,5 +1,6 @@
 #include "scene.h"
 #include "vk.h"
+#include <malloc.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,7 +10,8 @@ enum { FRESH, AFTER_COVERED, AFTER_RESIZE, PARTS };
 
 void die(const char *message) { fprintf(stderr, "%s\n", message); exit(1); }
 
-static long anonymous_kb(void) {
+static long anonymous_kb_without_free_heap(void) {
+    malloc_trim(0);
     char line[256];
     long kb = -1;
     FILE *f = fopen("/proc/self/smaps_rollup", "r");
@@ -29,7 +31,7 @@ int main(int argc, char **argv) {
     long before = 0;
     int64_t frame = 0;
     for (int i = 0; i < times; i++) {
-        if (i == times / 4) before = anonymous_kb();
+        if (i == times / 4) before = anonymous_kb_without_free_heap();
         struct scene *s = scene_open(&info, error, sizeof error);
         if (!s) die(error);
         for (int part = 0; part < PARTS; part++) {
@@ -47,7 +49,7 @@ int main(int argc, char **argv) {
         }
         scene_close(s);
     }
-    long growth = anonymous_kb() - before;
+    long growth = anonymous_kb_without_free_heap() - before;
     printf("%s: %ld KB more after %d cycles\n", argv[1], growth, times - times / 4);
     return growth > GROWTH_KB;
 }

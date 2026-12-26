@@ -16,6 +16,7 @@ use crate::disk::Disk;
 use crate::pictures::{self, Picture};
 
 const STEPS_OF_A_SLIDER: f64 = 200.0;
+const LONGEST_TIME_TO_OPEN: Duration = Duration::from_secs(1);
 const MIN_TIME_BETWEEN_WRITES: Duration = Duration::from_millis(50);
 
 pub const OFFERED_PERIODS: [&str; 13] =
@@ -73,6 +74,7 @@ pub enum Message {
     ToggleMember(String),
     Key(keyboard::Event),
     Window(window::Event),
+    Shown(Size),
     OpenFolder(String),
     AskToDelete(String),
     Trashed(String, Disk),
@@ -96,6 +98,7 @@ pub enum Effect {
     Open(String),
     Trash(String, PathBuf),
     FocusAndReveal(Control),
+    RevealScene(String),
     Blur,
     MeasureWindow,
     Exit,
@@ -157,6 +160,7 @@ pub struct App {
     pub frame_gpu_ms: HashMap<String, f64>,
 
     pub size_px: Size,
+    shown_at: Option<Instant>,
     pub scale: f32,
     pub page: Page,
     pub monitor: Option<String>,
@@ -197,6 +201,7 @@ impl App {
             grid_picture_size: (0, 0),
             frame_gpu_ms: HashMap::new(),
             size_px: size,
+            shown_at: None,
             scale: 1.0,
             page: Page::default(),
             monitor: None,
@@ -228,6 +233,7 @@ impl App {
 
     pub fn update(&mut self, message: Message, now: Instant) -> Vec<Effect> {
         let theme = self.theme;
+        let place = self.place_of_the_chosen_scene().filter(|_| self.shown_at.is_some());
         let mut effects = self.take(message, now);
         if self.theme != theme {
             self.unfinished_color = None;
@@ -235,7 +241,23 @@ impl App {
             self.scale_pictures();
             effects.push(Effect::DrawPictures(self.theme));
         }
+        let moved = self.place_of_the_chosen_scene().filter(|now| place.as_ref() != Some(now));
+        if self.is_opening(now)
+            && let Some((id, ..)) = moved
+        {
+            effects.push(Effect::RevealScene(id));
+        }
         effects
+    }
+
+    fn place_of_the_chosen_scene(&self) -> Option<(String, Size, f32)> {
+        let only_one = matches!(&self.settings().scene, Selection::Scenes(list) if list.len() == 1);
+        let id = self.scene().filter(|_| only_one)?.id.clone();
+        Some((id, self.size_px, self.scale))
+    }
+
+    fn is_opening(&self, now: Instant) -> bool {
+        self.shown_at.is_some_and(|shown_at| now < shown_at + LONGEST_TIME_TO_OPEN)
     }
 
     fn take(&mut self, message: Message, now: Instant) -> Vec<Effect> {
@@ -246,6 +268,12 @@ impl App {
                 self.focus_is_visible = false
             }
             _ => {}
+        }
+        if matches!(
+            message,
+            Key(_) | Typed(..) | Press(_) | Slide(..) | Message::ShowScene(_) | Message::ToggleMember(_)
+        ) {
+            self.shown_at = None;
         }
         match message {
             Message::Press(control) => return self.press(control, now),
@@ -259,6 +287,11 @@ impl App {
             Message::ToggleMember(id) => return self.toggle_member(&id, now),
             Message::Key(event) => return self.press_key(event, now),
             Message::Window(event) => return self.window(event, now),
+            Message::Shown(size) => {
+                self.shown_at = Some(now);
+                self.size_px = size;
+                self.scale_pictures();
+            }
             Message::OpenFolder(id) => return self.open_folder(&id),
             Message::AskToDelete(id) => return self.ask_to_delete(&id),
             Message::Trashed(id, disk) => {

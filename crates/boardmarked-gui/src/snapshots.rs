@@ -4,20 +4,22 @@ use std::sync::mpsc;
 use std::time::Instant;
 
 use boardmarked::ipc::Status;
-use boardmarked::scenes::{Broken, ParamValue};
+use boardmarked::scenes::Broken;
 use boardmarked::{Dirs, Theme, files};
 use iced::advanced::clipboard;
 use iced::advanced::graphics::text::font_system;
 use iced::advanced::renderer::{Headless, Style};
+use iced::advanced::widget::operation::{Outcome, Scrollable};
 use iced::advanced::widget::{Id, Operation};
 use iced::keyboard::key::{Named, NativeCode, Physical};
 use iced::keyboard::{self, Key};
-use iced::{Event, Pixels, Rectangle, Renderer, Size, mouse, window};
+use iced::{Event, Pixels, Rectangle, Renderer, Size, Vector, mouse, window};
 use iced_runtime::user_interface::{Cache, UserInterface};
 
-use crate::app::{App, Control, Message, Page};
+use crate::app::{App, Control, Effect, Message, Page};
 use crate::disk::Disk;
 use crate::pictures::{self, Picture, Wanted};
+use crate::reveal::Reveal;
 use crate::{style, view};
 
 pub fn renderer() -> Renderer {
@@ -90,15 +92,19 @@ impl Operation for Ids {
     }
 }
 
-#[test]
-fn every_control_of_the_tab_key_is_in_the_window() {
-    let mut renderer = renderer();
-    let dirs = Dirs {
+fn shipped_scenes() -> Dirs {
+    Dirs {
         config: "/nonexistent/config.toml".into(),
         user_scenes: concat!(env!("CARGO_MANIFEST_DIR"), "/../../scenes").into(),
         system_scenes: "/nonexistent".into(),
         socket: "/nonexistent/socket".into(),
-    };
+    }
+}
+
+#[test]
+fn every_control_of_the_tab_key_is_in_the_window() {
+    let mut renderer = renderer();
+    let dirs = shipped_scenes();
     let now = Instant::now();
     for (width, page) in
         [(500.0, Page::Scenes), (500.0, Page::Settings), (1100.0, Page::Scenes), (1700.0, Page::Scenes)]
@@ -135,6 +141,70 @@ fn every_control_of_the_tab_key_is_in_the_window() {
     }
 }
 
+#[derive(Default)]
+struct PlaceInGrid {
+    target: Option<Id>,
+    grid: Rectangle,
+    scrolled: f32,
+    card: Rectangle,
+}
+
+impl Operation for PlaceInGrid {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+
+    fn scrollable(
+        &mut self,
+        id: Option<&Id>,
+        bounds: Rectangle,
+        _content: Rectangle,
+        scrolled: Vector,
+        _state: &mut dyn Scrollable,
+    ) {
+        if id == Some(&Id::new("scenes")) {
+            (self.grid, self.scrolled) = (bounds, scrolled.y);
+        }
+    }
+
+    fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
+        if id.is_some() && id == self.target.as_ref() {
+            self.card = bounds;
+        }
+    }
+}
+
+#[test]
+fn the_first_frame_shows_the_chosen_scene() {
+    let mut renderer = renderer();
+    let dirs = shipped_scenes();
+    let mut app = App::new(dirs.clone(), Disk::read(&dirs), Size::new(1100.0, 720.0));
+    let real = Size::new(900.0, 400.0);
+    let mut messages = Vec::new();
+    let mut ui = UserInterface::build(view::view(&app), real, Cache::new(), &mut renderer);
+    let redraw = Event::Window(window::Event::RedrawRequested(Instant::now()));
+    let _ = ui.update(&[redraw], mouse::Cursor::Unavailable, &mut renderer, &mut clipboard::Null, &mut messages);
+    let cache = ui.into_cache();
+    let effects: Vec<_> = messages.into_iter().flat_map(|message| app.update(message, Instant::now())).collect();
+    assert_eq!(effects, [Effect::RevealScene("terrain".into())]);
+    assert_eq!(app.size_px, real);
+
+    let mut ui = UserInterface::build(view::view(&app), real, cache, &mut renderer);
+    let target = view::card_id("terrain");
+    let mut next: Option<Box<dyn Operation>> = Some(Box::new(Reveal::new(target.clone())));
+    while let Some(mut operation) = next.take() {
+        ui.operate(&renderer, &mut operation);
+        if let Outcome::Chain(chained) = operation.finish() {
+            next = Some(chained);
+        }
+    }
+    let mut place = PlaceInGrid { target: Some(target), ..Default::default() };
+    ui.operate(&renderer, &mut place);
+    let top = place.card.y - place.scrolled;
+    assert!(place.scrolled > 0.0 && place.card.height > 0.0, "the scene is not in the first rows");
+    assert!(top >= place.grid.y && top + place.card.height <= place.grid.y + place.grid.height);
+}
+
 #[test]
 #[ignore = "writes pictures to look at"]
 fn draws_the_window_in_many_states() {
@@ -165,8 +235,6 @@ fn draw_in(theme: Theme) {
     for (width, height) in [(500.0, 700.0), (1100.0, 720.0), (1700.0, 900.0), (3000.0, 1300.0)] {
         let mut app = open(width, height);
         set(&mut app, "scene", "contours");
-        let contours = app.scenes.iter_mut().find(|scene| scene.id == "contours").unwrap();
-        contours.params[0].light = Some(ParamValue::Color("#2e4a8f".into()));
         app.update(running.clone(), now);
         save(&app, &mut renderer, &format!("{width}"));
         app.page = Page::Settings;
