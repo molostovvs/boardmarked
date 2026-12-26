@@ -6,7 +6,7 @@ change has to keep GPU time, video memory, RAM, CPU and wakeups at or below what
 - `src/` — `boardmarkedd`, the daemon, in C: Vulkan 1.3, Wayland, nothing else. `vk.h` is the only file that knows
   swapchains, `scene.h` is the interface of a scene, and `shader.c` draws it. `main.c` is the event loop, `monitor.c`
   decides for one monitor what to draw and when. `compile.c` turns the GLSL files of a scene into SPIR-V with `glslc` and
-  a cache, `spirv.c` makes the result safe to run.
+  a cache, `spirv.c` makes the result safe to run. `cost.c` finds out how long a frame takes without stopping the desktop.
 - `scenes/` — the scenes that come with boardmarked.
 - `crates/` — Rust: `boardmarked` (library), `boardmarked-cli` (the `boardmarked` command and its MCP server),
   `boardmarked-gui`. `generate.rs` writes the shell completions and the man pages; `boardmarked.5` comes from
@@ -46,7 +46,8 @@ measurements. `meson setup build-asan -Db_sanitize=address,undefined` runs the s
   enum instead of a number, a small function, a type, a test whose name states the rule. A trap that comes from outside,
   such as a driver bug, goes to `docs/internals.md` under the name of the constant or function that handles it. Read that
   file before you simplify something that looks pointless. No substitutes: no text in unused strings, no `#if 0`.
-- A covered wallpaper submits no frames and frees its images. A visible one never wakes up more than once per frame.
+- A covered wallpaper submits no frames and frees its images, except buffers that hold the previous frame. A visible one
+  never wakes up more than once per frame.
 - Close a swapchain only after the frame callback of its last frame. Otherwise Hyprland can stop updating the surface.
 - Animation time comes from the frames drawn, not from the clock, so a hidden scene continues where it stopped.
 - `terrain` is the default scene and has an approved look. Show pictures from before and after to the user when you change it.

@@ -9,7 +9,7 @@
 #include <tomlc17.h>
 #include <unistd.h>
 
-enum { LARGEST_INT_EXACT_IN_FLOAT = 1 << 24, MAX_VERTICES = 1 << 24 };
+enum { LARGEST_INT_EXACT_IN_FLOAT = 1 << 24, MAX_VERTICES = 1 << 20, MOST_BYTES_OF_A_DESCRIPTION = 1 << 20 };
 
 struct reader { const struct scene_info *info; char *error; size_t size; };
 
@@ -273,8 +273,9 @@ static bool read_scene(struct scene_info *info, struct passes *passes, char *err
     struct reader r = {info, error, size};
     char path[PATH_MAX + 16];
     snprintf(path, sizeof path, "%s/scene.toml", info->dir);
-    if (access(path, R_OK)) {
-        snprintf(error, size, "%s: cannot read %s", info->id, path);
+    struct stat st;
+    if (stat(path, &st) || !S_ISREG(st.st_mode) || st.st_size > MOST_BYTES_OF_A_DESCRIPTION || access(path, R_OK)) {
+        snprintf(error, size, "%s: cannot read %s, or it is larger than %d MiB", info->id, path, MOST_BYTES_OF_A_DESCRIPTION >> 20);
         return false;
     }
     toml_result_t toml = toml_parse_file_ex(path);

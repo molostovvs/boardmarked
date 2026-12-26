@@ -35,6 +35,7 @@ so this is where to look when something seems pointless. Each entry starts with 
 - `lock_until_the_process_ends`: the kernel drops the lock with the process, so whoever holds it may replace the socket
   that a crashed daemon left behind.
 - `ipc_answer` writes without waiting: an answer is much smaller than the buffer of a socket.
+- `MOST_DIRECTORIES_AND_LINKS`: somebody may name a home directory as a scene.
 - `watch_file` walks along the path like the kernel does. A change can happen where a symlink stands, where a part is
   missing, and in the directory of the file itself. What to watch can change with every event, so the paths are named again
   after each one, and before the files are read: a change in between would be lost.
@@ -83,7 +84,19 @@ so this is where to look when something seems pointless. Each entry starts with 
 - `MARK_R`, `MARK_G`, `MARK_B`: hardly a color that a shader draws by itself.
 - `LARGEST_OFFSET_ALIGNMENT`: Vulkan does not allow a device to ask for more than 256 bytes.
 - `LOOP_LIMIT`: a shader that runs for some seconds makes the driver reset the GPU (Xid 109 on NVIDIA), and the whole
-  desktop stands still until then. Vulkan cannot interrupt a draw, so the loops of a shader count themselves.
+  desktop stands still until then. Vulkan cannot interrupt a draw, so the loops of a shader count themselves. The counter
+  has no name in GLSL, so no shader can change it. `bm_loops` in GLSL only gives its value to `bm_finish`.
+- `is_allowed` looks at the SPIR-V, because macros and continued lines can hide words in the text of a shader. `glslang`
+  writes the name of `GL_EXT_spirv_intrinsics` into the SPIR-V also after `#extension all : warn`. With this extension a
+  shader could contain any instruction, also a loop that is not counted.
+- `MOST_INSTRUCTIONS`: drivers replace each call by the function. 30 functions that call the one before twice are 1.7 KB of
+  GLSL and filled 15 GB in half a minute. Near this limit a pipeline took 0.5 s and 90 MB on NVIDIA and 0.2 s on lavapipe.
+  Exception: 800 writes to changing places of an array of 64 `vec4` took NVIDIA 17 s, but little memory.
+- `INSTRUCTIONS_FOR_A_NUMBER_IN_MEMORY`: a local array of 100 million numbers took 7 GB in the driver of NVIDIA. Lavapipe needs
+  0.4 s for one of 4000 numbers and 9 s for 16000.
+- `MOST_INSTRUCTIONS_OF_AN_UNROLLED_LOOP`: short loops inside of short loops multiply, so a large one is counted like a long one.
+- `MOST_INSTRUCTIONS_FOR_ALL_VERTICES`: the work of vertices does not shrink with the picture, so even the first small draw of
+  `stops_the_desktop` does all of it. At this limit a pass takes 2 to 7 ms on an RTX 3070 Ti.
 - `passes_of_short_counting_loop`: a driver unrolls a short loop only when nothing inside of it is counted, so these are
   counted once, before they begin.
 - `goes_into_fract`, `NO_CONTRACTION`: a driver may join a multiplication and an addition, which rounds once instead of
@@ -93,6 +106,12 @@ so this is where to look when something seems pointless. Each entry starts with 
   same happens in `length()`, which stays as it is: its error is too small to see in usual noise.
 - `bm_finish`: NaN in a color is black in WebGL, and undefined in Vulkan.
 - `PATCH_VERSION`: is a part of the cache key. SPIR-V in the caches of users stays as it was until this number changes.
+- `TRIES_BEFORE_A_REFUSAL`, `fastest_gpu_ms`: the measured time includes the waiting for other programs. On a busy machine a
+  single wait looked like a slow shader, and 6 to 12 of 126 good pictures were refused.
+- `SECONDS_BETWEEN_FRAMES_THAT_ARE_ALL_TIMED`: `FRAMES_BETWEEN_TIMED_ONES` frames of a scene that became slow later take a
+  minute or more. One slow frame can be the waiting for a game, so a scene is taken away only when it stays slow.
+- `ms_when_small_draws_only_wait`: a GPU draws some thousand pixels at the same time, so 16 x 16 pixels of a slow shader take
+  as long as 64 x 64. Two small sizes with the same time say nothing about a large one, which may stop the GPU (Xid 109).
 - `growing_widths`: the time of an unknown shader is only safe to find out in small steps, because a long draw stops the
   desktop. `expected_ms` needs two sizes: a part of the time, such as that of the vertices, does not grow with the picture.
 - `scene_is_shipped`: compiled shaders in a scene from the internet could hold anything. Drivers do not check SPIR-V, and
@@ -108,8 +127,6 @@ so this is where to look when something seems pointless. Each entry starts with 
   moves fast or flickers changes it in the frames beside it too. The built-in scenes stay below 0.8 levels, one small ring
   that pops changes 1.2 to 2.3.
 - `shares_of_the_loop`: authors divide a loop into whole numbers of cycles, so mistakes gather at its simple fractions.
-- `first_device_that_draws`: Vulkan does not tell the name of the GPU of a `VkDevice`. It makes the same choice as `vk_open`
-  without a display.
 - `median_gpu_ms_at_full_clocks`: an idle GPU runs at a low clock, and needs some time under load to leave it.
 - `check` draws in a child process, because a bad shader can crash the driver inside of the process.
 
@@ -188,6 +205,10 @@ so this is where to look when something seems pointless. Each entry starts with 
   question first, although the frame was sent before it.
 - `release_callbacks`, `wl_buffer_send_release`: Mesa waits for a free buffer, so the fake compositor returns the old one with
   every new one.
+- `SMALLER_THAN_THE_GUARD_PAGE`: larger steps can jump over the page after the stack that nobody may write to. The next
+  memory then belongs to somebody else, and there is no signal.
+- `keep_faults_out_of_child_processes`: with sanitizers `libfaults.so` needs AddressSanitizer, which does not start under the
+  memory limit of `glslc`.
 - `put_lock_file_of_this_process`: the daemon finds Hyprland by the process that listens on the Wayland socket, which is the
   test itself. `INSTANCE` has the length of a real name, so that the paths are as close to the limit of a socket as there.
 - `spawn_daemon` unblocks all signals: `wl_event_loop_add_signal` blocks `SIGCHLD`, and a child inherits that.

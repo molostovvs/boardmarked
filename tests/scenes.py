@@ -112,11 +112,11 @@ class Scenes(unittest.TestCase):
             (one + 'target = "a"\n' + one + one + 'target = "a"\n', "6: passes with the same target must follow each other"),
             (one + 'target = "a"\n' + one + 'target = "a"\nscale = 0.5\n' + one, "4: passes with the same target must have the same format and scale"),
             (shapes, "1: a pass with vert needs vertices"),
-            (shapes + "vertices = 0\n", "4: vertices must be a whole number from 1 to 16777216"),
-            (shapes + "vertices = 1000000\ninstances = 1000\n", "1: more than 16777216 vertices"),
+            (shapes + "vertices = 0\n", "4: vertices must be a whole number from 1 to 1048576"),
+            (shapes + "vertices = 1000000\ninstances = 1000\n", "1: more than 1048576 vertices"),
             (shapes + 'vertices = 4\ninstances = "n"\n', '5: there is no int parameter "n"'),
             (shapes + 'vertices = 4\ninstances = "n"\n[params.n]\ntype = "int"\ndefault = 4\nmin = 0\n',
-             '5: the parameter "n" needs a min of at least 0, and its max times the vertices may not exceed 16777216'),
+             '5: the parameter "n" needs a min of at least 0, and its max times the vertices may not exceed 1048576'),
         ]:
             with self.subTest(toml):
                 errors = self.errors(toml, image_frag=GRAY)
@@ -157,6 +157,19 @@ class Scenes(unittest.TestCase):
                 self.need_gpu()
                 errors = self.errors(toml, **{**good, "image_frag": GRAY, **changed})
                 self.assertEqual(errors[:len(expected)], expected)
+
+    def test_character_that_is_not_ascii(self):
+        self.need_gpu()
+        self.assertRegex(self.errors(IMAGE, image_frag="\nvoid mainImage(out vec4 o, in vec2 f) { o = vec4(1.0 \u2212 0.5); }\n")[0], "^test/image.frag:2: .*\ufffd")
+
+    def test_files_that_never_end_are_not_read(self):
+        self.need_gpu()
+        path = self.scene(IMAGE, image_frag='#include "part.glsl"\n' + GRAY)
+        os.mkfifo(f"{path}/part.glsl")
+        self.assertEqual(self.check()["errors"][0]["message"], "cannot read the file, or it is larger than 4 MiB")
+        os.remove(f"{path}/scene.toml")
+        os.mkfifo(f"{path}/scene.toml")
+        self.assertRegex(self.check()["errors"][0]["message"], "cannot read .*/scene.toml, or it is larger than 1 MiB$")
 
     def test_no_way_to_include_a_file_outside_of_the_scene(self):
         self.need_gpu()
@@ -333,7 +346,8 @@ class Scenes(unittest.TestCase):
 
     ENDLESS_LOOPS = ("while (true)", "for (int i = 0; i < 9; i -= 1)", "for (int i = 0; i < 5; i++, i--)",
                      "for (int i = 0; i < 5; i++) for (int k = 0; k < 2000000000; k++)",
-                     "for (int i = 0; i < 2147483647; i += 1000000000)")
+                     "for (int i = 0; i < 2147483647; i += 1000000000)",
+                     " ".join(f"for (int {i} = 0; {i} < 64; {i}++)" for i in "abcde"))
 
     def test_every_loop_ends(self):
         for loop in self.ENDLESS_LOOPS:
@@ -342,6 +356,57 @@ class Scenes(unittest.TestCase):
                 self.assertEqual(at(5, 5), (255, 0, 0))
         self.scene(IMAGE, image_frag="float f() { for (;;) {} return 0.0; }\nvoid mainImage(out vec4 o, in vec2 p) { o = vec4(1, f(), 0, 1); for (;;) {} }")
         self.assertEqual(self.pixels()(5, 5), (255, 0, 0))
+
+    def test_no_way_to_change_the_loop_counter(self):
+        for reset in ("bm_loops = 0u;", "JOIN(bm_lo, ops) = 0u;", "float bm_loops = 0.0; bm_loops += n;"):
+            with self.subTest(reset):
+                self.scene(IMAGE, image_frag="#define JOIN(a, b) a##b\nvoid mainImage(out vec4 o, in vec2 f) {"
+                                             " float n; while (true) { n += 1.0; %s } o = vec4(n > 60000.0 && n < 66000.0, 0, 0, 1); }" % reset)
+                self.assertEqual(self.pixels()(5, 5), (255, 0, 0))
+
+    def test_no_way_to_write_instructions_of_spirv(self):
+        self.need_gpu()
+        for line in ("#extension GL_EXT_spirv_intrinsics : enable", "#extension all : warn", "#ext\\\nension GL_EXT_spirv_\\\nintrinsics : require"):
+            with self.subTest(line):
+                errors = self.errors(IMAGE, image_frag=line + "\nspirv_instruction(id = 63) void copy(spirv_by_reference uint to, spirv_by_reference uint from);\n"
+                                                       "uint a, b;\nvoid mainImage(out vec4 o, in vec2 f) { copy(a, b); o = vec4(a); }")
+                self.assertEqual(errors, ["test/image.frag:None: scenes cannot use the extension GL_EXT_spirv_intrinsics"])
+
+    def test_no_optional_features_of_graphics_cards(self):
+        self.need_gpu()
+        self.assertEqual(self.errors(IMAGE, image_frag="void mainImage(out vec4 o, in vec2 f) { o = vec4(double(f.x)); }"),
+                         ["test/image.frag:None: this shader needs an optional feature of graphics cards that scenes cannot use (capability 10 of SPIR-V)"])
+
+    TOO_LARGE = "^test/image.frag:None: the graphics driver may need too much time and memory for this shader: it has more than 65536 instructions"
+
+    def test_shader_that_would_fill_the_memory(self):
+        self.need_gpu()
+        def each_calls_the_one_before_twice(levels):
+            return ("float f0(float x) { return sin(x); }\n" + "".join(f"float f{i}(float x) {{ return f{i - 1}(x + {i}.0) + f{i - 1}(x * 1.5); }}\n" for i in range(1, levels + 1))
+                    + f"void mainImage(out vec4 o, in vec2 f) {{ o = vec4(f{levels}(f.x)); }}")
+        self.assertRegex(self.errors(IMAGE, image_frag=each_calls_the_one_before_twice(30))[0], self.TOO_LARGE)
+        self.scene(IMAGE, image_frag=each_calls_the_one_before_twice(6))
+        self.pixels()
+        for array in ("float a[100000000]; a[int(f.x)] = f.y; o = vec4(a[int(f.y)]);", "struct S { mat4 m[64]; }; struct T { S s[64]; }; T t; t.s[int(f.x)].m[0][0].x = f.y; o = t.s[int(f.y)].m[0][0];"):
+            with self.subTest(array):
+                self.assertRegex(self.errors(IMAGE, image_frag="void mainImage(out vec4 o, in vec2 f) { %s }" % array)[0], self.TOO_LARGE)
+
+    def points(self, most, body):
+        self.scene('[[pass]]\nvert = "p.vert"\nfrag = "p.frag"\ntopology = "points"\nvertices = 1\ninstances = "count"\n'
+                   f'[params.count]\ntype = "int"\ndefault = 1\nmin = 1\nmax = {most}\n',
+                   p_vert="layout(location = 0) out vec4 c;\nvoid main() { float n = 0.0; %s c = vec4(n / 65536.0); gl_Position = vec4(-1.0 + 5.0 / 16.0, 1.0 - 5.0 / 8.0, 0, 1); }" % body,
+                   p_frag="layout(location = 0) in vec4 c;\nlayout(location = 0) out vec4 o;\nvoid main() { o = c; }")
+
+    def test_loops_of_many_vertices_end_earlier(self):
+        self.points(1, "while (true) n += 1.0;")
+        self.assertGreaterEqual(self.pixels()(2, 2)[0], 250)
+        self.points(1048576, "while (true) n += 1.0;")
+        self.assertLess(self.pixels()(2, 2)[0], 12)
+
+    def test_long_shader_for_many_vertices(self):
+        self.need_gpu()
+        self.points(1048576, "".join(f"n = n * {i}.5 + {i}.0;" for i in range(6000)))
+        self.assertRegex(self.check()["errors"][0]["message"], "^this shader is too long for 1048576 vertices: they would need [0-9]+ billion instructions, and at most 17 billion are allowed$")
 
     def test_names_that_only_vulkan_reserves(self):
         at = self.draw("float sampler = 1.0, buffer = 0.2, sample = 0.4; vec3 input = vec3(sampler, buffer, sample), output = input; o = vec4(output, 1);")
@@ -550,6 +615,21 @@ void main() {
         warnings = self.check("--size", "64x64")["warnings"]
         self.assertEqual(len(warnings), 1)
         self.assertRegex(warnings[0], "^the picture jumps between two frames, at iTime = 7200.00 most of all (62|88) % from the left and (62|88) % from the top$")
+
+    def test_check_measures_the_costliest_moment_of_the_loop(self):
+        self.need_gpu()
+        self.scene(IMAGE, image_frag="void mainImage(out vec4 o, in vec2 f) { float x = f.x; if (abs(iTime - 7200.0) < 5.0) for (int i = 0; i < 2000; i++) x = sin(x) + 1.0;"
+                                     " o = vec4(0.2 + 0.1 * sin(f.x) + 1e-9 * x); }")
+        size = "32x18" if SOFTWARE else "3440x1440"
+        costliest, usual = self.check("--size", size), self.check("--size", size, "--at", "10")
+        self.assertEqual((costliest["at"], usual["at"]), (7200, 10))
+        self.assertGreater(costliest["gpu_ms"], 3 * usual["gpu_ms"])
+
+    def test_check_finds_a_bright_part_of_the_loop(self):
+        self.need_gpu()
+        self.scene(IMAGE, image_frag="void mainImage(out vec4 o, in vec2 f) { o = vec4(0.1 + 0.1 * sin(f.x + 2400.0 * %s) + smoothstep(100.0, 0.0, abs(iTime - 4800.0))); }" % self.TURN)
+        self.assertEqual(self.check("--size", "64x64")["warnings"],
+                         ["at iTime = 4800.00 the picture is too bright behind text and icons: only 0 % of it is below a quarter of full brightness"])
 
     def check_fails(self, body, size, message):
         self.need_gpu()

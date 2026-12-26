@@ -361,11 +361,13 @@ int main(int argc, char **argv) {
     if (argc == 1) return run();
     bool help = !strcmp(argv[1], "--help") || !strcmp(argv[1], "-h");
     if (argc == 2 && !strcmp(argv[1], "--version")) { puts("boardmarkedd " VERSION); return 0; }
-    fputs("usage: boardmarkedd             show the wallpaper until the end of the session\n"
-          "       boardmarkedd --version\n"
-          "       boardmarkedd --help\n"
-          "\n"
-          "Settings are in ~/.config/boardmarked/config.toml. `boardmarked` changes them and talks to the running daemon.\n",
-          help ? stdout : stderr);
+    fprintf(help ? stdout : stderr,
+            "usage: boardmarkedd             show the wallpaper until the end of the session\n"
+            "%s"
+            "       boardmarkedd --version\n"
+            "       boardmarkedd --help\n"
+            "\n"
+            "check measures a scene, render writes pictures of it at the given seconds, compile writes its compiled shaders.\n"
+            "Settings are in ~/.config/boardmarked/config.toml. `boardmarked` changes them and talks to the running daemon.\n", offscreen_usage);
     return help ? 0 : 2;
 }

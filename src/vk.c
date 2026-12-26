@@ -185,12 +185,6 @@ enough_memory vk_try_allocate(struct image *images, int n, VkDeviceMemory *memor
     return true;
 }
 
-VkDeviceMemory vk_allocate(struct image *images, int n) {
-    VkDeviceMemory memory;
-    if (!vk_try_allocate(images, n, &memory)) die("not enough GPU memory");
-    return memory;
-}
-
 void vk_destroy_images(struct image *images, int n) {
     for (int i = 0; i < n; i++) {
         vkDestroyImageView(vk.dev, images[i].view, NULL);
@@ -254,7 +248,7 @@ enough_memory vk_open_output(struct output *o, uint32_t w, uint32_t h) {
     } else {
         o->count = 1;
         o->image[0] = (struct image){VK_FORMAT_B8G8R8A8_UNORM, w, h, 1, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, NULL, NULL};
-        o->memory = vk_allocate(o->image, 1);
+        if (!vk_try_allocate(o->image, 1, &o->memory)) return false;
     }
     VkQueryPoolCreateInfo qp = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = 2};
     VK(vkCreateQueryPool(vk.dev, &qp, NULL, &o->start_and_end));
@@ -419,12 +413,11 @@ int vk_acquire(struct output *o) {
     return i;
 }
 
-void vk_submit(struct output *o, uint32_t i) {
+void vk_submit(struct output *o, uint32_t i, bool timed) {
     VK(vkResetFences(vk.dev, 1, &o->gpu_is_done[i]));
     VkSemaphoreSubmitInfo wait = {VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO, .semaphore = o->acquired[i], .stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT};
     VkSemaphoreSubmitInfo signal = {VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO, .semaphore = o->rendered[i], .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT};
-    bool timed = !is_on_a_monitor(o) || o->frames % FRAMES_BETWEEN_TIMED_ONES == 0;
-    o->frames++;
+    timed |= o->frames++ % FRAMES_BETWEEN_TIMED_ONES == 0;
     VkCommandBufferSubmitInfo ci[] = {{VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, .commandBuffer = o->write_start},
                                       {VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, .commandBuffer = o->recording[o->variant][i]},
                                       {VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, .commandBuffer = o->write_end}};

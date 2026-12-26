@@ -14,9 +14,8 @@ static int length_of_utf8_character(const char *text) {
     return too_long || surrogate || beyond_unicode ? 0 : length;
 }
 
-static void print_string(FILE *f, const char *s) {
+void print_json_string(FILE *f, const char *s) {
     static const char replacement_character[] = "\xef\xbf\xbd";
-    if (!s || !*s) { fputs("null", f); return; }
     fputc('"', f);
     for (int length; *s; s += length ? length : 1) {
         length = length_of_utf8_character(s);
@@ -26,6 +25,11 @@ static void print_string(FILE *f, const char *s) {
         else fputs(replacement_character, f);
     }
     fputc('"', f);
+}
+
+static void print_string(FILE *f, const char *text) {
+    if (text && *text) print_json_string(f, text);
+    else fputs("null", f);
 }
 
 static void print_number(FILE *f, const char *key, bool known, double value) {

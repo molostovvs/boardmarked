@@ -10,7 +10,7 @@
 #include <unistd.h>
 
 enum { GONE = IN_DELETE_SELF | IN_MOVE_SELF,
-       DIRECTORY_LEVELS = 5, MOST_LINKS_IN_A_PATH = 40,
+       DIRECTORY_LEVELS = 5, MOST_DIRECTORIES_AND_LINKS = 100, MOST_LINKS_IN_A_PATH = 40,
        MASK = IN_CREATE | IN_CLOSE_WRITE | IN_MOVED_FROM | IN_MOVED_TO | IN_DELETE | GONE | IN_ONLYDIR };
 
 void watch_open(struct watcher *w) {
@@ -65,21 +65,26 @@ static bool is_directory(const char *path) {
     return !stat(path, &st) && S_ISDIR(st.st_mode);
 }
 
-static void watch_levels(struct watcher *w, const char *path, int levels, bool *changed) {
+static void watch_levels(struct watcher *w, const char *path, int levels, int *left, bool *changed) {
     watch_file(w, path, changed);
     add(w, path, EVERY_FILE, changed);
     DIR *d = opendir(path);
     char file[PATH_MAX + NAME_MAX + 2];
-    for (struct dirent *e; d && (e = readdir(d));) {
-        if (*e->d_name == '.') continue;
+    for (struct dirent *e; d && *left > 0 && (e = readdir(d));) {
+        if (*e->d_name == '.' || e->d_type == DT_REG) continue;
         snprintf(file, sizeof file, "%s/%s", path, e->d_name);
-        if (levels > 1 && e->d_type != DT_REG && is_directory(file)) watch_levels(w, file, levels - 1, changed);
-        else if (e->d_type == DT_LNK) watch_file(w, file, changed);
+        if (levels > 1 && is_directory(file)) {
+            (*left)--;
+            watch_levels(w, file, levels - 1, left, changed);
+        } else if (e->d_type == DT_LNK) {
+            (*left)--;
+            watch_file(w, file, changed);
+        }
     }
     if (d) closedir(d);
 }
 
-void watch_directory(struct watcher *w, const char *path, bool *changed) { watch_levels(w, path, DIRECTORY_LEVELS, changed); }
+void watch_directory(struct watcher *w, const char *path, bool *changed) { watch_levels(w, path, DIRECTORY_LEVELS, &(int){MOST_DIRECTORIES_AND_LINKS}, changed); }
 
 void watch_end(struct watcher *w) {
     int kept = 0;

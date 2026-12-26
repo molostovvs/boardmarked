@@ -24,16 +24,16 @@ enum { MAX_INCLUDES = 8, MAX_SOURCE = 4 << 20, CACHE_BYTES = 32 << 20 };
 enum { GLSLC_MIB = 512, GLSLC_CPU_SECONDS = 10, GLSLC_SECONDS = 20, MOST_GLSLC_AT_ONCE = 4 };
 enum { LONGEST_GAP_IN_DIRECTIVE = 1000 };
 
-#define PATCH_VERSION "5"
+#define PATCH_VERSION "6"
 static const char compiler_options_and_patch_version[] = "-O0 --target-env=vulkan1.3 patch " PATCH_VERSION;
 
-struct job { struct shader *shader; const char *file; char *text; size_t length; bool vertex, needs_glslc; pid_t pid; int64_t deadline; int in, out, err; };
+struct job { struct shader *shader; const char *file; char *text; size_t length; bool vertex, needs_glslc; uint64_t vertices; pid_t pid; int64_t deadline; int in, out, err; };
 
 static char *read_file(const char *path, size_t *size) {
-    FILE *f = fopen(path, "rb");
     struct stat st;
     char *data = NULL;
-    if (f && !fstat(fileno(f), &st) && S_ISREG(st.st_mode) && st.st_size <= MAX_SOURCE && (data = malloc(st.st_size + 1))) {
+    FILE *f = !stat(path, &st) && S_ISREG(st.st_mode) && st.st_size <= MAX_SOURCE ? fopen(path, "rb") : NULL;
+    if (f && (data = malloc(st.st_size + 1))) {
         *size = fread(data, 1, st.st_size, f);
         data[*size] = 0;
     }
@@ -157,8 +157,7 @@ static void write_prelude(FILE *out, const struct scene_info *info) {
           "layout(set = 0, binding = 3) uniform sampler2D iChannel2;\n"
           "layout(set = 0, binding = 4) uniform sampler2D iChannel3;\n"
           "const vec4 iMouse = vec4(0.0);\n"
-          "const float iChannelTime[4] = float[4](0.0, 0.0, 0.0, 0.0);\n"
-          "uint bm_loops = 0u;\n", out);
+          "const float iChannelTime[4] = float[4](0.0, 0.0, 0.0, 0.0);\n", out);
 }
 
 static const char *const keywords_only_in_vulkan[] = {"active", "buffer", "common", "filter", "half", "input", "output", "precise", "resource", "sample",
@@ -171,6 +170,7 @@ static void define(FILE *out, const char *user, const char *name, const char *va
 static void write_webgl_rules(FILE *out, const char *user, const struct pass *p) {
     bool screen = p->target == SCREEN;
     fputs("const float iSampleRate = 44100.0;\n"
+          "uint bm_loops = 0u;\n"
           "float bm_dot(float a, float b) { return a * b; }\n"
           "float bm_dot(vec2 a, vec2 b) { a *= b; return a.x + a.y; }\n"
           "float bm_dot(vec3 a, vec3 b) { a *= b; return a.x + a.y + a.z; }\n"
@@ -391,8 +391,13 @@ static bool finish_glslc(struct job *j, const char *scene, char *error, size_t s
     char *code = status ? NULL : read_all(j->out, &n);
     struct shader raw = {0};
     bool ok = take_code(&raw, code, n);
-    if (ok) j->shader->code = patch_spirv(raw.code, raw.code_bytes / 4, &j->shader->code_bytes);
-    else {
+    if (ok) {
+        char why_not[512];
+        size_t before = strlen(error);
+        j->shader->code = patch_spirv(raw.code, raw.code_bytes / 4, j->vertices, &j->shader->code_bytes, why_not, sizeof why_not);
+        ok = j->shader->code;
+        if (!ok) snprintf(error + before, size - before, "%s%s/%s: %s", before ? "\n" : "", scene, j->file, why_not);
+    } else {
         char *text = read_all(j->err, &n);
         size_t before = strlen(error);
         keep_only_error_lines(j->text, text, error, size);
@@ -423,6 +428,10 @@ static bool find_packed(const char *pack, size_t size, struct shader *s) {
     return false;
 }
 
+static uint64_t most_vertices(const struct scene_info *info, const struct pass *p) {
+    return (uint64_t)p->vertices * (p->instances_param == NO_PARAM ? p->instances : info->params[p->instances_param].max);
+}
+
 bool compile_shaders(const struct scene_info *info, const struct passes *passes, bool ignore_cache, struct shaders *out, char *error, size_t size) {
     struct job jobs[MAX_PASSES * 2] = {0};
     int count = 0;
@@ -431,7 +440,7 @@ bool compile_shaders(const struct scene_info *info, const struct passes *passes,
     *error = 0;
     for (int i = 0; i < passes->count; i++) {
         const struct pass *p = &passes->pass[i];
-        if (*p->vert_file) jobs[count++] = (struct job){.shader = &out->vert[i], .file = p->vert_file, .vertex = true};
+        if (*p->vert_file) jobs[count++] = (struct job){.shader = &out->vert[i], .file = p->vert_file, .vertex = true, .vertices = most_vertices(info, p)};
         jobs[count++] = (struct job){.shader = &out->frag[i], .file = p->frag_file};
         for (struct job *j = &jobs[count - 1 - !!*p->vert_file]; ok && j < jobs + count; j++) ok = assemble(j, info, passes, p, error, size);
         if (!ok) break;
@@ -449,6 +458,7 @@ bool compile_shaders(const struct scene_info *info, const struct passes *passes,
         unsigned __int128 h = fnv1a_128_start();
         fnv1a_128(&h, compiler_options_and_patch_version, sizeof compiler_options_and_patch_version);
         fnv1a_128(&h, j->vertex ? "vert" : "frag", 5);
+        fnv1a_128(&h, &j->vertices, sizeof j->vertices);
         fnv1a_128(&h, j->text, j->length);
         memcpy(j->shader->cache_key, &h, 16);
         if (pack && find_packed(pack, pack_size, j->shader)) continue;

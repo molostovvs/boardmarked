@@ -46,10 +46,12 @@ struct monitor {
     struct scene_info declared, configured;
     char name_on_screen[PATH_MAX], name_tried[PATH_MAX], dir_tried[PATH_MAX];
     struct opening *opening, *opened_and_waiting;
-    bool load_again_when_opened;
+    bool waits_until_another_scene_has_opened;
     int failures_in_a_row;
     bool scene_files_changed;
-    char error[4096];
+    char error[4096], settings_error[512];
+    bool may_become_too_slow, is_too_slow;
+    double slow_since;
 
     double animation_seconds;
     int64_t frames_of_scene;

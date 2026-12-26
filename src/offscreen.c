@@ -9,17 +9,19 @@
 #include <time.h>
 #include <unistd.h>
 #include "compile.h"
+#include "cost.h"
 #include "offscreen.h"
 #include "scene.h"
+#include "status.h"
 #include "vk.h"
 
 enum { HISTORY_SECONDS = 60 };
 enum { CHECK_SECONDS = 90, PICTURE_SECONDS = 25, MOST_SLOW_FRAMES = 20 };
 enum { SMALL_WIDTH = 720, FULL_BRIGHTNESS = 255 };
-static const double BUDGET_MS = 2, EXPENSIVE_MS = 1, SAFE_MS = 50, LONGEST_DRAW_MS = 500, LOWEST_SCALE = 0.1;
-static const double DEFAULT_MOMENT = 10, LATEST_MOMENT = 1e6, SHARE_OF_PEAK = 0.001, TOO_DARK_PEAK = 40, LEAST_DARK_SHARE = 0.5;
-static const int growing_widths[] = {16, 64, 240, SMALL_WIDTH, 1720};
-enum { SIZES = sizeof growing_widths / sizeof *growing_widths };
+static const double BUDGET_MS = 2, EXPENSIVE_MS = 1, LOWEST_SCALE = 0.1;
+static const double THE_COSTLIEST_MOMENT = -1, DEFAULT_MOMENT = 10, LATEST_MOMENT = 1e6, SHARE_OF_PEAK = 0.001, TOO_DARK_PEAK = 40, LEAST_DARK_SHARE = 0.5;
+static const double shares_of_the_loop[] = {1 / 2., 1 / 3., 2 / 3., 1 / 4., 3 / 4., 1 / 5., 2 / 5., 3 / 5., 4 / 5., 1 / 6., 5 / 6., 0.0713, 0.3691, 0.6287, 0.9319};
+enum { MOMENTS = sizeof shares_of_the_loop / sizeof *shares_of_the_loop };
 
 static struct output out;
 static struct scene *scene;
@@ -41,9 +43,9 @@ static bool open_scene(void) {
 }
 
 static void start(int w, int h) {
-    vk_open_output(&out, w, h);
-    scene_start(scene, &out);
-    if (scene->out_of_memory) die("not enough GPU memory for the images of this scene");
+    bool enough_memory = vk_open_output(&out, w, h);
+    if (enough_memory) scene_start(scene, &out);
+    if (!enough_memory || scene->out_of_memory) die("not enough GPU memory for the images of this scene");
 }
 
 static void stop(void) {
@@ -53,12 +55,19 @@ static void stop(void) {
 
 static double frames_per_second(void) { return info.fps ? info.fps : 30; }
 
-static double draw_gpu_ms(int64_t frame, double seconds) {
+static struct moment moment_at(int64_t frame, double seconds) {
     double fps = frames_per_second();
-    int image = vk_acquire(&out);
-    scene_draw(scene, image, &(struct moment){seconds, 1 / fps, fps, frame});
-    vk_submit(&out, image);
-    return vk_wait_for_gpu_ms(&out, image);
+    return (struct moment){seconds, 1 / fps, fps, frame};
+}
+
+static double draw(int64_t frame, double seconds) {
+    struct moment m = moment_at(frame, seconds);
+    return draw_gpu_ms(scene, &out, &m);
+}
+
+static double fastest_ms_at(double seconds) {
+    struct moment m = moment_at(0, seconds);
+    return fastest_gpu_ms(scene, &out, &m);
 }
 
 static bool set_param(const char *text) {
@@ -119,32 +128,6 @@ static void size_at(double scale, int w, int h, int *sw, int *sh) {
     *sh = fmax(1, round(h * scale));
 }
 
-struct measured { double pixels, ms; };
-
-static double expected_ms(const struct measured last[2], double pixels) {
-    double ms_per_pixel = fmax(0, (last[1].ms - last[0].ms) / (last[1].pixels - last[0].pixels));
-    return last[1].ms + ms_per_pixel * (pixels - last[1].pixels);
-}
-
-static void refuse_before_a_draw_that_stops_the_desktop(int w, int h, double seconds) {
-    struct measured last[2] = {0};
-    for (int i = 0; i < SIZES && growing_widths[i] < w; i++) {
-        int sw, sh;
-        size_at((double)growing_widths[i] / w, w, h, &sw, &sh);
-        double pixels = (double)sw * sh;
-        if (i > 1 && expected_ms(last, pixels) > LONGEST_DRAW_MS) break;
-        start(sw, sh);
-        last[0] = last[1];
-        last[1] = (struct measured){pixels, draw_gpu_ms(0, seconds)};
-        stop();
-        if (i && expected_ms(last, (double)w * h) < SAFE_MS) return;
-    }
-    double ms = last[0].ms ? expected_ms(last, (double)w * h) : 0;
-    if (ms < LONGEST_DRAW_MS) return;
-    snprintf(error, sizeof error, "too slow: a frame at %dx%d would take about %.0f ms", w, h, ms);
-    die(error);
-}
-
 static void on_picture_timeout(int signal) {
     static const char message[] = "too slow: the picture was not ready after 25 s\n";
     _Static_assert(PICTURE_SECONDS == 25, "the message names the time");
@@ -156,7 +139,8 @@ static int render(int w, int h, const char *prefix, char **times, int count) {
     alarm(PICTURE_SECONDS);
     vk_open(NULL);
     if (!open_scene()) die(error);
-    refuse_before_a_draw_that_stops_the_desktop(w, h, atof(*times));
+    struct moment first = moment_at(0, atof(*times));
+    if (!scene_is_shipped(&info) && stops_the_desktop(scene, w, h, &first, error, sizeof error)) die(error);
     start(w, h);
     struct reader r = open_reader();
     double fps = frames_per_second();
@@ -167,27 +151,18 @@ static int render(int w, int h, const char *prefix, char **times, int count) {
         t = atof(*times);
         int64_t frames_between = scene->needs_previous_frames ? lround(fmin(t > last ? t - last : t, HISTORY_SECONDS) * fps) - (frame && t > last) : 0;
         for (; frames_between > 0; frames_between--) {
-            double ms = draw_gpu_ms(frame++, t - frames_between / fps);
+            double ms = draw(frame++, t - frames_between / fps);
             if (ms < SAFE_MS || ++slow_frames < MOST_SLOW_FRAMES) continue;
             snprintf(error, sizeof error, "too slow: a frame at %dx%d takes about %.0f ms, and this scene needs the frames before it", w, h, ms);
             die(error);
         }
-        draw_gpu_ms(frame++, t);
+        draw(frame++, t);
         read_pixels(&r);
         char name[PATH_MAX];
         snprintf(name, sizeof name, "%s-%s.ppm", prefix, *times);
         write_ppm(name, r.pixels, w, h);
     }
     return 0;
-}
-
-static void print_string(FILE *to, const char *s, size_t n) {
-    fputc('"', to);
-    for (; n--; s++)
-        if (*s == '"' || *s == '\\') fprintf(to, "\\%c", *s);
-        else if ((unsigned char)*s < 32) fprintf(to, "\\u%04x", *s);
-        else fputc(*s, to);
-    fputc('"', to);
 }
 
 static void print_errors(FILE *to, char *lines) {
@@ -199,13 +174,14 @@ static void print_errors(FILE *to, char *lines) {
         int number = 0, after = 0;
         fprintf(to, "%s{\"file\": ", comma);
         if (line[file] == ':' && memchr(line, '/', file)) {
-            print_string(to, line, file);
+            line[file] = 0;
+            print_json_string(to, line);
             line += file + 1;
             if (sscanf(line, "%d:%n", &number, &after) == 1 && after) line += after;
             line += *line == ' ';
         } else fputs("null", to);
         fprintf(to, number ? ", \"line\": %d, \"message\": " : ", \"line\": null, \"message\": ", number);
-        print_string(to, line, strlen(line));
+        print_json_string(to, line);
         fputc('}', to);
         comma = ", ";
     }
@@ -224,7 +200,7 @@ static double median_gpu_ms_at_full_clocks(double at, double seconds) {
     static int64_t frame;
     double ms[N], begun = now();
     int n = 0;
-    do ms[n++ % N] = draw_gpu_ms(frame, at + frame / 30.0), frame++; while (now() - begun < seconds);
+    do ms[n++ % N] = draw(frame, at + frame % N / 30.0), frame++; while (now() - begun < seconds);
     n = n < N ? n : N;
     qsort(ms, n, sizeof *ms, by_value);
     return ms[n / 2];
@@ -257,7 +233,7 @@ static struct look warn_about_picture(FILE *warnings, int w, int h, double at) {
     for (int i = 0; i < FRAMES; i++) {
         bool last = i == FRAMES - 1, first = !i;
         if (!first && !last && now() - begun > 1) continue;
-        draw_gpu_ms(i, info.loop + at - (FRAMES - 1 - i) / frames_per_second());
+        draw(i, info.loop + at - (FRAMES - 1 - i) / frames_per_second());
         if (!first && !last) continue;
         read_pixels(&r);
         memcpy(first ? early : late, r.pixels, n);
@@ -300,7 +276,7 @@ static void add_changes_of_blocks(const uint8_t *before, const uint8_t *after, i
             change[y / BLOCK * columns + x / BLOCK] += (abs(after[0] - before[0]) + abs(after[1] - before[1]) + abs(after[2] - before[2])) / (3.0f * BLOCK * BLOCK);
 }
 
-static void find_jump_around(double moment, const struct reader *r, int w, int h, struct jump *worst) {
+static struct look find_jump_around(double moment, const struct reader *r, int w, int h, struct jump *worst) {
     static const double LEAST_CHANGE = 1, TIMES_THE_STEPS_BESIDE = 5;
     static int64_t frame;
     int columns = (w + BLOCK - 1) / BLOCK, blocks = columns * ((h + BLOCK - 1) / BLOCK), n = w * h * 4;
@@ -308,7 +284,7 @@ static void find_jump_around(double moment, const struct reader *r, int w, int h
     float *change = malloc(STEPS * blocks * sizeof *change);
     const int frame_at_moment = STEPS / 2 + 1;
     for (int i = scene->needs_previous_frames ? -FRAMES_TO_SETTLE : 0; i <= STEPS; i++) {
-        draw_gpu_ms(frame++, info.loop + moment + (i - frame_at_moment) / frames_per_second());
+        draw(frame++, info.loop + moment + (i - frame_at_moment) / frames_per_second());
         if (i < 0) continue;
         read_pixels(r);
         uint8_t *oldest = before;
@@ -330,35 +306,60 @@ static void find_jump_around(double moment, const struct reader *r, int w, int h
         worst->y = fmin(1, (block / columns + 0.5) * BLOCK / h);
     }
     worst->moments += found;
+    struct look look = look_at_brightness(after, w * h);
     free(before);
     free(after);
     free(change);
+    return look;
 }
 
-static void warn_about_jumps(FILE *warnings, int w, int h) {
+static void warn_about_the_rest_of_the_loop(FILE *warnings, int w, int h, bool warned_about_brightness) {
     static const double LONGEST_SEARCH_SECONDS = 1;
-    static const double shares_of_the_loop[] = {1 / 2., 1 / 3., 2 / 3., 1 / 4., 3 / 4., 1 / 5., 2 / 5., 3 / 5., 4 / 5., 1 / 6., 5 / 6., 0.0713, 0.3691, 0.6287, 0.9319};
-    enum { MOMENTS = sizeof shares_of_the_loop / sizeof *shares_of_the_loop };
     static const char where[] = "%.0f %% from the left and %.0f %% from the top";
     char place[80];
     struct reader r = open_reader();
     struct jump end = {0}, middle = {0};
     double begun = now();
     find_jump_around(0, &r, w, h, &end);
-    for (int i = 0; i < MOMENTS && now() - begun < LONGEST_SEARCH_SECONDS; i++) find_jump_around(info.loop * shares_of_the_loop[i], &r, w, h, &middle);
+    double brightest_moment = 0, least_dark_share = 1;
+    for (int i = 0; i < MOMENTS && now() - begun < LONGEST_SEARCH_SECONDS; i++) {
+        double moment = info.loop * shares_of_the_loop[i], dark_share = find_jump_around(moment, &r, w, h, &middle).dark_share;
+        if (dark_share >= least_dark_share) continue;
+        least_dark_share = dark_share;
+        brightest_moment = moment;
+    }
     close_reader(&r);
     snprintf(place, sizeof place, where, end.x * 100, end.y * 100);
     if (end.moments) fprintf(warnings, "the picture jumps at the end of the loop, when iTime goes from %g back to 0, most of all %s\n", info.loop, place);
     snprintf(place, sizeof place, where, middle.x * 100, middle.y * 100);
     if (middle.moments) fprintf(warnings, "the picture jumps between two frames, at iTime = %.2f most of all %s\n", middle.seconds, place);
+    if (least_dark_share < LEAST_DARK_SHARE && !warned_about_brightness)
+        fprintf(warnings, "at iTime = %.2f the picture is too bright behind text and icons: only %.0f %% of it is below a quarter of full brightness\n",
+                brightest_moment, least_dark_share * 100);
 }
 
 static double gpu_ms_at(int w, int h, double at, double seconds) {
     start(w, h);
-    double ms = draw_gpu_ms(0, at);
+    double ms = fastest_ms_at(at);
     if (ms < SAFE_MS) ms = median_gpu_ms_at_full_clocks(at, seconds);
     stop();
     return ms;
+}
+
+static bool costs_clearly_more(double ms, double usual_ms) { return ms > usual_ms * 1.5 + 0.02; }
+
+static double costliest_moment(int w, int h) {
+    start(w, h);
+    double costliest = DEFAULT_MOMENT, usual_ms = fastest_ms_at(DEFAULT_MOMENT), most_ms = usual_ms;
+    for (int i = 0; i < MOMENTS; i++) {
+        double seconds = info.loop * shares_of_the_loop[i], ms = fastest_ms_at(seconds);
+        if (ms <= most_ms) continue;
+        most_ms = ms;
+        costliest = seconds;
+    }
+    bool sure = costs_clearly_more(most_ms, usual_ms) && costs_clearly_more(fastest_ms_at(costliest), fastest_ms_at(DEFAULT_MOMENT));
+    stop();
+    return sure ? costliest : DEFAULT_MOMENT;
 }
 
 static int measure_scene(FILE *to, int full_w, int full_h, double at) {
@@ -378,9 +379,11 @@ static int measure_scene(FILE *to, int full_w, int full_h, double at) {
     double vram_mb = (vk.bytes_allocated_since_start - before) / 1048576.0;
     stop();
 
+    bool search = at == THE_COSTLIEST_MOMENT;
+    if (search) at = DEFAULT_MOMENT;
     struct measured last[2] = {0};
-    for (int i = 0; i <= SIZES && last[1].pixels < (double)w * h; i++) {
-        size_at(i < SIZES ? fmin(1, (double)growing_widths[i] / w) : 1, w, h, &sw, &sh);
+    for (int i = 0; i <= sizes_that_grow && last[1].pixels < (double)w * h; i++) {
+        size_at(i < sizes_that_grow ? fmin(1, (double)growing_widths[i] / w) : 1, w, h, &sw, &sh);
         double pixels = (double)sw * sh;
         if (i > 1 && expected_ms(last, pixels) > SAFE_MS) break;
         last[0] = last[1];
@@ -388,6 +391,11 @@ static int measure_scene(FILE *to, int full_w, int full_h, double at) {
     }
     bool measured = last[1].pixels == (double)w * h;
     double ms = expected_ms(last, (double)w * h);
+    if (search && measured && ms < SAFE_MS) {
+        size_at(fmin(1, (double)SMALL_WIDTH / w), w, h, &sw, &sh);
+        at = costliest_moment(sw, sh);
+        if (at != DEFAULT_MOMENT) ms = last[1].ms = gpu_ms_at(w, h, at, 0.6);
+    }
 
     double scale = 1, there = expected_ms(last, (double)full_w * full_h);
     while (there > BUDGET_MS && scale > LOWEST_SCALE) {
@@ -409,7 +417,7 @@ static int measure_scene(FILE *to, int full_w, int full_h, double at) {
         stop();
         if (info.fps && look.endless_share == 0) {
             start(small_w, small_h);
-            warn_about_jumps(warnings, small_w, small_h);
+            warn_about_the_rest_of_the_loop(warnings, small_w, small_h, look.dark_share < LEAST_DARK_SHARE);
             stop();
         }
     }
@@ -431,14 +439,14 @@ static int measure_scene(FILE *to, int full_w, int full_h, double at) {
     if (!measured) fprintf(warnings, "gpu_ms is an estimate from a smaller size\n");
     fclose(warnings);
     fprintf(to, "{\"ok\": true, \"width\": %d, \"height\": %d, \"device\": ", w, h);
-    print_string(to, vk.device_name, strlen(vk.device_name));
+    print_json_string(to, vk.device_name);
     fprintf(to, ", \"at\": %.10g, \"gpu_ms\": %.3f, \"vram_mb\": %.1f, \"compile_ms\": %.0f, \"scale\": %.2f, ", at, ms, vram_mb, compile_ms, scale);
     if (can_look) fprintf(to, "\"mean\": %.1f, \"peak\": %.0f, \"dark\": %.3f, ", look.mean, look.peak, look.dark_share);
     fputs("\"errors\": [], \"warnings\": [", to);
     char *line, *left = text;
     for (const char *comma = ""; (line = strsep(&left, "\n")) && *line; comma = ", ") {
         fputs(comma, to);
-        print_string(to, line, strlen(line));
+        print_json_string(to, line);
     }
     fputs("]}\n", to);
     return 0;
@@ -473,18 +481,25 @@ static int check(int w, int h, double at) {
     return failed(stdout, message);
 }
 
+const char offscreen_usage[] =
+    "       boardmarkedd check SCENE [--size WxH] [--param name=value]... [--at SECONDS]\n"
+    "       boardmarkedd render SCENE OUT_PREFIX [--size WxH] [--scale S] [--param name=value]... SECONDS...\n"
+    "       boardmarkedd compile SCENE FILE\n";
+
+_Noreturn static void die_with_usage(void) {
+    fputs("usage:\n", stderr);
+    die(offscreen_usage);
+}
+
 int offscreen(int argc, char **argv) {
-    static const char usage[] = "usage: boardmarkedd render SCENE OUT_PREFIX [--size WxH] [--scale S] [--param name=value]... T...\n"
-                                "       boardmarkedd check SCENE [--size WxH] [--param name=value]... [--at SECONDS]\n"
-                                "       boardmarkedd compile SCENE FILE";
     bool rendering = !strcmp(argv[1], "render"), checking = !strcmp(argv[1], "check");
     char *words[argc], *params[argc];
     int count = 0, param_count = 0, w = 3440, h = 1440;
-    double scale = 0, at = DEFAULT_MOMENT;
+    double scale = 0, at = THE_COSTLIEST_MOMENT;
     for (int i = 2; i < argc; i++) {
         bool more = i + 1 < argc;
         if (!strcmp(argv[i], "--size") && more) {
-            if (sscanf(argv[++i], "%dx%d", &w, &h) != 2 || w < 1 || h < 1 || w > 16384 || h > 16384) die(usage);
+            if (sscanf(argv[++i], "%dx%d", &w, &h) != 2 || w < 1 || h < 1 || w > 16384 || h > 16384) die_with_usage();
         } else if (!strcmp(argv[i], "--scale") && more && rendering) {
             if ((scale = atof(argv[++i])) < 0.1 || scale > 1) die("--scale goes from 0.1 to 1");
         } else if (!strcmp(argv[i], "--param") && more && (rendering || checking)) params[param_count++] = argv[++i];
@@ -493,10 +508,10 @@ int offscreen(int argc, char **argv) {
             at = strtod(argv[++i], &end);
             if (*end || !(at >= 0 && at <= LATEST_MOMENT)) die("--at needs a time in seconds");
         }
-        else if (!strncmp(argv[i], "--", 2)) die(usage);
+        else if (!strncmp(argv[i], "--", 2)) die_with_usage();
         else words[count++] = argv[i];
     }
-    if (count < (rendering ? 3 : checking ? 1 : 2) || (!rendering && count > (checking ? 1 : 2))) die(usage);
+    if (count < (rendering ? 3 : checking ? 1 : 2) || (!rendering && count > (checking ? 1 : 2))) die_with_usage();
     if (!find(words[0])) {
         if (checking) return failed(stdout, error);
         die(error);

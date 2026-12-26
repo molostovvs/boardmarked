@@ -110,6 +110,12 @@ static int watches(void) {
     return n;
 }
 
+static void a_home_directory_named_as_a_scene_costs_few_watches(void) {
+    sh("mkdir home; cd home; for i in $(seq 40); do mkdir -p $i/a $i/b $i/c; ln -s ../../scene/image.frag $i/link; done");
+    watch_only(NULL, "home");
+    CHECK(watches() <= 110);
+}
+
 int main(void) {
     CHECK(mkdtemp(dir) != NULL && !chdir(dir));
     watch_open(&w);
@@ -123,6 +129,7 @@ int main(void) {
     int before = watches();
     for (int i = 0; i < 100; i++) watch_only(NULL, "scene");
     CHECK(watches() == before && before == 2);
+    a_home_directory_named_as_a_scene_costs_few_watches();
     CHECK(!chdir("/"));
     sh("rm -r '%s'", dir);
     return failures != 0;

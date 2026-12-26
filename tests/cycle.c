@@ -40,7 +40,7 @@ int main(int argc, char **argv) {
             for (int k = 0; k < 3; k++, frame++) {
                 int image = vk_acquire(&o);
                 scene_draw(s, image, &(struct moment){frame / 30.0, 1 / 30.0, 30, frame});
-                vk_submit(&o, image);
+                vk_submit(&o, image, false);
             }
             vk_close_output(&o);
             scene_stop(s);

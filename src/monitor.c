@@ -1,4 +1,5 @@
 #include "monitor.h"
+#include "cost.h"
 #include "crash.h"
 #include <math.h>
 #include <pthread.h>
@@ -19,6 +20,9 @@ struct monitor *monitors;
 static const double SECONDS_TO_KEEP_IMAGES_FOR_MORE_CHANGES = 1;
 static const double FRAMES_PER_SECOND_OF_CHANGES = 30;
 static const double SECONDS_BETWEEN_TRIES_FOR_MEMORY = 5;
+static const double SECONDS_A_SCENE_MAY_BE_TOO_SLOW = 3;
+static const double SECONDS_BETWEEN_FRAMES_THAT_ARE_ALL_TIMED = 0.1;
+enum { NOT_SLOW = -1 };
 static const double SECONDS_UNTIL_IGNORED_BY_COMPOSITOR = 1;
 
 static double seconds_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
@@ -48,6 +52,7 @@ static enough_memory open_images(struct monitor *m) {
         return false;
     }
     m->has_images = true;
+    m->slow_since = NOT_SLOW;
     m->images_have_wrong_size = false;
     return true;
 }
@@ -155,7 +160,7 @@ struct opening {
     struct opening *next;
     struct monitor *monitor_or_null_when_abandoned;
     char name[PATH_MAX];
-    bool is_fallback;
+    bool is_fallback, is_shipped;
     struct scene_info declared, configured;
     struct scene *scene;
     char error[4096];
@@ -168,6 +173,7 @@ static void *open_scene(void *data) {
     struct opening *o = data;
     struct crash_handler_stack stack;
     crash_enter_thread(&stack);
+    o->is_shipped = scene_is_shipped(&o->configured);
     o->scene = scene_open(&o->configured, o->error, sizeof o->error);
     crash_leave_thread();
     o->done = true;
@@ -198,13 +204,13 @@ static void name_suspects(void) {
 static void abandon_opening(struct monitor *m) {
     if (m->opening) m->opening->monitor_or_null_when_abandoned = NULL;
     m->opening = NULL;
-    m->load_again_when_opened = false;
+    m->waits_until_another_scene_has_opened = false;
 }
 
-static bool may_abandon_opening(void) {
-    int abandoned = 0;
+static bool may_open_another(const struct monitor *m) {
+    int abandoned = m->opening ? 1 : 0;
     for (const struct opening *o = openings; o; o = o->next) abandoned += !o->monitor_or_null_when_abandoned;
-    return abandoned < MOST_ABANDONED_OPENINGS;
+    return abandoned <= MOST_ABANDONED_OPENINGS;
 }
 
 static bool begin_opening(struct monitor *m, const char *name, bool is_fallback) {
@@ -215,7 +221,7 @@ static bool begin_opening(struct monitor *m, const char *name, bool is_fallback)
     bool ok = scene_find(name, &o->declared, o->error, sizeof o->error);
     if (!is_fallback) snprintf(m->dir_tried, sizeof m->dir_tried, "%s", o->declared.dir);
     o->configured = o->declared;
-    ok = ok && config_scene(&desktop.config, &o->configured, o->error, sizeof o->error);
+    if (ok) config_scene(&desktop.config, &o->configured, NULL, 0);
     if (ok && crash_blames(name)) {
         snprintf(o->error, sizeof o->error, "%s: the daemon or the graphics driver crashed with this scene; `boardmarked use %s` tries it again", name, name);
         ok = false;
@@ -240,7 +246,11 @@ static bool begin_opening(struct monitor *m, const char *name, bool is_fallback)
 }
 
 static void open_chosen(struct monitor *m) {
-    if (m->opening && !may_abandon_opening()) { m->load_again_when_opened = true; return; }
+    m->waits_until_another_scene_has_opened = !may_open_another(m);
+    if (m->waits_until_another_scene_has_opened) {
+        snprintf(m->name_tried, sizeof m->name_tried, "%s", chosen(m));
+        return;
+    }
     abandon_opening(m);
     if (!m->failures_in_a_row) *m->error = 0;
     while (m->failures_in_a_row <= m->list.count) {
@@ -266,8 +276,12 @@ static void configure(struct monitor *m, const struct scene_info *info) {
 static void apply_settings_of_scene(struct monitor *m) {
     if (!m->scene) return;
     struct scene_info info = m->declared;
-    char error_of_a_newer_scene_that_opens_soon[256];
-    if (config_scene(&desktop.config, &info, error_of_a_newer_scene_that_opens_soon, sizeof error_of_a_newer_scene_that_opens_soon)) configure(m, &info);
+    char error[sizeof m->settings_error] = "config.toml: ";
+    size_t n = strlen(error);
+    if (config_scene(&desktop.config, &info, error + n, sizeof error - n)) *error = 0;
+    if (*error && strcmp(error, m->settings_error)) fprintf(stderr, "%s: %s\n", m->name, error);
+    strcpy(m->settings_error, error);
+    configure(m, &info);
     double fps = config_fps(&desktop.config, m->name, &m->declared);
     if (fps != m->fps) m->next_frame_at = 0;
     m->fps = fps;
@@ -290,7 +304,8 @@ static void drop_scene(struct monitor *m) {
     m->gpu_ms_of_closed_images = GPU_TIME_UNKNOWN;
     scene_close(m->scene);
     m->scene = NULL;
-    *m->name_on_screen = 0;
+    *m->name_on_screen = *m->settings_error = 0;
+    m->is_too_slow = false;
 }
 
 static void drop_all_scenes(struct monitor *m) {
@@ -300,10 +315,32 @@ static void drop_all_scenes(struct monitor *m) {
     name_suspects();
 }
 
+static void go_on_after_failure(struct monitor *m) {
+    fprintf(stderr, "%s: %s\n", m->name, m->error);
+    if (++m->failures_in_a_row < m->list.count) playlist_move(&m->list, 1);
+    open_chosen(m);
+}
+
+static void go_on_after_failed_opening(struct monitor *m, struct opening *failed) {
+    snprintf(m->error, sizeof m->error, "%s", failed->error);
+    throw_away(failed);
+    go_on_after_failure(m);
+}
+
+static bool is_same_scene_as_on_screen(const struct monitor *m, const struct opening *o) { return m->scene && !strcmp(m->name_on_screen, o->name); }
+
+static bool opened_scene_stops_the_desktop(struct monitor *m) {
+    struct opening *o = m->opened_and_waiting;
+    if (o->is_shipped) return false;
+    struct moment first = {is_same_scene_as_on_screen(m, o) ? m->animation_seconds : 0, 0, 30, 0};
+    int n = snprintf(o->error, sizeof o->error, "%s: ", o->name);
+    return stops_the_desktop(o->scene, fmax(1, round(m->seen_w * o->configured.scale)), fmax(1, round(m->seen_h * o->configured.scale)), &first, o->error + n, sizeof o->error - n);
+}
+
 static void show_opened_scene(struct monitor *m) {
     struct opening *o = m->opened_and_waiting;
     m->opened_and_waiting = NULL;
-    bool edited = m->scene && !strcmp(m->name_on_screen, o->name);
+    bool edited = is_same_scene_as_on_screen(m, o);
     drop_scene(m);
     m->scene = o->scene;
     m->declared = o->declared;
@@ -312,6 +349,7 @@ static void show_opened_scene(struct monitor *m) {
     if (!edited) m->animation_seconds = 0;
     m->frames_of_scene = 0;
     if (!o->is_fallback) m->failures_in_a_row = 0;
+    m->may_become_too_slow = !o->is_shipped;
     m->needs_a_frame = true;
     m->next_frame_at = 0;
     m->keep_images_until = seconds_now() + SECONDS_TO_KEEP_IMAGES_FOR_MORE_CHANGES;
@@ -329,27 +367,20 @@ void monitor_take_opened_scenes(void) {
         *at = o->next;
         struct monitor *m = o->monitor_or_null_when_abandoned;
         if (m) m->opening = NULL;
-        if (!m) throw_away(o);
-        else if (m->load_again_when_opened) {
-            throw_away(o);
-            open_chosen(m);
-        } else if (o->scene) {
+        if (!m || m->waits_until_another_scene_has_opened) throw_away(o);
+        else if (o->scene) {
             drop_waiting_scene(m);
             m->opened_and_waiting = o;
-        } else {
-            snprintf(m->error, sizeof m->error, "%s", o->error);
-            fprintf(stderr, "%s: %s\n", m->name, m->error);
-            free(o);
-            if (++m->failures_in_a_row < m->list.count) playlist_move(&m->list, 1);
-            open_chosen(m);
-        }
+        } else go_on_after_failed_opening(m, o);
     }
+    for (struct monitor *m = monitors; m; m = m->next_monitor)
+        if (m->waits_until_another_scene_has_opened) open_chosen(m);
     name_suspects();
 }
 
 bool monitor_any_opens_a_scene(void) {
     for (const struct monitor *m = monitors; m; m = m->next_monitor)
-        if (m->opening || m->opened_and_waiting) return true;
+        if (m->opening || m->opened_and_waiting || m->waits_until_another_scene_has_opened) return true;
     return false;
 }
 
@@ -445,6 +476,17 @@ static bool is_moving(const struct monitor *m) { return m->scene && monitor_rate
 
 static const char OUT_OF_MEMORY[] = "not enough GPU memory for the wallpaper, the last picture stays";
 
+static void look_whether_scene_became_too_slow(struct monitor *m, double now) {
+    double ms = vk_gpu_ms(&m->out);
+    if (ms == GPU_TIME_UNKNOWN) return;
+    if (ms <= longest_draw_ms()) m->slow_since = NOT_SLOW;
+    else if (m->slow_since == NOT_SLOW) m->slow_since = now;
+    else if (now - m->slow_since > SECONDS_A_SCENE_MAY_BE_TOO_SLOW) {
+        m->is_too_slow = true;
+        snprintf(m->error, sizeof m->error, "%s: too slow: at iTime = %.1f a frame took %.0f ms", m->configured.id, m->animation_seconds, ms);
+    }
+}
+
 static void draw(struct monitor *m, double now, bool moving) {
     if (!m->has_images) {
         bool was_out_of_memory = m->out_of_memory;
@@ -459,6 +501,8 @@ static void draw(struct monitor *m, double now, bool moving) {
     m->next_frame_at = common_tick_after(now, moving ? rate : FRAMES_PER_SECOND_OF_CHANGES);
     int image = vk_acquire(&m->out);
     if (image == NO_IMAGE) return;
+    if (m->may_become_too_slow) look_whether_scene_became_too_slow(m, now);
+    bool frames_come_slowly = now - m->last_frame_at > SECONDS_BETWEEN_FRAMES_THAT_ARE_ALL_TIMED;
     double step = moving && m->frames_of_scene && !m->next_frame_keeps_the_time ? m->speed / rate : 0;
     m->next_frame_keeps_the_time = false;
     m->animation_seconds += step;
@@ -466,7 +510,7 @@ static void draw(struct monitor *m, double now, bool moving) {
     m->frame_callback = wl_surface_frame(m->surface);
     wl_callback_add_listener(m->frame_callback, &shown_listener, m);
     scene_draw(m->scene, image, &(struct moment){m->animation_seconds, step, rate > 0 ? rate : 30, m->frames_of_scene++});
-    vk_submit(&m->out, image);
+    vk_submit(&m->out, image, frames_come_slowly);
     m->needs_a_frame = m->out.out_of_date;
     bool compositor_sets_the_pace = moving && m->refresh > 0 && rate >= m->refresh * 0.98;
     if (compositor_sets_the_pace) m->next_frame_at = now;
@@ -483,15 +527,24 @@ double monitor_update(struct monitor *m, double now, bool *waits_for_compositor)
         forget_callback_that_was_never_committed(m);
     }
     bool moving = is_moving(m);
-    if (m->has_images && (m->opened_and_waiting || m->images_have_wrong_size || m->out.suboptimal || m->ignored_by_compositor || (!moving && !m->needs_a_frame && now >= m->keep_images_until))) {
+    if (m->has_images && (m->opened_and_waiting || m->is_too_slow || m->images_have_wrong_size || m->out.suboptimal || m->ignored_by_compositor || (!moving && !m->needs_a_frame && now >= m->keep_images_until))) {
         if (last_frame_may_not_be_on_screen(m, now)) {
             *waits_for_compositor = true;
             return ignored_from(m);
         }
         close_images(m);
     }
+    if (m->is_too_slow) {
+        drop_scene(m);
+        if (!m->opened_and_waiting) go_on_after_failure(m);
+        moving = is_moving(m);
+    }
     if (m->opened_and_waiting) {
-        show_opened_scene(m);
+        if (opened_scene_stops_the_desktop(m)) {
+            struct opening *slow = m->opened_and_waiting;
+            m->opened_and_waiting = NULL;
+            go_on_after_failed_opening(m, slow);
+        } else show_opened_scene(m);
         moving = is_moving(m);
     }
     if (!m->scene || !m->logical_w) return rotation;
@@ -514,7 +567,7 @@ const char *monitor_state(const struct monitor *m) {
     return !m->enabled ? "disabled" : desktop.paused_by_request ? "paused" : !(m->fps > 0) && m->scene ? "still" : monitor_visible(m) ? "running" : "covered";
 }
 
-const char *monitor_error(const struct monitor *m) { return !*m->error && m->out_of_memory ? OUT_OF_MEMORY : m->error; }
+const char *monitor_error(const struct monitor *m) { return *m->error ? m->error : m->out_of_memory ? OUT_OF_MEMORY : m->settings_error; }
 
 double monitor_gpu_ms(struct monitor *m) {
     double ms = m->has_images ? vk_gpu_ms(&m->out) : GPU_TIME_UNKNOWN;

@@ -91,8 +91,14 @@ key that is not in this document is an error.
 | a shader with all files that it includes | 4 MiB of text, and 8 files deep |
 | compiling a shader | 10 s and 512 MiB of memory for `glslc` |
 | an image file | 64 MiB, and 8192 pixels on a side |
+| `scene.toml` | 1 MiB |
 | all images of a scene, with 4 bytes for each pixel | 256 MiB, which is one image of 8192x8192 |
-| vertices of a pass | 16777216 |
+| vertices of a pass, times its instances | 1048576 |
+| instructions of a shader | 65536 |
+| instructions of a vertex shader for all vertices of a pass | about 17 billion, and once more for its loops |
+
+The instructions are those of SPIR-V, after each call of a function is replaced by the function, and each short loop by
+all its passes. Every number in a large array counts as 4. The scenes that come with boardmarked need at most 4200.
 
 ## Geometry
 
@@ -111,7 +117,7 @@ cull = "back"                 # or "front", "none" (default)
 ```
 
 `gl_Position` is as in OpenGL: -1 to 1, and y points up. There is no depth buffer, later shapes cover earlier ones. A
-pass draws at most 16777216 vertices.
+pass draws at most 1048576 vertices.
 
 `cull = "back"` leaves out the triangles whose corners go clockwise on the screen, as in OpenGL. On a surface that is
 drawn from far to near, these are the sides that look away: something in front covers them anyway.
@@ -136,13 +142,19 @@ GLSL 4.60 for Vulkan. A fragment shader has either `mainImage`, or its own `main
 
 `fragCoord` starts at the bottom left, as on Shadertoy. Animation time stands still while the wallpaper is hidden.
 
-A shader with `mainImage` follows the rules of Shadertoy: variables without a value are 0, alpha is ignored, NaN is black,
-and names such as `sample`, `buffer` or `texture2D` are free to use. A channel is
-an image or a buffer: a shader that reads a cube map or a 3D texture does not compile. In a shader with its own `main`,
-`gl_FragCoord` starts at the top left on the screen and at the bottom left in a buffer.
+A shader with `mainImage` follows the rules of Shadertoy: variables without a value are 0, alpha is ignored, NaN is
+black, and names such as `sample`, `buffer` or `texture2D` are free to use. A channel is an image or a buffer: a shader
+that reads a cube map or a 3D texture does not compile, and neither does one that needs an optional feature of graphics
+cards, such as `double`. In a shader with its own `main`, `gl_FragCoord` starts at the top left on the screen and at the
+bottom left in a buffer.
 
-One pixel or vertex goes through loops at most about 65536 times in total, then its loops end. So a loop without an end
-is slow, but it does not stop the desktop.
+One pixel or vertex goes through loops at most about 65536 times in total, then its loops end. When a pass has many
+vertices, their loops end earlier: with 100000 vertices and 100 instructions in the loop after about 1700 times.
+
+boardmarked draws a scene that did not come with it in small sizes first. When a frame in the size of the monitor would
+take more than 100 ms (500 ms with a software driver), the monitor keeps the scene it shows, and `boardmarked status` says
+how slow the new one is. A scene that becomes that slow later is taken away after some seconds: a list goes on with the
+next scene, and otherwise `terrain` comes.
 
 ## Trying a scene
 
@@ -160,7 +172,7 @@ boardmarkedd render orbits /tmp/orbits --size 1720x720 --param count=20 0 2.5 60
 | `ok` | false when there is an error. Then only `errors` and `warnings` follow |
 | `width`, `height` | the size that was measured: `--size` times the `scale` of `scene.toml` |
 | `device` | the name of the GPU |
-| `at` | the animation time of the picture in seconds, from `--at`. Default: 10 |
+| `at` | the animation time of the picture and of `gpu_ms` in seconds, from `--at`. Default: 10, or a moment where a frame takes clearly longer |
 | `gpu_ms` | the GPU time of a frame |
 | `vram_mb` | the memory of the buffers and images |
 | `compile_ms` | the time to open the scene |
@@ -176,11 +188,12 @@ even at the lowest scale is an error.
 A warning says that the picture is black, has one color or does not move; that it is too dark to see (`peak` below 40) or
 too bright behind text (`dark` below 0.5); that a frame takes more than 1 ms; or that the picture jumps. For jumps,
 `check` compares neighbouring frames at the end of the loop, and at 15 moments spread over it, such as a half, a third and
-a quarter of it. So it finds a loop that does not close, but not every jump that happens once in the middle.
+a quarter of it. So it finds a loop that does not close, but not every jump that happens once in the middle. At the same
+moments it looks for a frame that takes longer, and for a picture that is too bright behind text.
 
 `render` with `--scale 0.5` writes pictures of half the size: the desktop does the enlarging. It stops with a message and
-exit code 1 when a frame would take more than half a second, when 20 of the earlier frames that a scene needs take more
-than 50 ms each, or when a picture is not ready after 25 s.
+exit code 1 when a frame of a scene that did not come with boardmarked would take more than 100 ms (500 ms with a software
+driver), when 20 of the earlier frames that a scene needs take more than 50 ms each, or when a picture is not ready after 25 s.
 
 ## Compiling
 

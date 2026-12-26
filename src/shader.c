@@ -89,9 +89,9 @@ static size_t decoded_bytes(const struct shader_scene *s) {
 static bool read_picture(const struct shader_scene *s, struct picture *p, char *why_not, size_t size) {
     char path[PATH_MAX + 160];
     snprintf(path, sizeof path, "%s/%s", s->info.dir, p->file);
-    FILE *f = fopen(path, "rb");
     struct stat st = {0};
-    if (f && !fstat(fileno(f), &st) && st.st_size <= MAX_FILE_BYTES && (p->data = malloc(st.st_size + 1))) p->size = fread(p->data, 1, st.st_size, f);
+    FILE *f = !stat(path, &st) && S_ISREG(st.st_mode) ? fopen(path, "rb") : NULL;
+    if (f && st.st_size <= MAX_FILE_BYTES && (p->data = malloc(st.st_size + 1))) p->size = fread(p->data, 1, st.st_size, f);
     if (f) fclose(f);
     int n;
     if (st.st_size > MAX_FILE_BYTES) snprintf(why_not, size, "the image file is larger than %d MiB", MAX_FILE_BYTES >> 20);

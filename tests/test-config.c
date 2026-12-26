@@ -72,6 +72,17 @@ static void write_scene(const char *id, const char *text) {
     fclose(f);
 }
 
+static void falls_back_to_the_default(const char *text, const char *want) {
+    struct config c = parse(text);
+    struct scene_info info, declared;
+    CHECK(scene_find("orbits", &info, error, sizeof error));
+    declared = info;
+    CHECK(!config_scene(&c, &info, error, sizeof error));
+    CHECK_STR(error, want);
+    CHECK(!memcmp(&info, &declared, sizeof info));
+    config_free(&c);
+}
+
 static void params(void) {
     write_scene("orbits", "frag = \"image.frag\"\nscale = 0.7\n"
                 "[params.color]\ntype = \"color\"\ndefault = \"#000000\"\n[params.count]\ntype = \"int\"\ndefault = 12\nmin = 1\nmax = 64\n"
@@ -94,16 +105,23 @@ static void params(void) {
         CHECK(info.params[4].value[0] == (i ? 0.7f : 0.1f));
         config_free(&c);
     }
-    fails("[scenes.orbits.params]\ninexact = 0.0999", "line 2: inexact must be a number from 0.1 to 0.7");
+    falls_back_to_the_default("[scenes.orbits.params]\ninexact = 0.0999", "line 2: inexact must be a number from 0.1 to 0.7");
 
-    fails("[scenes.orbits.params]\ncount = 65", "line 2: count must be a whole number from 1 to 64");
-    fails("[scenes.orbits.params]\ncount = 2.5", "line 2: count must be a whole number from 1 to 64");
-    fails("[scenes.orbits.params]\n\nsize = 0.4", "line 3: size must be a number from 0.5 to 2");
-    fails("[scenes.orbits.params]\nsize = nan", "line 2: size must be a number from 0.5 to 2");
-    fails("[scenes.orbits.params]\non = 1", "line 2: on must be true or false");
-    fails("[scenes.orbits.params]\ncolor = \"red\"", "line 2: color must be a color as \"#7aa2f7\"");
-    fails("[scenes.orbits.params]\ncolor = \"#12345g\"", "line 2: color must be a color as \"#7aa2f7\"");
-    fails("[scenes.orbits.params]\nkolor = 1", "line 2: scene \"orbits\" has no parameter \"kolor\"");
+    falls_back_to_the_default("[scenes.orbits.params]\ncount = 65", "line 2: count must be a whole number from 1 to 64");
+    falls_back_to_the_default("[scenes.orbits.params]\ncount = 2.5", "line 2: count must be a whole number from 1 to 64");
+    falls_back_to_the_default("[scenes.orbits.params]\n\nsize = 0.4", "line 3: size must be a number from 0.5 to 2");
+    falls_back_to_the_default("[scenes.orbits.params]\nsize = nan", "line 2: size must be a number from 0.5 to 2");
+    falls_back_to_the_default("[scenes.orbits.params]\non = 1", "line 2: on must be true or false");
+    falls_back_to_the_default("[scenes.orbits.params]\ncolor = \"red\"", "line 2: color must be a color as \"#7aa2f7\"");
+    falls_back_to_the_default("[scenes.orbits.params]\ncolor = \"#12345g\"", "line 2: color must be a color as \"#7aa2f7\"");
+    falls_back_to_the_default("[scenes.orbits.params]\nkolor = 1", "line 2: scene \"orbits\" has no parameter \"kolor\"");
+
+    c = parse("[scenes.orbits]\nscale = 0.5\n[scenes.orbits.params]\nkolor = 1\ncount = 65\nsize = 2\n");
+    CHECK(scene_find("orbits", &info, error, sizeof error));
+    CHECK(!config_scene(&c, &info, error, sizeof error));
+    CHECK_STR(error, "line 4: scene \"orbits\" has no parameter \"kolor\"");
+    CHECK(info.scale == 0.5 && info.params[1].value[0] == 12 && info.params[2].value[0] == 2);
+    config_free(&c);
 }
 
 static void mistakes(void) {

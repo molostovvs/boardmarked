@@ -338,6 +338,18 @@ static void broken_config_keeps_the_picture(void) {
     CHECK_STR(field(NULL, "error"), "null");
 }
 
+static void wrong_setting_of_a_scene_changes_nothing_else(void) {
+    prepare("scene = \"one\"\nfps = 240\n[outputs.DP-2]\nenabled = false\n[scenes.one.params]\ntone = 7\n[scenes.two.params]\ngone = 1\n");
+    struct screen *s = plug("DP-1", W, H), *off = plug("DP-2", W, H);
+    start_daemon();
+    WAIT(s->frames > 0);
+    CHECK(shown(s, ID) == 1 && shown(s, TONE) == 7);
+    CHECK_STR(field("DP-2", "state"), "disabled");
+    CHECK(off->surfaces_created == 0);
+    CHECK_STR(field(NULL, "error"), "null");
+    CHECK_STR(field("DP-1", "error"), "null");
+}
+
 static void broken_shader_keeps_the_picture(void) {
     struct screen *s = start("scene = \"one\"\nfps = 240\n");
     write_shader("one", "void mainImage(out vec4 o, in vec2 f) {\n    o = vec4(1);\n    o.x = foo;\n}\n");
@@ -346,6 +358,33 @@ static void broken_shader_keeps_the_picture(void) {
     wait_for_frames(s, 5);
     CHECK(shown(s, ID) == 1);
     check_frames_follow_each_other(s, 0, 5);
+}
+
+static void scene_that_is_too_slow_keeps_the_picture(void) {
+    write_probe("slow", 4);
+    write_shader("slow", "void mainImage(out vec4 o, in vec2 f) { float x = f.x; for (int i = 0; i < 60000; i++) x += sin(x + f.y); o = vec4(x); }\n");
+    prepare("scene = \"one\"\nfps = 240\n");
+    struct screen *s = plug("DP-1", 344, 144);
+    start_daemon();
+    WAIT(s->frames > 0);
+    write_config("scene = \"slow\"\nfps = 240\n");
+    while (!strstr(field("DP-1", "error"), "slow: too slow: a frame at 344x144 would take about ")) {}
+    CHECK_STR(field("DP-1", "scene"), "one");
+    wait_for_frames(s, 5);
+    CHECK(shown(s, ID) == 1);
+    write_config("scene = [\"slow\", \"two\"]\nfps = 240\n");
+    WAIT(shown(s, ID) == 2);
+}
+
+static void scene_that_becomes_too_slow_is_taken_away(void) {
+    write_probe("later", 4);
+    write_shader("later", "void mainImage(out vec4 o, in vec2 f) { float x = f.x; if (iTime > 0.5) for (int i = 0; i < 30000; i++) x += sin(x + f.y); o = vec4(4, 0, 0, 255) / 255.0 + x * 1e-30; }\n");
+    prepare("scene = [\"later\", \"two\"]\nfps = 240\n");
+    struct screen *s = plug("DP-1", 344, 144);
+    start_daemon();
+    WAIT(shown(s, ID) == 4);
+    WAIT(shown(s, ID) == 2);
+    CHECK_STR(field("DP-1", "scene"), "two");
 }
 
 static void edited_scene_goes_on_at_the_same_time(void) {

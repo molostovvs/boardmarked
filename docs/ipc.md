@@ -45,8 +45,9 @@ workspace of Hyprland, so that the user sees what the settings do. That ends wit
 
 `error` at the top is the error of the config file, as `line 3: unknown key "sceen"`. An output's `error` is the
 error of the scene that it should show, as `orbits/image.frag:12: 'foo' : undeclared identifier`, with a line for each
-error. It also says when the GPU has no memory left for the wallpaper: then the last picture stays, and the daemon tries
-again every 5 seconds.
+error. When the scene is on the screen, `error` can name a wrong parameter of it in the config, as `config.toml: line 4:
+scene "orbits" has no parameter "tone"`. It also says when the GPU has no memory left for the wallpaper: then the last
+picture stays, and the daemon tries again every 5 seconds.
 `scene` is the scene that the output shows, with the name from the config: an id or an absolute path.
 `width` and `height` are pixels, after the rotation of the monitor.
 `state` is `running`, `covered`, `paused` (by request), `still` (`fps = 0`) or `disabled`.

@@ -69,7 +69,6 @@ enough_memory vk_open_output(struct output *o, uint32_t w, uint32_t h);
 void vk_close_output(struct output *o);
 
 VkBuffer vk_buffer(VkDeviceSize size, VkBufferUsageFlags usage);
-VkDeviceMemory vk_allocate(struct image *images, int n);
 enough_memory vk_try_allocate(struct image *images, int n, VkDeviceMemory *memory);
 void vk_destroy_images(struct image *images, int n);
 VkDeviceMemory vk_map(VkBuffer buffer, void **data);
@@ -84,7 +83,7 @@ void vk_barrier(VkCommandBuffer c, VkImage image, VkImageLayout from, VkImageLay
 void vk_begin_rendering_on_black(VkCommandBuffer c, const struct image *target);
 
 int vk_acquire(struct output *o);
-void vk_submit(struct output *o, uint32_t image);
+void vk_submit(struct output *o, uint32_t image, bool timed);
 double vk_wait_for_gpu_ms(struct output *offscreen, uint32_t image);
 double vk_gpu_ms(struct output *o);
 void vk_read(struct output *offscreen, VkCommandBuffer c, VkBuffer to);

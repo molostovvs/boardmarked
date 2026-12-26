@@ -49,11 +49,12 @@ enabled = false        # leave this monitor to another wallpaper program
 
 ## When it stops
 
-A stopped wallpaper keeps its last picture, uses no GPU time and frees its images. Animation time and `every` stand
-still. On Hyprland, `"covered"` looks at the workspace that the monitor shows and at an open special workspace, for each
-monitor on its own, and `"fullscreen"` also counts a maximized window. Other compositors do not tell what covers a
-wallpaper. There it stops when the compositor stops asking for frames, whatever `pause` says, and many compositors do
-that when a window hides the wallpaper completely. The same holds for a monitor that is off, on every compositor.
+A stopped wallpaper keeps its last picture, uses no GPU time and frees its images. Only buffers that a scene needs for
+its next frame stay in video memory. Animation time and `every` stand still. On Hyprland, `"covered"` looks at the
+workspace that the monitor shows and at an open special workspace, for each monitor on its own, and `"fullscreen"` also
+counts a maximized window. Other compositors do not tell what covers a wallpaper. There it stops when the compositor
+stops asking for frames, whatever `pause` says, and many compositors do that when a window hides the wallpaper
+completely. The same holds for a monitor that is off, on every compositor.
 
 A change of a setting draws one frame also on a stopped wallpaper, so that you see it between the windows.
 
@@ -74,4 +75,6 @@ For the other keys: the monitor, then the top level, then the default.
 | `params` | numbers, `true`/`false`, or a color as `"#rrggbb"`, in the ranges that the scene declares |
 
 A key or a value that is not in this document is an error. A scene that is missing or broken is not: the monitor keeps
-the scene it shows, a list goes on with the next scene, and `boardmarked status` shows the error with the monitor.
+the scene it shows, a list goes on with the next scene, and `boardmarked status` shows the error with the monitor. A
+parameter that the scene does not have, or a value outside of its range, changes nothing else either: the scene uses its
+default for it, and `boardmarked status` shows the error with the monitor that shows the scene.

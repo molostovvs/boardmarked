@@ -117,12 +117,13 @@ static void repaired_scene_replaces_the_fallback(void) {
     wait_for_no_error("DP-1");
 }
 
-static void scene_opens_when_its_wrong_setting_is_corrected(void) {
+static void scene_with_a_wrong_setting_shows_the_default(void) {
     struct screen *s = start("scene = \"one\"\nfps = 240\n[scenes.one.params]\ntone = 7\n");
     write_shader("one", "void mainImage(out vec4 o, in vec2 f) { o = vec4(param_id, 0, param_shade, 255) / 255.0; }\n");
     write_description("one", 3, "image.frag", "shade");
-    wait_for_error("DP-1", "has no parameter \"tone\"");
-    CHECK(shown(s, ID) == 1);
+    WAIT(shown(s, ID) == 3);
+    wait_for_error("DP-1", "config.toml: line 4: scene \"one\" has no parameter \"tone\"");
+    CHECK_STR(field(NULL, "error"), "null");
     write_config("scene = \"one\"\nfps = 240\n[scenes.one.params]\nshade = 7\n");
     WAIT(shown(s, ID) == (3 | 7 << 16));
     CHECK_STR(field("DP-1", "error"), "null");
@@ -180,6 +181,23 @@ static void corrected_shader_does_not_wait_for_one_that_compiles_forever(void) {
     WAIT(!has_file("fault-compiler-never-ends"));
     write_probe("one", 7);
     WAIT(shown(s, ID) == 7);
+}
+
+static void only_a_few_scenes_that_compile_forever_run_at_once(void) {
+    enum { MOST_ABANDONED = 3 };
+    struct screen *s = start("scene = \"one\"\nfps = 240\n");
+    for (int i = 0; i <= MOST_ABANDONED; i++) {
+        begin_fault("compiler-never-ends");
+        write_config("scene = \"two\"\nfps = 240\n");
+        if (i < MOST_ABANDONED) WAIT(!has_file("fault-compiler-never-ends"));
+        else request("status");
+        write_config("scene = \"one\"\nfps = 240\n");
+        CHECK_STR(field("DP-1", "scene"), "one");
+        CHECK_STR(field("DP-1", "error"), "null");
+    }
+    CHECK(has_file("fault-compiler-never-ends"));
+    CHECK(seconds_for("reload") < 2);
+    wait_for_frames(s, 5);
 }
 
 static void check_missing_memory(const char *fault) {
