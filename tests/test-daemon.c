@@ -376,6 +376,17 @@ static void scene_that_is_too_slow_keeps_the_picture(void) {
     WAIT(shown(s, ID) == 2);
 }
 
+static void scene_that_becomes_too_slow_is_taken_away(void) {
+    write_probe("later", 4);
+    write_shader("later", "void mainImage(out vec4 o, in vec2 f) { float x = f.x; if (iTime > 0.5) for (int i = 0; i < 30000; i++) x += sin(x + f.y); o = vec4(4, 0, 0, 255) / 255.0 + x * 1e-30; }\n");
+    prepare("scene = [\"later\", \"two\"]\nfps = 240\n");
+    struct screen *s = plug("DP-1", 344, 144);
+    start_daemon();
+    WAIT(shown(s, ID) == 4);
+    WAIT(shown(s, ID) == 2);
+    CHECK_STR(field("DP-1", "scene"), "two");
+}
+
 static void edited_scene_goes_on_at_the_same_time(void) {
     struct screen *s = start("scene = \"one\"\nfps = 60\n");
     wait_for_frames(s, 10);

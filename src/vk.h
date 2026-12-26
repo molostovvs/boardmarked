@@ -83,7 +83,7 @@ void vk_barrier(VkCommandBuffer c, VkImage image, VkImageLayout from, VkImageLay
 void vk_begin_rendering_on_black(VkCommandBuffer c, const struct image *target);
 
 int vk_acquire(struct output *o);
-void vk_submit(struct output *o, uint32_t image);
+void vk_submit(struct output *o, uint32_t image, bool timed);
 double vk_wait_for_gpu_ms(struct output *offscreen, uint32_t image);
 double vk_gpu_ms(struct output *o);
 void vk_read(struct output *offscreen, VkCommandBuffer c, VkBuffer to);

@@ -413,12 +413,11 @@ int vk_acquire(struct output *o) {
     return i;
 }
 
-void vk_submit(struct output *o, uint32_t i) {
+void vk_submit(struct output *o, uint32_t i, bool timed) {
     VK(vkResetFences(vk.dev, 1, &o->gpu_is_done[i]));
     VkSemaphoreSubmitInfo wait = {VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO, .semaphore = o->acquired[i], .stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT};
     VkSemaphoreSubmitInfo signal = {VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO, .semaphore = o->rendered[i], .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT};
-    bool timed = !is_on_a_monitor(o) || o->frames % FRAMES_BETWEEN_TIMED_ONES == 0;
-    o->frames++;
+    timed |= o->frames++ % FRAMES_BETWEEN_TIMED_ONES == 0;
     VkCommandBufferSubmitInfo ci[] = {{VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, .commandBuffer = o->write_start},
                                       {VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, .commandBuffer = o->recording[o->variant][i]},
                                       {VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, .commandBuffer = o->write_end}};

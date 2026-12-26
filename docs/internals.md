@@ -108,6 +108,8 @@ so this is where to look when something seems pointless. Each entry starts with 
 - `PATCH_VERSION`: is a part of the cache key. SPIR-V in the caches of users stays as it was until this number changes.
 - `TRIES_BEFORE_A_REFUSAL`, `fastest_gpu_ms`: the measured time includes the waiting for other programs. On a busy machine a
   single wait looked like a slow shader, and 6 to 12 of 126 good pictures were refused.
+- `SECONDS_BETWEEN_FRAMES_THAT_ARE_ALL_TIMED`: `FRAMES_BETWEEN_TIMED_ONES` frames of a scene that became slow later take a
+  minute or more. One slow frame can be the waiting for a game, so a scene is taken away only when it stays slow.
 - `ms_when_small_draws_only_wait`: a GPU draws some thousand pixels at the same time, so 16 x 16 pixels of a slow shader take
   as long as 64 x 64. Two small sizes with the same time say nothing about a large one, which may stop the GPU (Xid 109).
 - `growing_widths`: the time of an unknown shader is only safe to find out in small steps, because a long draw stops the

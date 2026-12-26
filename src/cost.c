@@ -9,11 +9,11 @@ const int sizes_that_grow = sizeof growing_widths / sizeof *growing_widths;
 double draw_gpu_ms(struct scene *s, struct output *o, const struct moment *m) {
     int image = vk_acquire(o);
     scene_draw(s, image, m);
-    vk_submit(o, image);
+    vk_submit(o, image, true);
     return vk_wait_for_gpu_ms(o, image);
 }
 
-static double longest_draw_ms(void) { return vk.draws_in_software ? LONGEST_DRAW_IN_SOFTWARE_MS : LONGEST_DRAW_MS; }
+double longest_draw_ms(void) { return vk.draws_in_software ? LONGEST_DRAW_IN_SOFTWARE_MS : LONGEST_DRAW_MS; }
 static bool is_slow_also_without_other_programs(double ms) { return ms > 2 * longest_draw_ms(); }
 
 double fastest_gpu_ms(struct scene *s, struct output *o, const struct moment *m) {

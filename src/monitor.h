@@ -50,6 +50,8 @@ struct monitor {
     int failures_in_a_row;
     bool scene_files_changed;
     char error[4096], settings_error[512];
+    bool may_become_too_slow, is_too_slow;
+    double slow_since;
 
     double animation_seconds;
     int64_t frames_of_scene;

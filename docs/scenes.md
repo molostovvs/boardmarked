@@ -153,7 +153,8 @@ vertices, their loops end earlier: with 100000 vertices and 100 instructions in 
 
 boardmarked draws a scene that did not come with it in small sizes first. When a frame in the size of the monitor would
 take more than 100 ms (500 ms with a software driver), the monitor keeps the scene it shows, and `boardmarked status` says
-how slow the new one is.
+how slow the new one is. A scene that becomes that slow later is taken away after some seconds: a list goes on with the
+next scene, and otherwise `terrain` comes.
 
 ## Trying a scene
 

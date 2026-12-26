@@ -12,4 +12,5 @@ enum { SAFE_MS = 50 };
 extern const int growing_widths[];
 extern const int sizes_that_grow;
 
+double longest_draw_ms(void);
 bool stops_the_desktop(struct scene *s, uint32_t w, uint32_t h, const struct moment *m, char *error, size_t size);

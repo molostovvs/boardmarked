@@ -60,6 +60,7 @@ cases = [
   'wrong_setting_of_a_scene_changes_nothing_else',
   'broken_shader_keeps_the_picture',
   'scene_that_is_too_slow_keeps_the_picture',
+  'scene_that_becomes_too_slow_is_taken_away',
   'edited_scene_goes_on_at_the_same_time',
   'missing_scene_keeps_the_picture_until_it_appears',
   'list_goes_on_after_a_missing_scene',
