@@ -484,12 +484,9 @@ fn scene_settings(app: &App) -> Piece<'_> {
             ParamValue::Int(_) | ParamValue::Float(_) => list = list.push(dial(app, control, label, "")),
         }
     }
-    list = list.push(dial(app, Control::Fps, "Frame rate".into(), "fps")).push(speed(app)).push(dial(
-        app,
-        Control::Scale,
-        "Resolution".into(),
-        "%",
-    ));
+    list = list.push(dial(app, Control::Fps, "Frame rate".into(), "fps"));
+    list = list.push(speed(app));
+    list = list.push(dial(app, Control::Scale, "Resolution".into(), "%"));
     if app.is_scene_changed() {
         let reset = action(app, Control::ResetScene, "Reset the scene", GRAY);
         list = list.push(container(reset).padding(Padding { top: px(8.0), left: px(3.0), ..Padding::ZERO }));
