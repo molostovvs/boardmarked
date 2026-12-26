@@ -178,7 +178,8 @@ impl CacheEntry {
 
 fn draw(scene: &Scene, theme: Theme) -> Result<Picture> {
     let size = (SIZE.0 * SUPERSAMPLING, SIZE.1 * SUPERSAMPLING);
-    let image = render::frame(scene, &Preview { theme, size, seconds: PREVIEW_SECONDS, scale: 1.0, params: &[] })?;
+    let image =
+        render::frame(scene, &Preview { theme, speed: 1.0, size, seconds: PREVIEW_SECONDS, scale: 1.0, params: &[] })?;
     if (image.width, image.height) != size {
         return Err(Error::new("the picture has the wrong size"));
     }

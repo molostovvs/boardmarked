@@ -12,7 +12,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
 
-use crate::actions;
+use crate::actions::{self, Look};
 use crate::cli::Theme;
 
 #[derive(Clone)]
@@ -45,6 +45,8 @@ struct CheckScene {
         description = "Measure in this theme; default the one of the wallpaper. `theme` in the answer says which"
     )]
     theme: Option<Theme>,
+    #[schemars(description = "Look for jumps as at this speed, 0 to 16, default 1. Try 16: the user can set it")]
+    speed: Option<f64>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -112,6 +114,11 @@ struct Preview {
     params: BTreeMap<String, Json>,
     #[schemars(description = "Draw this theme; default the one of the wallpaper. The answer says which")]
     theme: Option<Theme>,
+    #[schemars(
+        description = "Draw as at this speed, 0 to 16, default 1. The times stay the same, but iTimeDelta grows, with which \
+        scenes blur fast motion"
+    )]
+    speed: Option<f64>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -120,6 +127,10 @@ struct WriteScene {
     scene: String,
     #[schemars(description = "Complete content by file name. Files that are not named here stay as they are")]
     files: BTreeMap<String, String>,
+}
+
+fn look(theme: Option<Theme>, speed: Option<f64>, params: &[(String, Value)]) -> Look<'_> {
+    Look { theme: theme.map(Into::into), speed: speed.unwrap_or(actions::NORMAL_SPEED), params }
 }
 
 type Answer = Result<CallToolResult, CallToolResult>;
@@ -308,8 +319,8 @@ impl Server {
         if seconds.len() > 6 {
             return Err(failed(Error::new("use at most 6 times in one call")));
         }
-        let theme = request.theme.map_or_else(|| actions::theme_of_the_wallpaper(&self.dirs), Into::into);
-        let picture = actions::preview(&self.dirs, &scenes, size, crop, seconds, &params, theme).map_err(failed)?;
+        let look = look(request.theme, request.speed, &params);
+        let (theme, picture) = actions::preview(&self.dirs, &scenes, size, crop, seconds, &look).map_err(failed)?;
         Ok(CallToolResult::success(vec![
             ContentBlock::image(base64(&picture), "image/png"),
             ContentBlock::text(format!("in the {theme} theme")),
@@ -328,7 +339,7 @@ impl Server {
     async fn write_scene(&self, Parameters(request): Parameters<WriteScene>) -> Answer {
         let files: Vec<_> = request.files.iter().map(|(name, content)| (name.as_str(), content.as_str())).collect();
         let scene = scenes::write_files(&self.dirs, &request.scene, &files).map_err(failed)?;
-        let check = actions::check(&self.dirs, &scene, None, None, &[], None).map_err(|error| {
+        let check = actions::check(&self.dirs, &scene, None, None, &look(None, None, &[])).map_err(|error| {
             failed(Error::new(format!("the files are written to {}, but not checked: {error}", scene.dir.display())))
         })?;
         answer(json!({ "dir": scene.dir, "check": check }))
@@ -349,8 +360,8 @@ impl Server {
     async fn check_scene(&self, Parameters(request): Parameters<CheckScene>) -> Answer {
         let scene = self.scene(&request.scene)?;
         let params = settings(&request.params).map_err(failed)?;
-        let theme = request.theme.map(Into::into);
-        answer(actions::check(&self.dirs, &scene, None, request.seconds, &params, theme).map_err(failed)?)
+        let look = look(request.theme, request.speed, &params);
+        answer(actions::check(&self.dirs, &scene, None, request.seconds, &look).map_err(failed)?)
     }
 }
 

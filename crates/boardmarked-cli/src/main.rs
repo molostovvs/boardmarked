@@ -6,6 +6,7 @@ use std::io::{self, Write};
 use std::process::ExitCode;
 use std::{fs, process};
 
+use actions::Look;
 use boardmarked::ipc::{self, Status};
 use boardmarked::render::Check;
 use boardmarked::scenes::{self, Param, ParamValue};
@@ -142,9 +143,10 @@ fn run(dirs: &Dirs, command: Command) -> Result<ExitCode> {
                  `boardmarked use {id}` shows it; from then on the wallpaper follows every file you save."
             ));
         }
-        Command::Check { scene, size, at, param, theme, json } => {
+        Command::Check { scene, size, at, speed, param, theme, json } => {
             let scene = find(dirs, &scene)?;
-            let check = actions::check(dirs, &scene, size, at, &values(param), theme.theme.map(Theme::from))?;
+            let look = Look { theme: theme.theme.map(Theme::from), speed, params: &values(param) };
+            let check = actions::check(dirs, &scene, size, at, &look)?;
             if json.json {
                 print_json(&check);
             } else {
@@ -157,15 +159,15 @@ fn run(dirs: &Dirs, command: Command) -> Result<ExitCode> {
             }
             return Ok(if check.result.ok { ExitCode::SUCCESS } else { ExitCode::FAILURE });
         }
-        Command::Preview { scene, output, size, crop, at, compare, param, theme } => {
+        Command::Preview { scene, output, size, crop, at, speed, compare, param, theme } => {
             let scene = find(dirs, &scene)?;
             let other = compare.map(|name| find(dirs, &name)).transpose()?;
             let scenes: Vec<_> = std::iter::once(&scene).chain(&other).collect();
             let size = size.unwrap_or_else(|| {
                 actions::size_of_each(actions::screen(dirs), scenes.len() * at.len(), crop.is_some())
             });
-            let theme = theme.theme.map_or_else(|| actions::theme_of_the_wallpaper(dirs), Theme::from);
-            let picture = actions::preview(dirs, &scenes, size, crop, &at, &values(param), theme)?;
+            let look = Look { theme: theme.theme.map(Theme::from), speed, params: &values(param) };
+            let (theme, picture) = actions::preview(dirs, &scenes, size, crop, &at, &look)?;
             let output = output.unwrap_or_else(|| format!("{}.png", scene.id).into());
             files::write(&output, &picture)?;
             print(&format!("{}\n", output.display()));

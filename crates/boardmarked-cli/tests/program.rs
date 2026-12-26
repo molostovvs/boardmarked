@@ -324,8 +324,9 @@ fn a_picture_and_a_check_have_the_theme_of_the_desktop_or_the_one_asked_for() {
         text.contains("--theme light") && text.contains("darkest 3 of 255, 1 % of the picture is above three"),
         "{text}"
     );
-    let (_, text) = home.run(&["check", "both", "--theme", "dark", "--json"]);
+    let (_, text) = home.run(&["check", "both", "--theme", "dark", "--speed", "16", "--json"]);
     let check: Value = serde_json::from_str(&text).unwrap();
+    assert!(check["device"].as_str().unwrap().contains("--speed 16"), "{check}");
     assert_eq!((check["theme"].as_str(), check["gpu_ms"].as_f64()), (Some("dark"), Some(9.5)));
     let (_, text) = home.run(&["preview", "both"]);
     assert!(text.contains("1 picture of 1920x1080 in the light theme"), "{text}");
@@ -357,7 +358,7 @@ fn an_agent_sees_and_changes_both_themes() {
         &[
             call("change_settings", json!({ "set": changes })),
             call("show_scene", json!({ "scene": "both" })),
-            call("check_scene", json!({ "scene": "both", "theme": "light" })),
+            call("check_scene", json!({ "scene": "both", "theme": "light", "speed": 4 })),
             call("preview", json!({ "scene": "both", "theme": "light", "params": { "ink": "#444444" } })),
         ],
     );
@@ -371,6 +372,6 @@ fn an_agent_sees_and_changes_both_themes() {
     );
     let check: Value = serde_json::from_str(text(3, 0)).unwrap();
     assert_eq!(check["theme"], "light");
-    assert!(check["device"].as_str().unwrap().contains("--theme light"), "{check}");
+    assert!(check["device"].as_str().unwrap().contains("--theme light --speed 4"), "{check}");
     assert_eq!(text(4, 1), "in the light theme");
 }

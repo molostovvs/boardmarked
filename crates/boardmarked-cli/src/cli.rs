@@ -94,6 +94,9 @@ pub enum Command {
         #[arg(help = "Animation time to measure [default: 10, or a moment that costs clearly more]")]
         #[arg(long, value_name = "SECONDS")]
         at: Option<f64>,
+        #[arg(help = "Give the frames the time step of this speed, 0 to 16, and look for jumps with it")]
+        #[arg(long, default_value = "1")]
+        speed: f64,
         #[arg(help = "Measure with this value of a parameter; can be repeated")]
         #[arg(long, value_name = "NAME=VALUE", value_parser = param)]
         param: Vec<(String, String)>,
@@ -118,6 +121,9 @@ pub enum Command {
         #[arg(help = "Animation time; can be repeated, each one is a row of the file")]
         #[arg(long, value_name = "SECONDS", default_value = "5")]
         at: Vec<f64>,
+        #[arg(help = "Give the frames the time step of this speed, 0 to 16. Some scenes blur fast motion")]
+        #[arg(long, default_value = "1")]
+        speed: f64,
         #[arg(help = "Draw this scene, too, on the right")]
         #[arg(long, value_name = "SCENE")]
         compare: Option<String>,

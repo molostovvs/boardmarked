@@ -61,6 +61,7 @@ impl std::fmt::Display for Problem {
 #[derive(Debug)]
 pub struct Conditions<'a> {
     pub theme: Theme,
+    pub speed: f64,
     pub size: (u32, u32),
     pub seconds: Option<f64>,
     pub params: &'a [(String, ParamValue)],
@@ -68,7 +69,7 @@ pub struct Conditions<'a> {
 
 pub fn check(scene: &Scene, conditions: &Conditions) -> Result<Check> {
     let mut command = daemon("check", scene);
-    command.arg("--theme").arg(conditions.theme.to_string());
+    command.arg("--theme").arg(conditions.theme.to_string()).arg("--speed").arg(conditions.speed.to_string());
     command.arg("--size").arg(format!("{}x{}", conditions.size.0, conditions.size.1));
     if let Some(seconds) = conditions.seconds {
         command.arg("--at").arg(seconds.to_string());
@@ -80,6 +81,7 @@ pub fn check(scene: &Scene, conditions: &Conditions) -> Result<Check> {
 
 pub struct Preview<'a> {
     pub theme: Theme,
+    pub speed: f64,
     pub size: (u32, u32),
     pub seconds: f64,
     pub scale: f64,
@@ -92,7 +94,7 @@ pub fn frame(scene: &Scene, options: &Preview) -> Result<Image> {
     let mut command = daemon("render", scene);
     command.arg(&prefix).arg("--size").arg(format!("{}x{}", options.size.0, options.size.1));
     command.arg("--scale").arg(options.scale.to_string());
-    command.arg("--theme").arg(options.theme.to_string());
+    command.arg("--theme").arg(options.theme.to_string()).arg("--speed").arg(options.speed.to_string());
     add_params(&mut command, options.params);
     let output = run(command.arg(&time), RENDER_LIMIT);
     let file = format!("{}-{time}.ppm", prefix.display());
