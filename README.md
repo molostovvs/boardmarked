@@ -65,7 +65,7 @@ Measured on an RTX 3070 Ti at 3440x1440 with `terrain` at 30 fps:
 | CPU, of one core | 1.6 % | 0.02 % |
 | RAM (PSS) | 32 MB | 32 MB |
 
-The other scenes take 0.04 to 0.5 ms. On Hyprland the wallpaper stops as soon as a window covers it, and goes on where it
+The other scenes take 0.03 to 1 ms. On Hyprland the wallpaper stops as soon as a window covers it, and goes on where it
 stopped. `boardmarked check SCENE` measures a scene on your machine.
 
 ## Install
