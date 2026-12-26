@@ -20,7 +20,7 @@ void main() {
     float radius = max(size * iResolution.y / 1440.0, 1.0);
     clip.xy += corner * vec2(1.0, jet ? 1.8 : 1.2) * radius * 2.0 / iResolution.xy * clip.w;
     bool flies = d.strength > 0.0 && age > 0.0 && height > 0.0 && d.distance < FARTHEST;
-    float visible = min(1.0, 2.4 / d.distance) * smoothstep(0.0, 0.12, age);
-    light = mix(vec4(param_color * 0.26 * param_brightness, 0.0), vec4(param_color, 1.0) * 0.45, iLight) * visible;
+    float visible = min(1.0, 2.4 / d.distance) * smoothstep(0.0, 0.12, age) * (1.0 - smoothstep(0.02, 0.15, exposure_beyond_normal()));
+    light = mix(vec4(param_color * 0.26 * param_brightness, 0.0), vec4(param_color, 1.0) * 0.28, iLight) * visible;
     gl_Position = flies ? clip : vec4(0.0, 0.0, 0.0, 1.0);
 }
