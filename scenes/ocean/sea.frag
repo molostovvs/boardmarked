@@ -22,7 +22,7 @@ float kept_variance(float texel_level) { return exp2(-0.35 * texel_level * texel
 
 float share_blurred_by_motion(float size) {
     float turned = PACE * PACE * GRAVITY * TAU / size * iTimeDelta * iTimeDelta;
-    return 0.4 * min(turned, 1.0);
+    return 0.2 * min(turned, 1.0);
 }
 
 float variance_not_drawn(float variance, float kept, float size) {
@@ -65,7 +65,7 @@ void main() {
     float flat_angle = 1.0 - min(cosine, 1.0), flat_angle_cubed = flat_angle * flat_angle * flat_angle;
     float mirror = 0.02 + 0.98 * flat_angle_cubed * mix(1.0, flat_angle * flat_angle, 0.50) / (1.0 + 22.0 * rough);
     vec3 mirrored = reflect(-to_eye, normal);
-    mirrored.z = sqrt(mirrored.z * mirrored.z + 0.5 * rough);
+    mirrored.z = 0.5 * (mirrored.z + sqrt(mirrored.z * mirrored.z + 2.0 * rough));
 
     vec3 deep = mix(DEEP_AT_NIGHT, DEEP_IN_THE_MORNING, iLight);
     float tilted_to_viewer = dot(slope + 0.5 * fine * gust, TOWARD_THE_DEEP);
