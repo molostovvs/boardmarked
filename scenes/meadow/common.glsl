@@ -24,22 +24,29 @@ float hash(ivec2 p) {
     return float(n * 2246822519u >> 8) / 16777216.0;
 }
 
+float mix_of_corners(ivec2 low, ivec2 high, vec2 f) {
+    uvec4 n = (uvec4(low.x, high.x, low.x, high.x) * 1597334673u) ^ (uvec4(low.yy, high.yy) * 3812015801u);
+    n *= 1597334673u;
+    n ^= n >> 15;
+    vec4 corners = vec4(n * 2246822519u >> 8);
+    f = f * f * (3.0 - 2.0 * f);
+    vec2 across = mix(corners.xz, corners.yw, f.x);
+    return mix(across.x, across.y, f.y) / 16777216.0;
+}
+
 float smooth_noise(vec2 p) {
     ivec2 cell = ivec2(floor(p));
-    vec2 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(cell), hash(cell + ivec2(1, 0)), f.x), mix(hash(cell + ivec2(0, 1)), hash(cell + ivec2(1, 1)), f.x), f.y);
+    return mix_of_corners(cell, cell + 1, fract(p));
 }
+
+int less_than_two_periods(int x, int period) { return x < period ? x : x - period; }
 
 float travelling_noise(vec2 p, float cells_per_loop, float seconds) {
     int period = int(cells_per_loop);
     p.x += (1.0 - seconds / LOOP_SECONDS) * cells_per_loop;
     ivec2 cell = ivec2(floor(p));
-    vec2 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    int here = cell.x % period, next = (here + 1) % period;
-    return mix(mix(hash(ivec2(here, cell.y)), hash(ivec2(next, cell.y)), f.x),
-               mix(hash(ivec2(here, cell.y + 1)), hash(ivec2(next, cell.y + 1)), f.x), f.y);
+    int here = less_than_two_periods(cell.x, period), next = less_than_two_periods(here + 1, period);
+    return mix_of_corners(ivec2(here, cell.y), ivec2(next, cell.y + 1), fract(p));
 }
 
 float moving_slower_than_frames(float cycles_per_second) { return 1.0 - smoothstep(0.10, 0.40, cycles_per_second * iTimeDelta); }
@@ -70,14 +77,30 @@ vec3 grass_color(float tone, float dryness, vec3 night_tint) {
 }
 
 vec3 mist() { return mix(NIGHT_MIST, DAY_MIST, iLight); }
+vec3 in_mist(vec3 behind, float above_field) { return mix(behind, mist(), 0.75 * exp(-max(above_field, 0.0) / 0.022)); }
 float haze(float distance) { return 1.0 - exp(-pow(distance / 24.0, 1.35)); }
 
-vec3 firefly_place(int i, vec4 chance) {
-    float t = loop_angle(), z = mix(2.7, 9.0, chance.x * chance.x);
+const int MOST_FIREFLIES = 24;
+const vec4 FIREFLY_CHANCE[MOST_FIREFLIES] = vec4[](
+    vec4(0.615631, 0.078995, 0.675945, 0.904324), vec4(0.290355, 0.074188, 0.583339, 0.911443), vec4(0.422878, 0.647382, 0.349869, 0.220660),
+    vec4(0.499063, 0.368891, 0.095914, 0.465129), vec4(0.585369, 0.581837, 0.539626, 0.261163), vec4(0.004729, 0.253180, 0.925304, 0.170235),
+    vec4(0.757174, 0.907468, 0.941243, 0.108135), vec4(0.058204, 0.380940, 0.679494, 0.845347), vec4(0.575134, 0.404818, 0.430026, 0.430974),
+    vec4(0.911172, 0.093905, 0.479827, 0.616929), vec4(0.168743, 0.310105, 0.281409, 0.729563), vec4(0.498125, 0.858405, 0.080548, 0.132100),
+    vec4(0.921784, 0.990862, 0.383429, 0.937291), vec4(0.236197, 0.074212, 0.117050, 0.488674), vec4(0.140158, 0.217001, 0.100658, 0.519561),
+    vec4(0.930523, 0.486985, 0.512010, 0.122661), vec4(0.447488, 0.678949, 0.693261, 0.772042), vec4(0.098484, 0.189906, 0.353972, 0.912558),
+    vec4(0.955450, 0.124013, 0.976550, 0.133026), vec4(0.367821, 0.995340, 0.943456, 0.262186), vec4(0.315616, 0.029359, 0.582480, 0.910649),
+    vec4(0.242300, 0.574059, 0.451914, 0.426723), vec4(0.326021, 0.142981, 0.978410, 0.428495), vec4(0.176218, 0.740327, 0.421811, 0.863616));
+
+vec3 firefly_home(int i, vec4 chance) {
+    float z = mix(2.7, 9.0, chance.x * chance.x);
     float x = ((float(i) + 0.15 + 0.7 * chance.y) / float(max(param_fireflies, 1)) * 2.0 - 1.0) * 0.92 * aspect() * z / FOCAL_LENGTH;
+    return vec3(x, 0.93 + 0.25 * chance.z, z);
+}
+
+vec3 firefly_wander(int i) {
+    float t = loop_angle();
     vec3 whole = floor(18.0 + 50.0 * random(uvec2(i, 41)).xyz), phase = TAU * random(uvec2(i, 42)).xyz;
-    vec3 wander = vec3(0.55, 0.13, 0.35) * sin(whole * t + phase) + vec3(0.16, 0.05, 0.10) * sin((whole.yzx * 3.0 + 1.0) * t + phase.zxy);
-    return vec3(x, 0.93 + 0.25 * chance.z, z) + wander;
+    return vec3(0.55, 0.13, 0.35) * sin(whole * t + phase) + vec3(0.16, 0.05, 0.10) * sin((whole.yzx * 3.0 + 1.0) * t + phase.zxy);
 }
 
 float firefly_pulse(vec4 chance) {

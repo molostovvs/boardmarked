@@ -4,8 +4,8 @@ layout(location = 1) flat out vec4 light;
 const float HALO = 0.24;
 
 void main() {
-    vec4 chance = random(uvec2(gl_InstanceIndex, 40));
-    vec3 place = firefly_place(gl_InstanceIndex, chance);
+    vec4 chance = FIREFLY_CHANCE[gl_InstanceIndex];
+    vec3 place = firefly_home(gl_InstanceIndex, chance) + firefly_wander(gl_InstanceIndex);
     float to_screen = FOCAL_LENGTH / place.z;
     corner = vec2(gl_VertexIndex & 1, gl_VertexIndex >> 1) * 2.0 - 1.0;
     vec2 p = vec2(place.x, place.y - EYE_HEIGHT) * to_screen + vec2(0.0, HORIZON) + corner * HALO * max(to_screen, 0.3);

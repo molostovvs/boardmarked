@@ -115,6 +115,17 @@ so this is where to look when something seems pointless. Each entry starts with 
   wider blur did not help, and mipmaps cost 0.1 ms.
 - `whole_turns`: a wave fits into the loop only when it turns a whole number of times.
 
+## Meadow
+
+- `MOST_FIREFLIES`, `GRAINS_ON_A_SIDE`: loops with a constant count, because the driver of Intel unrolls only those. A loop up to
+  `param_fireflies` reads the table `FIREFLY_CHANCE` from memory in each pass, and took more time than the rest of the vertex shader.
+- `draw_plant_of_many`: the integrated graphics of Intel need longer for 30000 instances with 10 vertices than for 1000 with
+  300, so one instance holds many small plants. `middle.vert` has 16 vertices for a plant and gains nothing from it.
+- `sky-and-field.vert`: sky and near field are so smooth that a coarse grid shows the same colors. Only the field near the horizon
+  is finer than that, and `horizon.frag` computes it for each pixel.
+- `spikelets` looks only at the grains on the side of the pixel, and `pitches_down_to_the_lowest_grain` is the most that a grain
+  with its awn reaches up from its foot. Most of the time of a pixel goes there.
+
 ## Shader engine
 
 - `bottom_row_first`, `top_row_first`: WebGL stores a buffer with its bottom row first and shaders from there count on

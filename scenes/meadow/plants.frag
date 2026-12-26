@@ -1,40 +1,44 @@
-layout(location = 0) in vec3 light;
+layout(location = 0) in vec4 light;
 layout(location = 1) in vec4 shape;
-layout(location = 2) in vec2 head;
+layout(location = 2) in float along_head;
 layout(location = 3) flat in ivec2 kind;
 layout(location = 0) out vec4 color;
 
 const int LEAF = 0, OAT = 1, TIMOTHY = 2, FESCUE = 3, UMBEL = 4;
-const float HEAD_ASPECT[5] = float[](1.0, 5.5, 12.0, 10.0, 0.74);
 
-float covered(float distance_outside) { return clamp(0.5 - distance_outside / (1.0 + 2.0 * shape.w), 0.0, 1.0); }
+float covered(float distance_outside) { return clamp(0.5 - distance_outside * shape.z, 0.0, 1.0); }
 
-struct Panicle { float pitch; vec2 grain_way; float grain_length; float grain_half_width; float branch_climb; };
-const Panicle OAT_PANICLE = Panicle(0.36, vec2(0.30, -1.0), 0.30, 0.075, 0.42), FESCUE_PANICLE = Panicle(0.40, vec2(0.30, 1.0), 0.50, 0.125, 1.10);
+struct Panicle { vec2 grain_way; float pitch, grain_length, grain_half_width, branch_climb, pitches_down_to_the_lowest_grain; };
+const Panicle OAT_PANICLE = Panicle(vec2(0.287348, -0.957826), 0.36, 0.30, 0.075, 0.42, 1.6), FESCUE_PANICLE = Panicle(vec2(0.287348, 0.957826), 0.40, 0.50, 0.125, 1.10, 4.9);
 
 float spikelets(vec2 p, float length_in_widths, Panicle panicle) {
-    float inside = 0.0, narrowing = 1.10 - 0.80 * p.y / length_in_widths, pixel = head.y;
-    int middle = int(floor(p.y / panicle.pitch));
-    for (int i = middle - 4; i <= middle + 2; i++) {
-        float luck = hash(ivec2(i, kind.y)), side = (i & 1) == 0 ? 1.0 : -1.0;
-        vec2 center = vec2(side * (0.22 + 0.58 * luck) * narrowing, (float(i) + 0.95 + 0.6 * luck) * panicle.pitch);
-        vec2 axis = normalize(panicle.grain_way * vec2(side, 1.0)), d = p - center - axis * panicle.grain_length;
-        vec2 q = vec2(dot(d, vec2(axis.y, -axis.x)), dot(d, axis));
-        float awn = max(abs(q.x) * pixel - 0.35, (abs(q.y - panicle.grain_length) - 0.8 * panicle.grain_length) * pixel);
-        float florets = 0.80 + 0.20 * cos(q.y / panicle.grain_length * 14.0 + abs(q.x) * 9.0);
-        float outside = (length(q * vec2(1.0, panicle.grain_half_width / panicle.grain_length)) - panicle.grain_half_width) * pixel;
-        vec2 foot = vec2(0.0, center.y - panicle.branch_climb), branch = center - foot;
-        float t = clamp(dot(p - foot, branch) / dot(branch, branch), 0.0, 1.0);
-        float twig = length(p - foot - branch * t) * pixel - 0.3;
-        bool grows = i >= 0 && center.y + max(axis.y, 0.0) * 2.5 * panicle.grain_length < length_in_widths;
-        if (grows) inside = max(inside, max(florets * covered(outside), 0.6 * max(covered(twig), covered(awn))));
+    const float FAR_AWAY = 1e6, WIDENING = 0.25;
+    const int GRAINS_ON_A_SIDE = 3;
+    float narrowing = 1.10 - 0.80 * p.y / length_in_widths, pixel = shape.w, reach = length_in_widths - max(panicle.grain_way.y, 0.0) * 2.5 * panicle.grain_length;
+    int lowest = int(ceil(p.y / panicle.pitch - panicle.pitches_down_to_the_lowest_grain));
+    lowest += (lowest ^ int(p.x < 0.0)) & 1;
+    p.x = abs(p.x);
+    vec3 nearest = vec3(FAR_AWAY);
+    vec2 in_grain = vec2(0.0);
+    for (int n = 0; n < GRAINS_ON_A_SIDE; n++) {
+        int i = lowest + 2 * n;
+        float luck = hash(ivec2(i, kind.y));
+        vec2 center = vec2((0.22 + 0.58 * luck) * narrowing, (float(i) + 0.95 + 0.6 * luck) * panicle.pitch), d = p - center;
+        vec2 q = vec2(abs(d.x * panicle.grain_way.y - d.y * panicle.grain_way.x), dot(d, panicle.grain_way) - panicle.grain_length);
+        vec2 branch = vec2(center.x, panicle.branch_climb), beside = d + branch * clamp(-dot(d, branch) / dot(branch, branch), 0.0, 1.0);
+        float awn = max(q.x * pixel - 0.35, (abs(q.y - panicle.grain_length) - 0.8 * panicle.grain_length) * pixel);
+        vec3 grain_twig_awn = i >= 0 && center.y < reach ? vec3(q.x * q.x + q.y * q.y * WIDENING * WIDENING, dot(beside, beside), awn) : vec3(FAR_AWAY);
+        in_grain = grain_twig_awn.x < nearest.x ? q : in_grain;
+        nearest = min(nearest, grain_twig_awn);
     }
-    return inside;
+    float florets = 0.80 + 0.20 * cos(in_grain.y / panicle.grain_length * 14.0 + in_grain.x * 9.0);
+    float grain = (sqrt(nearest.x) - panicle.grain_half_width) * pixel, line = min(sqrt(nearest.y) * pixel - 0.3, nearest.z);
+    return max(florets * covered(grain), 0.6 * covered(line));
 }
 
 float umbel(vec2 p) {
     const float RAYS = 13.0, SPREAD = 1.15;
-    float angle = atan(p.x, p.y + 0.12), radius = length(p + vec2(0.0, 0.12)), pixel = head.y;
+    float angle = atan(p.x, p.y + 0.12), radius = length(p + vec2(0.0, 0.12)), pixel = shape.w;
     float cell = floor(angle / (2.0 * SPREAD) * RAYS), center = (cell + 0.5) * 2.0 * SPREAD / RAYS;
     if (abs(center) > SPREAD) return 0.0;
     float luck = hash(ivec2(int(cell) + 50, kind.y)), tip = 0.66 + 0.10 * luck + 0.22 * abs(center);
@@ -45,16 +49,15 @@ float umbel(vec2 p) {
 }
 
 void main() {
-    float alpha = covered(abs(shape.x) - shape.y);
-    if (kind.x != LEAF && head.x > 0.0) {
-        float length_in_widths = HEAD_ASPECT[kind.x];
-        vec2 p = vec2(shape.x / head.y, head.x * length_in_widths);
-        if (kind.x == OAT) alpha = max(alpha * step(head.x, 0.9), spikelets(p, length_in_widths, OAT_PANICLE));
-        if (kind.x == FESCUE) alpha = max(alpha * step(head.x, 0.95), spikelets(p, length_in_widths, FESCUE_PANICLE));
+    float alpha = covered(abs(shape.x) - shape.y), lit = 1.0;
+    if (kind.x == LEAF) lit = 0.92 + 0.16 * clamp(shape.w, 0.0, 1.0);
+    else if (along_head > 0.0) {
+        float length_in_widths = kind.x == OAT ? 5.5 : kind.x == TIMOTHY ? 12.0 : kind.x == FESCUE ? 10.0 : 0.74;
+        vec2 p = vec2(shape.x / shape.w, along_head * length_in_widths);
+        if (kind.x == OAT || kind.x == FESCUE) alpha = max(alpha * step(along_head, kind.x == OAT ? 0.9 : 0.95), spikelets(p, length_in_widths, kind.x == OAT ? OAT_PANICLE : FESCUE_PANICLE));
         if (kind.x == UMBEL) alpha = umbel(p);
-        if (kind.x == TIMOTHY) alpha = covered(abs(shape.x) - head.y * sqrt(clamp(1.0 - pow(abs(head.x * 2.0 - 1.0), 5.0), 0.0, 1.0)) * (0.85 + 0.15 * sin(head.x * 60.0)));
+        if (kind.x == TIMOTHY) alpha = covered(abs(shape.x) - shape.w * sqrt(clamp(1.0 - pow(abs(along_head * 2.0 - 1.0), 5.0), 0.0, 1.0)) * (0.85 + 0.15 * sin(along_head * 60.0)));
     }
-    alpha *= shape.z;
-    vec3 shaded = light * (kind.x == LEAF ? 0.92 + 0.16 * smoothstep(-0.12, 0.12, shape.x / max(shape.y, 1.0)) : 1.0);
-    color = vec4(shaded * alpha, alpha);
+    alpha *= light.a;
+    color = vec4(light.rgb * lit * alpha, alpha);
 }

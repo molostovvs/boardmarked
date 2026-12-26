@@ -33,14 +33,41 @@ max = 1.6
 label = "Strength of the wind"
 
 [[pass]]
-frag = "distance.frag"
+vert = "sky-and-field.vert"
+frag = "sky-and-field.frag"
+topology = "triangle-strip"
+vertices = 202
+instances = 100
+
+[[pass]]
+vert = "woods.vert"
+frag = "woods.frag"
+topology = "triangle-strip"
+vertices = 4720
+instances = 2
+blend = "over"
+
+[[pass]]
+vert = "horizon.vert"
+frag = "horizon.frag"
+topology = "triangle-strip"
+vertices = 322
+blend = "over"
+
+[[pass]]
+vert = "farthest.vert"
+frag = "plants.frag"
+topology = "triangle-strip"
+vertices = 400
+instances = 350
+blend = "over"
 
 [[pass]]
 vert = "far.vert"
 frag = "plants.frag"
 topology = "triangle-strip"
-vertices = 10
-instances = 30000
+vertices = 480
+instances = 360
 blend = "over"
 
 [[pass]]
