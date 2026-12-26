@@ -6,8 +6,8 @@ const float RIM_REACHED = 0.96;
 
 vec3 tentacle(Animal a, Profile rim, float angle, float along, float length_, vec4 chance) {
     float way = along * length_;
-    float beat = smooth_contraction(a.beats - 0.16 - way / a.stroke_length * 0.85);
-    float wave = 0.13 * exp(-0.45 * way) * (0.4 - beat), rest = mix(0.60, 0.30 + 0.26 * chance.x, smoothstep(0.0, 2.6, way));
+    float beat = smooth_contraction(a.beats - 0.16 - way / a.stroke_length * (0.75 + 0.2 * chance.z) - 0.06 * chance.y * smoothstep(0.0, 1.0, way));
+    float wave = 0.13 * exp(-0.7 * way) * mix(1.0, 0.4 + 1.0 * chance.y, smoothstep(0.0, 0.5, way)) * (0.4 - beat), rest = mix(0.60, 0.30 + 0.26 * chance.x, smoothstep(0.0, 2.6, way));
     float at_rim = 0.60 + 0.13 * (0.4 - smooth_contraction(a.beats - 0.16));
     float radius = rest + wave + (rim.radius - at_rim) * exp(-1.6 * way);
     float loose = smoothstep(0.2, 3.0, way);

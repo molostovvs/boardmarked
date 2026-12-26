@@ -73,9 +73,15 @@ blend = "add"
 [[pass]]
 target = "b"
 scale = 0.25
-frag = "blur.frag"
+frag = "small.frag"
 channels = ["a"]
 
 [[pass]]
+target = "c"
+scale = 0.25
+frag = "blur.frag"
+channels = ["b"]
+
+[[pass]]
 frag = "water.frag"
-channels = ["a", "b"]
+channels = ["a", "c"]

@@ -37,7 +37,7 @@ void main() {
 
     float glass = (0.045 + 0.62 * edge + 0.17 * margin_band + 0.075 * vee + 0.03 * canal) * (0.35 + 0.95 * from_above) + 0.10 * sheen;
     float warm_glass = inside * (0.16 * organ + 0.05 * exp(-u * u / 0.12));
-    glass *= mix(1.0, 0.42, inside);
+    glass *= mix(1.0, 0.30, inside);
 
     vec2 skin = vec2(cos(angle), sin(angle)) * u;
     float blotch = value_noise(skin * 3.2 + look.z * 7.0) * 0.65 + value_noise(skin * 9.0 + look.z * 3.0) * 0.35;
