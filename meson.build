@@ -1,4 +1,4 @@
-project('boardmarked', 'c', version: '0.2.0', license: 'AGPL-3.0-or-later', meson_version: '>=1.3.0',
+project('boardmarked', 'c', version: '1.0.0', license: 'AGPL-3.0-or-later', meson_version: '>=1.3.0',
   default_options: ['c_std=gnu2x', 'buildtype=debugoptimized', 'warning_level=2', 'b_lto=false'])
 
 cc = meson.get_compiler('c')

@@ -24,7 +24,7 @@ workspace of Hyprland, so that the user sees what the settings do. That ends wit
 
 ```json
 {
-  "version": "0.2.0",
+  "version": "1.0.0",
   "pid": 4242,
   "config": "/home/me/.config/boardmarked/config.toml",
   "error": null,

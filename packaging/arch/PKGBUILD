@@ -1,6 +1,6 @@
 # Maintainer: Victor Molostov <molostovvs at users dot noreply dot github dot com>
 pkgname=boardmarked
-pkgver=0.2.0
+pkgver=1.0.0
 pkgrel=1
 pkgdesc='Animated wallpaper for Wayland compositors with wlr-layer-shell'
 arch=(x86_64)
