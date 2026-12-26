@@ -8,6 +8,7 @@ loop = 600
 [params.color]
 type = "color"
 default = "#9db9e6"
+light = "#3a4a63"
 label = "Color"
 
 [params.count]
@@ -18,9 +19,14 @@ max = 80000
 label = "Number of particles"
 
 [[pass]]
+vert = "paper.vert"
+frag = "paper.frag"
+vertices = 3
+
+[[pass]]
 vert = "particles.vert"
 frag = "particles.frag"
 topology = "triangle-strip"
 vertices = 4
 instances = "count"
-blend = "add"
+blend = "over"
