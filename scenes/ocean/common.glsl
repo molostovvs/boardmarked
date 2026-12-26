@@ -1,6 +1,7 @@
 const float TAU = 6.2831853, LOOP_SECONDS = 1200.0, GRAVITY = 9.81, PACE = 0.5;
 const float EYE_HEIGHT = 5.5, FOCAL_LENGTH = 2.0, HORIZON = 0.30;
 const float MOON_ALTITUDE = 0.42;
+const float LONG_TILE = 19.0, SHORT_TILE = 4.1;
 const vec2 WIND = vec2(0.42, -0.91);
 
 

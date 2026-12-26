@@ -1,6 +1,6 @@
 layout(location = 0) out vec4 cloud;
 
-const int CELLS_BLOWN_PAST = 24;
+const int CELLS_BLOWN_PAST = 24, OCTAVES = 6, ENOUGH_LOOPS_TO_BE_POSITIVE = 100;
 
 float hash(ivec2 p) {
     uvec2 q = uvec2(p) * uvec2(1597334673u, 3812015801u);
@@ -12,7 +12,7 @@ float hash(ivec2 p) {
 float noise(vec2 p, int cells_in_loop, int seed) {
     vec2 f = fract(p);
     ivec2 cell = ivec2(floor(p));
-    int left = (cell.x + 100 * cells_in_loop) % cells_in_loop, right = (left + 1) % cells_in_loop;
+    int left = (cell.x + ENOUGH_LOOPS_TO_BE_POSITIVE * cells_in_loop) % cells_in_loop, right = (left + 1) % cells_in_loop;
     f = f * f * (3.0 - 2.0 * f);
     float below = mix(hash(ivec2(left, cell.y + seed)), hash(ivec2(right, cell.y + seed)), f.x);
     float above = mix(hash(ivec2(left, cell.y + 1 + seed)), hash(ivec2(right, cell.y + 1 + seed)), f.x);
@@ -28,7 +28,7 @@ void main() {
     float sum = 0.0, strength = 0.5;
     int cells = CELLS_BLOWN_PAST;
     vec2 q = vec2(place.x + drift, place.y);
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < OCTAVES; i++) {
         sum += strength * noise(q, cells, 100 * i);
         q = vec2(q.x * 2.0, q.y * 2.0 + 0.7 * sum);
         cells *= 2;

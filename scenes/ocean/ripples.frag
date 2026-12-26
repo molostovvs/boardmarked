@@ -1,11 +1,11 @@
 layout(location = 0) out vec4 slopes;
 
 const int WAVES = 28;
-const float SHARPNESS = 0.8;
+const float SHARPNESS_OF_CRESTS = 0.176;
 
 vec2 tile_of_waves(vec2 place, float tile, float longest, float shortest, float seed) {
     vec2 shift = vec2(0.0), slope = vec2(0.0);
-    for (int round_ = 0; round_ < 2; round_++) {
+    for (int pass = 0; pass < 2; pass++) {
         slope = vec2(0.0);
         vec2 next_shift = vec2(0.0);
         for (int i = 0; i < WAVES; i++) {
@@ -22,12 +22,12 @@ vec2 tile_of_waves(vec2 place, float tile, float longest, float shortest, float 
             slope += along * steepness * cos(phase);
             next_shift += along * steepness * cos(phase + 0.25 * TAU) / (wave_number * tile);
         }
-        shift = SHARPNESS * 0.22 * next_shift;
+        shift = SHARPNESS_OF_CRESTS * next_shift;
     }
     return slope;
 }
 
 void main() {
     vec2 place = gl_FragCoord.xy / iResolution.xy;
-    slopes = vec4(tile_of_waves(place, 19.0, 9.0, 1.7, 0.13), tile_of_waves(place, 4.1, 1.7, 0.32, 0.57));
+    slopes = vec4(tile_of_waves(place, LONG_TILE, 9.0, 1.7, 0.13), tile_of_waves(place, SHORT_TILE, 1.7, 0.32, 0.57));
 }

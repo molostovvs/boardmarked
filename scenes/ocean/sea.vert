@@ -8,6 +8,7 @@ layout(location = 6) out vec3 from_eye;
 
 const float ROWS = 240.0, COLUMNS = 300.0, FARTHEST = 5000.0, ROWS_NARROW_TO_HORIZON = 1.35, UNDER_THE_EYE = 1.0;
 const float SIDE_MARGIN = 3.5, WAVES_LOOK_FLAT_BEYOND = 180.0;
+const float LONGEST = 95.0, SHORTEST = 9.0, STEEPNESS_OF_SWELL = 0.046, STEEPNESS_OF_WAVES = 0.045;
 const int WAVES = 18, WAVES_THAT_LIFT_THE_VIEWER = 6;
 const vec2 VIEWER = vec2(0.0, 4.0);
 
@@ -26,12 +27,12 @@ void main() {
     float lost = 0.0, squeezed = 1.0;
     for (int i = 0; i < WAVES; i++) {
         float n = float(i) + 0.5;
-        float size = 95.0 * pow(9.0 / 95.0, n / float(WAVES));
+        float size = LONGEST * pow(SHORTEST / LONGEST, n / float(WAVES));
         float spread = mix(0.5, 1.9, n / float(WAVES));
         float turn = spread * (fract(n * 0.618034 + 0.31) - 0.5) + 0.15;
         vec2 direction = vec2(WIND.x * cos(turn) - WIND.y * sin(turn), WIND.x * sin(turn) + WIND.y * cos(turn));
         float wave_number = TAU / size;
-        float steepness = param_swell * (i < WAVES_THAT_LIFT_THE_VIEWER ? 0.046 : 0.045);
+        float steepness = param_swell * (i < WAVES_THAT_LIFT_THE_VIEWER ? STEEPNESS_OF_SWELL : STEEPNESS_OF_WAVES);
         float turn_per_row = wave_number * direction.y * depth_per_row;
         float seen = exp(-0.12 * turn_per_row * turn_per_row) * seen_as_wave_at_this_speed(wave_number);
         float moment = TAU * fract(n * 0.754878) - turning(wave_number);
