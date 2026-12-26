@@ -1,4 +1,4 @@
-const float TAU = 6.2831853, GOLDEN_ANGLE = 2.3999632, LOOP_SECONDS = 3600.0;
+const float TAU = 6.2831853, GOLDEN_ANGLE = 2.3999632, LOOP_SECONDS = 1800.0;
 const float CAMERA_HEIGHT = 11.0, ZOOM = 1.0417, HORIZON_ABOVE_TOP = 0.18, VIEW_CENTER = 0.45;
 const vec2 VIEW_DIRECTION = vec2(sin(0.2269), cos(0.2269));
 const float ROWS = 226.0, NEAREST = 5.0, FARTHEST = 100.0, ROWS_WIDEN_WITH_DISTANCE = 0.45;
@@ -6,11 +6,11 @@ const float LINE_WIDTH = 2.0 / 1440.0;
 const vec3 LAMP = normalize(vec3(-0.55, 0.45, 0.70));
 
 struct Swell { float size, height; vec2 speed; float seed; };
-const Swell LONG = Swell(6.6, 2.66, vec2(0.10, -0.42), 1.0);
-const Swell MIDDLE = Swell(3.3, 1.6, vec2(-0.16, -0.30), 2.0);
-const Swell SHORT = Swell(1.56, 0.85, vec2(0.14, -0.16), 3.0);
-const Swell CREASE = Swell(2.7, 1.0, vec2(-0.05, -0.36), 4.0);
-const Swell CLOUDS = Swell(2.2, 1.0, vec2(0.30, -0.12), 5.0);
+const Swell LONG = Swell(6.6, 2.66, vec2(0.20, -0.84), 1.0);
+const Swell MIDDLE = Swell(3.3, 1.6, vec2(-0.32, -0.60), 2.0);
+const Swell SHORT = Swell(1.56, 0.85, vec2(0.28, -0.32), 3.0);
+const Swell CREASE = Swell(2.7, 1.0, vec2(-0.10, -0.72), 4.0);
+const Swell CLOUDS = Swell(2.2, 1.0, vec2(0.60, -0.24), 5.0);
 
 struct Ground { float height; vec2 slope; };
 

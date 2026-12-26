@@ -1,4 +1,4 @@
-const float TAU = 6.2831853, LOOP_SECONDS = 600.0;
+const float TAU = 6.2831853, LOOP_SECONDS = 300.0;
 const float HORIZON = -0.74, FOCAL_LENGTH = 1.3;
 const float THICKNESS = 0.045;
 const int CURTAINS = 3;
@@ -50,10 +50,10 @@ Ray ray_at(int instance, int rays_per_curtain) {
     float spacing = length(along);
     float p = s + c.seed, to_screen = FOCAL_LENGTH / place.y;
 
-    float patches = smoothstep(0.22, 0.80, changing_noise(p * 0.45, 50.0, 1000));
-    float broad = changing_noise(p * 3.0, 24.0, 2000);
-    float fine = changing_noise(p * 11.0, 15.0, 3000);
-    float finest = changing_noise(p * 31.0, 12.0, 4000);
+    float patches = smoothstep(0.22, 0.80, changing_noise(p * 0.45, 25.0, 1000));
+    float broad = changing_noise(p * 3.0, 12.0, 2000);
+    float fine = changing_noise(p * 11.0, 7.5, 3000);
+    float finest = changing_noise(p * 31.0, 6.0, 4000);
     float streaks = 0.22 + 0.50 * broad * broad + 0.65 * broad * fine + 0.60 * fine * finest;
 
     Ray ray;

@@ -4,7 +4,7 @@ author = "boardmarked"
 license = "AGPL-3.0-or-later"
 tags = ["sky", "night", "calm"]
 fps = 20
-loop = 600
+loop = 300
 common = "common.glsl"
 
 [params.color]

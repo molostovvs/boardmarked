@@ -1,7 +1,7 @@
 layout(location = 0) out vec2 corner;
 layout(location = 1) flat out vec3 light;
 
-const float TAU = 6.2831853, LOOP_SECONDS = 1200.0;
+const float TAU = 6.2831853, LOOP_SECONDS = 600.0;
 const int BANDS = 3;
 const float DEPTH_IN_FOCUS = 0.1, QUAD_RADIUS = 2.6;
 

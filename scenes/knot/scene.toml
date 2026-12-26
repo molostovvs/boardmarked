@@ -3,7 +3,7 @@ description = "Fine strands wound around a knot that turns in the dark"
 author = "boardmarked"
 license = "AGPL-3.0-or-later"
 tags = ["geometric", "lines", "calm"]
-loop = 900
+loop = 450
 
 [params.color]
 type = "color"

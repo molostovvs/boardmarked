@@ -1,7 +1,7 @@
 layout(location = 0) out float pixels_from_middle;
 layout(location = 1) out float light;
 
-const float TAU = 6.2831853, LOOP_SECONDS = 1800.0;
+const float TAU = 6.2831853, LOOP_SECONDS = 900.0;
 const float PIECES_PER_CURVE = 600.0, HALF_STRIP_PIXELS = 1.7;
 
 float whole_turns(float count) {

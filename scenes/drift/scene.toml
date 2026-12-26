@@ -3,7 +3,7 @@ description = "Dust in a slow current that folds into bright threads"
 author = "boardmarked"
 license = "AGPL-3.0-or-later"
 tags = ["particles", "calm"]
-loop = 1200
+loop = 600
 
 [params.color]
 type = "color"
