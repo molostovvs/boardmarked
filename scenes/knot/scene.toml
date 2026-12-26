@@ -8,6 +8,7 @@ loop = 450
 [params.color]
 type = "color"
 default = "#f0dcc4"
+light = "#4c3f37"
 label = "Line color"
 
 [params.strands]
@@ -18,9 +19,22 @@ max = 90
 label = "Number of strands"
 
 [[pass]]
+vert = "paper.vert"
+frag = "paper.frag"
+vertices = 3
+
+[[pass]]
+vert = "shading.vert"
+frag = "shading.frag"
+topology = "triangle-strip"
+vertices = 722
+instances = 40
+blend = "over"
+
+[[pass]]
 vert = "strands.vert"
 frag = "strands.frag"
 topology = "triangle-strip"
 vertices = 1802
 instances = "strands"
-blend = "add"
+blend = "over"
