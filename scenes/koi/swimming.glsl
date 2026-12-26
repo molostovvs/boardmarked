@@ -2,6 +2,7 @@ const int STEPS_ALONG_THE_PATH = 10;
 const float WAVE_LENGTH = 0.95, BEAT_DISTANCE = 0.50, TAIL_SWING = 0.105, EFFORT_RUNS_DOWN_SECONDS = 1.1;
 const float SHORTEST_STEP_OF_SLOW_BEAT = 0.10, LONGEST_STEP_OF_FAST_BEAT = 0.40, SLOW_BEAT = 0.55;
 const float PATH_LENGTH = 9.0;
+
 const float WIDTH[12] = float[](0.050, 0.071, 0.085, 0.095, 0.098, 0.094, 0.084, 0.069, 0.052, 0.036, 0.023, 0.016);
 const float WIDTH_SPACING = 0.0727;
 
@@ -10,8 +11,7 @@ float half_width_at(float s) {
     int i = int(x);
     float f = x - float(i);
     float before = WIDTH[max(i - 1, 0)], from = WIDTH[i], to = WIDTH[i + 1], after = WIDTH[min(i + 2, 11)];
-    float width = from + 0.5 * f * (to - before + f * (2.0 * before - 5.0 * from + 4.0 * to - after + f * (3.0 * (from - to) + after - before)));
-    return width;
+    return from + 0.5 * f * (to - before + f * (2.0 * before - 5.0 * from + 4.0 * to - after + f * (3.0 * (from - to) + after - before)));
 }
 
 struct Pose { Fish fish; Swim swim; float beat_phase; float slow_beat_phase; float slow; float turn; };

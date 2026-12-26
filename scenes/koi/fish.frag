@@ -1,7 +1,8 @@
 layout(location = 0) in vec4 place;
 layout(location = 1) in float along_body;
 layout(location = 2) flat in ivec2 part_and_fish;
-layout(location = 3) flat in vec4 state;
+layout(location = 3) flat in float depth;
+layout(location = 4) in float leaning;
 layout(location = 0) out vec4 color;
 
 const vec3 PEARL = vec3(0.900, 0.875, 0.815), SUMI = vec3(0.060, 0.066, 0.075), EARTH = vec3(0.42, 0.34, 0.29);
@@ -99,8 +100,9 @@ vec4 fin_in_water(Spot a, float detail) {
 }
 
 vec4 dorsal_in_water(Spot a, float detail) {
-    float ray = noise(vec2((a.q - 0.22 * a.v) * 24.0, 3.0));
-    float free_edge = smoothstep(1.0, 0.6, a.v);
+    float outward = a.v * clamp(20.0 * leaning, -1.0, 1.0);
+    float ray = noise(vec2((a.q - 0.22 * outward) * 24.0, 3.0));
+    float free_edge = smoothstep(1.0, 0.6, outward);
     return vec4(PEARL * mix(0.62, 0.62 + 0.30 * ray, detail), tapered(a.q) * free_edge * mix(0.62, 0.35 + 0.45 * ray, detail));
 }
 
@@ -165,7 +167,7 @@ vec4 on_paper(Spot a, vec3 sheet) {
 
 void main() {
     vec2 screen = vec2(gl_FragCoord.x, iResolution.y - gl_FragCoord.y);
-    vec2 bent = texture(iChannel0, screen / iResolution.xy).xy * RING_BENDS_PIXELS * iResolution.y / 1440.0 * smoothstep(0.0, 0.35, state.x);
+    vec2 bent = texture(iChannel0, screen / iResolution.xy).xy * RING_BENDS_PIXELS * iResolution.y / 1440.0 * smoothstep(0.0, 0.35, depth);
     vec4 here = place + dFdx(place) * bent.x - dFdy(place) * bent.y;
     Spot a;
     a.part = part_and_fish.x;
@@ -179,7 +181,7 @@ void main() {
     if (a.part == BODY) a.round_v = pow(pow(a.round_v, SNOUT_BLUNTNESS) + pow(max(1.0 - a.s / SNOUT, 0.0), SNOUT_BLUNTNESS), 1.0 / SNOUT_BLUNTNESS);
     a.edge = (1.0 - a.round_v) * half_width;
     a.pixel = here.w;
-    a.depth = state.x;
+    a.depth = depth;
     a.pool = light_pool((2.0 * screen - iResolution.xy) / iResolution.y);
     a.leftwards = normalize(vec2(dFdx(place.y), -dFdy(place.y)) + 0.000001);
     color = vec4(0.0);

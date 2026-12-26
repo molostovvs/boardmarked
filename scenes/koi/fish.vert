@@ -3,11 +3,13 @@
 layout(location = 0) out vec4 place;
 layout(location = 1) out float along_body;
 layout(location = 2) flat out ivec2 part_and_fish;
-layout(location = 3) flat out vec4 state;
+layout(location = 3) flat out float depth;
+layout(location = 4) out float leaning;
 
 const int SEGMENTS = 32, VERTICES_PER_PART = 2 * (SEGMENTS + 1) + 2;
 const float EDGE = 1.15;
-struct Strip { vec2 center; vec2 across; float half_width; float along_body; };
+
+struct Strip { vec2 center; vec2 across; float half_width; float along_body; float lean; };
 
 Strip fin(Pose pose, float root, float side, float out_of_body, float angle, float trailing, float fin_length, float base, float spread, float q) {
     Point p = point_at(pose, root);
@@ -63,7 +65,8 @@ Strip dorsal(Pose pose, float q) {
     float height = 0.055 * smoothstep(0.0, 0.22, q) * (1.0 - 0.75 * smoothstep(0.2, 1.0, q)) * lean;
     Strip strip;
     strip.center = p.position + leftwards(p.forward) * 0.5 * height * pose.fish.body;
-    strip.across = leftwards(p.forward) * (lean < 0.0 ? -1.0 : 1.0);
+    strip.across = leftwards(p.forward);
+    strip.lean = lean;
     strip.half_width = 0.5 * abs(height) + 0.0035 * smoothstep(0.0, 0.1, q) * smoothstep(1.0, 0.8, q);
     strip.along_body = s;
     return strip;
@@ -102,11 +105,12 @@ void main() {
     float q = float(corner >> 1) / float(SEGMENTS), side = float(corner & 1) * 2.0 - 1.0;
     Pose pose = pose_now(number);
     Strip strip = strip_of(pose, part, q);
-    float depth = depth_of(number), pixel = 2.0 / (iResolution.y * pose.fish.body);
+    depth = depth_of(number);
+    float pixel = 2.0 / (iResolution.y * pose.fish.body);
     float reach = strip.half_width * EDGE + (2.0 + 6.0 * depth) * pixel;
     place = vec4(q, side * reach, strip.half_width, pixel);
     along_body = strip.along_body;
     part_and_fish = ivec2(part, number);
-    state = vec4(depth, effort_at(pose, 0.5), pose.fish.body, 0.0);
+    leaning = part == DORSAL ? strip.lean : 0.0;
     gl_Position = vec4(clip_from(strip.center + strip.across * side * reach * pose.fish.body), 0.0, 1.0);
 }

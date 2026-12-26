@@ -34,15 +34,15 @@ Fish fish_number(int number) {
     vec2 screen = vec2(max(iResolution.x, iResolution.y), min(iResolution.x, iResolution.y)) / iResolution.y;
     bool eight = number % 3 == 1;
     f.number = number;
-    f.body = 0.50 * param_size * mix(0.72, 1.12, a.x);
-    f.reach = screen * (eight ? vec2(mix(0.75, 1.0, a.y), mix(0.55, 0.85, a.z)) : vec2(mix(0.45, 0.72, a.y), mix(0.62, 0.98, a.z)));
+    f.body = 0.50 * screen.y * param_size * mix(0.72, 1.12, a.x);
+    f.reach = screen * (eight ? vec2(mix(0.75, 1.0, a.y), mix(0.55, 0.85, a.z)) : vec2(mix(0.38, 0.58, a.y), mix(0.76, 1.00, a.z)));
     f.center = screen * (vec2(b.x, b.y) - 0.5) * (eight ? vec2(0.30, 0.45) : vec2(1.0, 0.5));
     f.center += 0.12 * vec2(sin(3.0 * day + TAU * b.z), cos(4.0 * day + TAU * b.w));
     f.turned = 0.5 * (a.w - 0.5) + 0.12 * sin(5.0 * day + TAU * b.x);
     f.rounds_y = eight ? 2.0 : 1.0;
     f.start = TAU * c.x;
-    f.start_y = (eight ? 0.0 : 0.25 * TAU) + 0.5 * (c.y - 0.5) + (c.w < 0.5 ? 0.0 : 0.5 * TAU);
-    f.wiggle = 0.045 * vec2(1.0, 0.8);
+    f.start_y = (eight ? 0.0 : 0.25 * TAU) + 0.24 * (c.y - 0.5) + (c.w < 0.5 ? 0.0 : 0.5 * TAU);
+    f.wiggle = 0.026 * vec2(1.0, 0.8);
     f.wiggle_start = TAU * vec2(c.z, b.z);
     return f;
 }
@@ -52,14 +52,16 @@ vec2 turned(vec2 p, float angle) {
     return vec2(c * p.x - s * p.y, s * p.x + c * p.y);
 }
 
+vec2 along_the_long_side(vec2 p) { return iResolution.x < iResolution.y ? p.yx : p; }
+
 vec2 path(Fish f, float u) {
     vec2 p = f.reach * vec2(sin(u), sin(f.rounds_y * u + f.start_y)) + f.wiggle * sin(vec2(5.0, 4.0) * u + f.wiggle_start);
-    return f.center + turned(p, f.turned);
+    return along_the_long_side(f.center + turned(p, f.turned));
 }
 
 vec2 path_velocity(Fish f, float u) {
     vec2 v = f.reach * vec2(cos(u), f.rounds_y * cos(f.rounds_y * u + f.start_y));
-    return turned(v + f.wiggle * vec2(5.0, 4.0) * cos(vec2(5.0, 4.0) * u + f.wiggle_start), f.turned);
+    return along_the_long_side(turned(v + f.wiggle * vec2(5.0, 4.0) * cos(vec2(5.0, 4.0) * u + f.wiggle_start), f.turned));
 }
 
 const float ROUND_SECONDS = 85.0;
