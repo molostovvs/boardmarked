@@ -35,7 +35,7 @@ impl Home {
         let script = r#"#!/bin/sh
 case $1 in
 check) echo '{"ok": true, "width": 3440, "height": 1440, "device": "GPU '"$*"'", "gpu_ms": 9.5, "vram_mb": 2.0, "compile_ms": 80,
-    "scale": 0.5, "mean": 11.2, "peak": 64, "dark": 0.98, "errors": [], "warnings": []}' ;;
+    "scale": 0.5, "mean": 11.2, "peak": 64, "darkest": 3, "dark": 0.98, "dim": 0.99, "bright": 0.01, "errors": [], "warnings": []}' ;;
 render) for time; do :; done; printf 'P6\n1 1\n255\n\377\000\000' > "$3-$time.ppm" ;;
 esac
 "#;
@@ -320,7 +320,10 @@ fn a_picture_and_a_check_have_the_theme_of_the_desktop_or_the_one_asked_for() {
     let _requests = answer_always(listener, None, None);
     let (output, text) = home.run(&["check", "both", "--param", "ink=#123456"]);
     assert!(output.status.success() && text.contains("works in the light theme"), "{text}");
-    assert!(text.contains("--theme light"), "{text}");
+    assert!(
+        text.contains("--theme light") && text.contains("darkest 3 of 255, 1 % of the picture is above three"),
+        "{text}"
+    );
     let (_, text) = home.run(&["check", "both", "--theme", "dark", "--json"]);
     let check: Value = serde_json::from_str(&text).unwrap();
     assert_eq!((check["theme"].as_str(), check["gpu_ms"].as_f64()), (Some("dark"), Some(9.5)));

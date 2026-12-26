@@ -1,16 +1,19 @@
+use boardmarked::Theme;
 use boardmarked::scenes::ParamValue;
 use iced::advanced::text::{Paragraph as _, Text};
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::{
-    Id, button, column, container, hover, image, mouse_area, row, scrollable, slider, space, text, text_input,
+    Id, button, column, container, hover, image, mouse_area, row, scrollable, slider, space, stack, text, text_input,
 };
-use iced::{Color, Element, Fill, Length, Padding, Pixels, Shrink, Size, mouse};
+use iced::{Color, Element, Fill, FillPortion, Length, Padding, Pixels, Shrink, Size, mouse};
 
-use crate::app::{App, Card, Control, Message, Page, decimal, is_named, web_source};
+use crate::app::{App, Card, Control, Message, Page, decimal, is_named, position_of_speed, web_source};
 use crate::color::{Hsv, rgb};
 use crate::crisp::{self, Crisp, pt, px};
 use crate::pictures::Picture;
-use crate::style::{self, ACCENT, BODY, EDGE, ERROR, FAINT, GRAY, LINE, PAPER, SMALL, TEXT, TITLE};
+use crate::style::{
+    self, ACCENT, BODY, EDGE, ERROR, FAINT, FIELD, GRAY, HANDLE, LINE, PAPER, SMALL, TEXT, TITLE, Tone,
+};
 
 pub const TWO_PAGES_BELOW_WIDTH: f32 = 820.0;
 const TWO_PANELS_FROM_WIDTH: f32 = 1500.0;
@@ -26,6 +29,7 @@ const HEIGHT_AROUND_GRID: f32 = 170.0;
 const GAP: f32 = 10.0;
 const EDGES: f32 = 16.0;
 const FOCUS_FRAME: f32 = 4.0;
+const MOUNT_OF_A_PICTURE_ON_LIGHT_PAPER: f32 = 5.0;
 const LABEL_WIDTH: f32 = 128.0;
 const LINE_HEIGHT_EM: f32 = 1.3;
 
@@ -69,8 +73,8 @@ fn upright<'a>() -> Piece<'a> {
     container(space().width(px(1.0)).height(Fill)).style(style::fill(LINE)).into()
 }
 
-fn words<'a>(content: impl text::IntoFragment<'a>, size: f32, color: Color) -> iced::widget::Text<'a> {
-    text(content).size(pt(size)).color(color)
+fn words<'a>(content: impl text::IntoFragment<'a>, size: f32, tone: Tone) -> iced::widget::Text<'a> {
+    text(content).size(pt(size)).style(style::ink(tone))
 }
 
 fn short<'a>(content: &str, size: f32, width: f32) -> iced::widget::Text<'a> {
@@ -114,10 +118,10 @@ fn focusable<'a>(app: &App, control: &Control, content: impl Into<Piece<'a>>) ->
     container(content).id(id(control)).style(style::focus(app.shows_focus(control))).padding(px(1.0))
 }
 
-fn action<'a>(app: &App, control: Control, label: &'a str, color: Color) -> Piece<'a> {
+fn action<'a>(app: &App, control: Control, label: &'a str, tone: Tone) -> Piece<'a> {
     let label = text(label).size(pt(BODY));
     let pressed = Message::Press(control.clone());
-    focusable(app, &control, button(label).padding(pad(4.0, 9.0)).style(style::action(color)).on_press(pressed)).into()
+    focusable(app, &control, button(label).padding(pad(4.0, 9.0)).style(style::action(tone)).on_press(pressed)).into()
 }
 
 fn option<'a>(label: String, chosen: bool, message: Message) -> Piece<'a> {
@@ -232,8 +236,8 @@ fn strips(app: &App) -> Vec<Piece<'_>> {
     strips
 }
 
-fn strip<'a>(message: String, color: Color, act: Option<Piece<'a>>) -> Piece<'a> {
-    let message = words(message, BODY, color).width(Fill).wrapping(text::Wrapping::WordOrGlyph);
+fn strip<'a>(message: String, tone: Tone, act: Option<Piece<'a>>) -> Piece<'a> {
+    let message = words(message, BODY, tone).width(Fill).wrapping(text::Wrapping::WordOrGlyph);
     container(row![message].push(act).spacing(px(12.0)).align_y(Vertical::Center)).padding(pad(7.0, EDGES)).into()
 }
 
@@ -290,9 +294,16 @@ fn card_width(app: &App) -> f32 {
     ((px(grid_width(app.logical_width())) + px(GAP)) / columns(app) as f32 - px(GAP)).floor()
 }
 
+fn mount(app: &App) -> f32 {
+    match app.theme {
+        Theme::Dark => 0.0,
+        Theme::Light => px(MOUNT_OF_A_PICTURE_ON_LIGHT_PAPER),
+    }
+}
+
 pub fn picture_size(app: &App) -> (u32, u32) {
     crisp::set_scale(app.scale);
-    let width = (card_width(app) - 2.0 * (px(FOCUS_FRAME) + px(1.0))).max(16.0);
+    let width = (card_width(app) - 2.0 * (px(FOCUS_FRAME) + px(1.0) + mount(app))).max(16.0);
     (width as u32, (width * 9.0 / 16.0).round() as u32)
 }
 
@@ -312,7 +323,9 @@ fn scenes(app: &App) -> Piece<'_> {
         (true, _) => format!("{count} scenes"),
         (false, _) => format!("{} of {count}", cards.len()),
     };
-    let head = row![filter, words(label, BODY, FAINT)].spacing(px(12.0)).align_y(Vertical::Center);
+    let explained = (!app.frame_gpu_ms.is_empty())
+        .then(|| words("ms: last measured GPU time of a frame", SMALL, FAINT).width(Fill).align_x(Horizontal::Right));
+    let head = row![filter, words(label, BODY, FAINT)].push(explained).spacing(px(12.0)).align_y(Vertical::Center);
 
     let columns = columns(app);
     let members = app.rotation();
@@ -385,7 +398,7 @@ fn card<'a>(app: &'a App, card: Card<'a>, members: Option<&[String]>) -> Piece<'
     };
     let mut caption = row![].spacing(px(7.0)).align_y(Vertical::Center);
     let right = figure.len() + fresh.map_or(0, |word| word.len() + 2);
-    let mut room = inner - px(right as f32 * SMALL * LETTER_OF_A_FIGURE_EM + 10.0);
+    let mut room = inner + 2.0 * mount(app) - px(right as f32 * SMALL * LETTER_OF_A_FIGURE_EM + 10.0);
     if let (Some(members), Some(scene)) = (members, scene) {
         let member = members.iter().any(|name| is_named(scene, name));
         let mark =
@@ -403,6 +416,7 @@ fn card<'a>(app: &'a App, card: Card<'a>, members: Option<&[String]>) -> Piece<'
         .push(fresh.map(|word| words(word, SMALL, ACCENT)))
         .push((!figure.is_empty()).then(|| words(figure, SMALL, FAINT)));
     let caption = container(caption).padding(Padding { top: px(6.0), right: px(1.0), bottom: px(2.0), left: px(1.0) });
+    let picture = container(picture).padding(mount(app)).style(style::fill(FIELD));
     let content = column![container(picture).padding(px(1.0)), caption.style(style::fill(PAPER))];
     let in_grid = app.shows_focus(&Control::Grid) || app.shows_focus(&Control::Filter);
     let focused = in_grid && app.grid_cursor.as_deref() == Some(id);
@@ -421,7 +435,7 @@ fn section<'a>() -> iced::widget::Column<'a, Message> {
 }
 
 fn title<'a>(content: &str, width: f32) -> Piece<'a> {
-    container(short(content, TITLE, width).font(style::BOLD).color(TEXT)).padding(pad(0.0, 4.0)).into()
+    container(short(content, TITLE, width).font(style::BOLD).style(style::ink(TEXT))).padding(pad(0.0, 4.0)).into()
 }
 
 fn scene_settings(app: &App) -> Piece<'_> {
@@ -456,11 +470,11 @@ fn scene_settings(app: &App) -> Piece<'_> {
         head = head.push(links);
     }
     let mut list = section().push(head).push(space().height(px(8.0)));
-    let settings = app.config.scene_settings(None, scene);
+    let params = app.config.scene_settings(None, scene).params_in(app.theme);
     for param in &scene.params {
         let control = Control::Param(param.name.clone());
         let label = param.label.clone().unwrap_or_else(|| param.name.replace('_', " "));
-        match &settings.params[&param.name] {
+        match &params[&param.name] {
             ParamValue::Bool(on) => {
                 list = list.push(choice(app, control, label, &["off", "on"].map(str::to_owned), usize::from(*on)));
             }
@@ -468,10 +482,12 @@ fn scene_settings(app: &App) -> Piece<'_> {
             ParamValue::Int(_) | ParamValue::Float(_) => list = list.push(dial(app, control, label, "")),
         }
     }
-    list = list
-        .push(dial(app, Control::Fps, "Frame rate".into(), "fps"))
-        .push(dial(app, Control::Speed, "Speed".into(), "×"))
-        .push(dial(app, Control::Scale, "Resolution".into(), "%"));
+    list = list.push(dial(app, Control::Fps, "Frame rate".into(), "fps")).push(speed(app)).push(dial(
+        app,
+        Control::Scale,
+        "Resolution".into(),
+        "%",
+    ));
     if app.is_scene_changed() {
         let reset = action(app, Control::ResetScene, "Reset the scene", GRAY);
         list = list.push(container(reset).padding(Padding { top: px(8.0), left: px(3.0), ..Padding::ZERO }));
@@ -494,8 +510,13 @@ fn setting<'a>(app: &App, control: &Control, label: String, content: Piece<'a>, 
     } else {
         space().into()
     };
+    let own_value_for = app.has_two_values(control).then(|| match app.theme {
+        Theme::Dark => words("in the dark theme", SMALL, FAINT),
+        Theme::Light => words("in the light theme", SMALL, FAINT),
+    });
+    let label = column![words(label, BODY, GRAY).wrapping(text::Wrapping::WordOrGlyph)].push(own_value_for);
     let line = row![
-        words(label, BODY, GRAY).wrapping(text::Wrapping::WordOrGlyph).width(px(LABEL_WIDTH)),
+        label.width(px(LABEL_WIDTH)),
         container(content).width(Fill),
         container(value).width(px(48.0)).align_x(Horizontal::Right),
         container(reset).width(px(32.0)).align_x(Horizontal::Right),
@@ -512,6 +533,19 @@ fn dial<'a>(app: &App, control: Control, label: String, unit: &'static str) -> P
     };
     let color = if app.is_changed(&control) { TEXT } else { GRAY };
     setting(app, &control, label, bare_dial(app, control.clone()), words(value, BODY, color).into())
+}
+
+fn speed<'a>(app: &App) -> Piece<'a> {
+    const NORMAL_SPEED: f64 = 1.0;
+    let (Some(speed), Some(dial)) = (app.speed(), app.dial(&Control::Speed)) else { return space().into() };
+    let tone = if app.is_changed(&Control::Speed) { TEXT } else { GRAY };
+    let value = words(format!("{}×", decimal(speed, 0.01)), BODY, tone);
+    let left = position_of_speed(NORMAL_SPEED) as u16;
+    let mark = container(space().width(px(1.0)).height(px(7.0))).style(style::fill(EDGE));
+    let mark = row![space().width(FillPortion(left)), mark, space().width(FillPortion(dial.max as u16 - left))];
+    let mark = container(mark).padding(Padding::from([0.0, px(HANDLE) / 2.0 - px(1.0) / 2.0])).center_y(Fill);
+    let slider = stack![bare_dial(app, Control::Speed)].push_under(mark);
+    setting(app, &Control::Speed, "Speed".into(), slider.into(), value.into())
 }
 
 fn bare_dial<'a>(app: &App, control: Control) -> Piece<'a> {
@@ -542,7 +576,7 @@ fn choice<'a>(app: &App, control: Control, label: String, labels: &[String], cho
 
 fn color<'a>(app: &'a App, control: Control, name: &str, label: String, value: &str) -> Piece<'a> {
     let [r, g, b] = rgb(value).unwrap_or_default();
-    let swatch = container(space().width(px(28.0)).height(px(13.0))).style(style::fill(Color::from_rgb8(r, g, b)));
+    let swatch = container(space().width(px(28.0)).height(px(13.0))).style(style::swatch(Color::from_rgb8(r, g, b)));
     let typed = app.unfinished_color.as_ref().filter(|(typing, _)| typing == name).map(|(_, text)| text.as_str());
     let input = control.clone();
     let field = text_input("#rrggbb", typed.unwrap_or(value))
@@ -599,6 +633,10 @@ fn general(app: &App) -> Piece<'_> {
     }
     let when = ["any window", "fullscreen", "never"];
     list = list.push(wide(app, Control::PauseWhen, "Pause under", &when, chosen(&Control::PauseWhen)));
+    if app.monitor.is_none() {
+        let themes = ["as the desktop", "dark", "light"];
+        list = list.push(wide(app, Control::Theme, "Theme", &themes, chosen(&Control::Theme)));
+    }
     if app.is_monitor_changed() {
         let follow = action(app, Control::Follow, "Use the settings of all monitors", GRAY);
         list = list.push(container(follow).padding(Padding { top: px(8.0), left: px(3.0), ..Padding::ZERO }));
@@ -612,7 +650,7 @@ fn wide<'a>(app: &App, control: Control, label: &'a str, labels: &[&str], chosen
     focusable(app, &control, line.spacing(px(8.0)).align_y(Vertical::Center)).padding(pad(4.0, 3.0)).width(Fill).into()
 }
 
-fn period(every: u32) -> String {
+fn period(every: u64) -> String {
     match every {
         0 => "never".into(),
         s if s % 3600 == 0 => format!("{} h", s / 3600),

@@ -337,12 +337,13 @@ impl Server {
     #[tool(
         description = "Compile a scene and measure it at the size of the monitor: GPU milliseconds per frame, video memory, \
         errors\n\
-        with file and line, the brightness (`mean` and `peak`, of 255; `dark`, the share below a quarter). `scale` is \
-        the\n\
-        drawing scale at which the scene is cheap: if it is lower than the scale in show_scene, find a cheaper technique \
-        in\n\
-        `guide`. Only for a scene that came with boardmarked, set `scenes.ID.scale` to it.\n\
-        Check a scene for both themes in both of them.",
+        with file and line, the brightness (`mean`, `peak` and `darkest`, of 255; `dark`, `dim` and `bright`, the shares \
+        below a\n\
+        quarter, below half and above three quarters). `scale` is the drawing scale at which the scene is cheap: if it is \
+        lower\n\
+        than the scale in show_scene, find a cheaper technique in `guide`. Only for a scene that came with boardmarked, \
+        set\n\
+        `scenes.ID.scale` to it. Check a scene that is made for both themes in both of them.",
         annotations(read_only_hint = true)
     )]
     async fn check_scene(&self, Parameters(request): Parameters<CheckScene>) -> Answer {

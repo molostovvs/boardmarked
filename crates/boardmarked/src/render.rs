@@ -30,7 +30,10 @@ pub struct Check {
     pub scale: Option<f64>,
     pub mean: Option<f64>,
     pub peak: Option<f64>,
+    pub darkest: Option<f64>,
     pub dark: Option<f64>,
+    pub dim: Option<f64>,
+    pub bright: Option<f64>,
     pub errors: Vec<Problem>,
     pub warnings: Vec<String>,
 }

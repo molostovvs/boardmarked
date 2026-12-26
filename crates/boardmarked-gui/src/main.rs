@@ -2,6 +2,7 @@ mod app;
 mod color;
 mod crisp;
 mod daemon;
+mod desktop;
 mod disk;
 mod pictures;
 #[cfg(test)]
@@ -12,21 +13,25 @@ mod view;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::PathBuf;
 use std::process::{self, Command, Stdio};
-use std::time::Instant;
+use std::sync::mpsc::{self, Sender};
+use std::time::{Duration, Instant};
 use std::{env, fs, thread};
 
 use app::{App, Control, Effect, Message};
-use boardmarked::{Dirs, ipc};
+use boardmarked::{Dirs, Theme, ipc};
 use disk::Disk;
 use iced::futures::channel::mpsc::{UnboundedSender, unbounded};
 use iced::futures::executor::ThreadPool;
 use iced::widget::selector::{self, find};
 use iced::widget::{Id, operation};
-use iced::{Size, Subscription, Task, Theme, keyboard, theme, window};
+use iced::{Size, Subscription, Task, keyboard, theme, window};
+use pictures::Wanted;
 
 const SIZE: Size = Size::new(1100.0, 720.0);
+const LONGEST_WAIT_FOR_THE_THEME: Duration = Duration::from_millis(100);
 
 fn main() -> iced::Result {
     if ["WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY"]
@@ -38,10 +43,17 @@ fn main() -> iced::Result {
     }
     let dirs = Dirs::from_env();
     let (sender, receiver) = unbounded();
+    let (pictures, wanted) = mpsc::channel();
+    let desk = Desk { dirs: dirs.clone(), sender, pictures };
+    let theme_of_the_desktop = desk.follow_the_desktop();
     let mut app = App::new(dirs.clone(), Disk::read(&dirs), SIZE);
     app.frame_gpu_ms = read_costs();
-    let desk = Desk { dirs, sender };
-    desk.start();
+    if app.config.theme().is_none()
+        && let Ok(theme) = theme_of_the_desktop.recv_timeout(LONGEST_WAIT_FOR_THE_THEME)
+    {
+        app.update(Message::Desktop(theme), Instant::now());
+    }
+    desk.start(wanted, app.theme);
     let started_once = RefCell::new(Some(((app, desk), Task::stream(receiver))));
     iced::application(move || started_once.take().expect("one window"), update, view)
         .title("boardmarked")
@@ -53,9 +65,9 @@ fn main() -> iced::Result {
             });
             Subscription::batch([events, keyboard::listen().map(Message::Key)])
         })
-        .theme(|_: &(App, Desk)| Theme::Dark)
+        .theme(|(app, _): &(App, Desk)| style::iced_theme(app.theme))
         .scale_factor(|(app, _)| 1.0 / app.scale)
-        .style(|_, _| theme::Style { background_color: style::PAPER, text_color: style::TEXT })
+        .style(|_, theme| theme::Style { background_color: style::PAPER.on(theme), text_color: style::TEXT.on(theme) })
         .font(include_bytes!("../fonts/B612-Regular.ttf").as_slice())
         .font(include_bytes!("../fonts/B612-Bold.ttf").as_slice())
         .default_font(style::REGULAR)
@@ -86,19 +98,32 @@ fn update((app, desk): &mut (App, Desk), message: Message) -> Task<Message> {
 struct Desk {
     dirs: Dirs,
     sender: UnboundedSender<Message>,
+    pictures: Sender<Wanted>,
 }
 
 impl Desk {
-    fn start(&self) {
-        let (scenes, to_draw) = std::sync::mpsc::channel();
+    fn follow_the_desktop(&self) -> mpsc::Receiver<Theme> {
+        let (first, answer) = mpsc::channel();
         self.spawn(move |_, send| {
-            pictures::draw_missing(&to_draw, &pictures::cache_dir(), |id, picture| {
-                send(Message::Picture(id, picture));
+            let Ok(bus) = desktop::session_bus() else { return };
+            let _ = desktop::follow(bus, |theme| {
+                let _ = first.send(theme);
+                send(Message::Desktop(theme));
             });
         });
+        answer
+    }
+
+    fn start(&self, wanted: mpsc::Receiver<Wanted>, theme: Theme) {
+        self.spawn(move |_, send| {
+            pictures::draw_missing(&wanted, &pictures::cache_dir(), theme, |id, theme, picture| {
+                send(Message::Picture(id, theme, picture));
+            });
+        });
+        let scenes = self.pictures.clone();
         self.spawn(move |dirs, send| {
             let watched = disk::watch(&dirs, |disk| {
-                let _ = scenes.send(disk.scenes.clone());
+                let _ = scenes.send(Wanted::Scenes(disk.scenes.clone()));
                 send(Message::Disk(disk))
             });
             if let Err(error) = watched {
@@ -135,6 +160,9 @@ impl Desk {
                 thread::sleep(time);
                 send(Message::Wake);
             }),
+            Effect::DrawPictures(theme) => {
+                let _ = self.pictures.send(Wanted::Theme(theme));
+            }
             Effect::Request(line) => self.spawn(move |dirs, send| {
                 send(Message::Answer(ipc::request(&dirs, &line)));
             }),
@@ -208,15 +236,25 @@ fn costs_file() -> PathBuf {
     pictures::cache_dir().join("gpu-ms")
 }
 
+fn graphics_cards() -> u64 {
+    let entries = fs::read_dir("/sys/class/drm").into_iter().flatten().flatten().map(|entry| entry.path());
+    let mut cards: Vec<_> = entries.filter_map(|entry| fs::read(entry.join("device/uevent")).ok()).collect();
+    cards.sort();
+    let mut hasher = DefaultHasher::new();
+    cards.hash(&mut hasher);
+    hasher.finish()
+}
+
 fn read_costs() -> HashMap<String, f64> {
     let text = fs::read_to_string(costs_file()).unwrap_or_default();
+    let Some(text) = text.strip_prefix(&format!("{:x}\n", graphics_cards())) else { return HashMap::new() };
     let line = |line: &str| line.split_once(' ').and_then(|(scene, ms)| Some((scene.to_owned(), ms.parse().ok()?)));
     text.lines().filter_map(line).collect()
 }
 
 fn write_costs(costs: &HashMap<String, f64>) {
     let text: String = costs.iter().map(|(scene, ms)| format!("{scene} {ms}\n")).collect();
-    pictures::try_to_cache(&costs_file(), text.as_bytes());
+    pictures::try_to_cache(&costs_file(), format!("{:x}\n{text}", graphics_cards()).as_bytes());
 }
 
 struct OneThread(ThreadPool);

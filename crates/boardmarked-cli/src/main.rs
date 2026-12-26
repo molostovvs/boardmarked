@@ -328,12 +328,13 @@ fn print_check(scene: &Scene, theme: Theme, check: &Check) {
             number(check.vram_mb),
             number(check.compile_ms)
         );
-        if let (Some(mean), Some(peak)) = (check.mean, check.peak) {
-            text += &format!("brightness: mean {mean:.0}, peak {peak:.0} of 255");
-            if let Some(dark) = check.dark {
-                text += &format!(", {:.0} % of the picture is below a quarter", dark * 100.0);
-            }
-            text += "\n";
+        let (extreme, value, share, part) = match theme {
+            Theme::Dark => ("peak", check.peak, check.dark, "below a quarter"),
+            Theme::Light => ("darkest", check.darkest, check.bright, "above three quarters"),
+        };
+        if let (Some(mean), Some(value), Some(share)) = (check.mean, value, share) {
+            text += &format!("brightness: mean {mean:.0}, {extreme} {value:.0} of 255");
+            text += &format!(", {:.0} % of the picture is {part}\n", share * 100.0);
         }
         print(&text);
     }
