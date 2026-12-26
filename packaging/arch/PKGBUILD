@@ -1,0 +1,46 @@
+# Maintainer: Victor Molostov <molostovvs at users dot noreply dot github dot com>
+pkgname=boardmarked
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Animated wallpaper for Wayland compositors with wlr-layer-shell'
+arch=(x86_64)
+url='https://github.com/molostovvs/boardmarked'
+license=(AGPL-3.0-or-later MIT HPND-sell-variant OFL-1.1)
+depends=(
+  glibc
+  hicolor-icon-theme
+  libgcc
+  libxkbcommon
+  vulkan-driver
+  vulkan-icd-loader
+  wayland
+)
+makedepends=(cargo meson shaderc vulkan-headers wayland-protocols)
+optdepends=(
+  'shaderc: use your own scenes'
+  'xdg-utils: open links and directories from boardmarked-gui'
+)
+source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
+sha256sums=(SKIP)
+
+prepare() {
+  cd $pkgname-$pkgver
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc --print host-tuple)"
+}
+
+build() {
+  export RUSTUP_TOOLCHAIN=stable CARGO_NET_OFFLINE=true
+  arch-meson $pkgname-$pkgver build
+  meson compile -C build
+}
+
+check() {
+  export RUSTUP_TOOLCHAIN=stable
+  meson test -C build --print-errorlogs config hyprland ipc scenes watch
+  cargo test --frozen --workspace --manifest-path $pkgname-$pkgver/Cargo.toml --target-dir build/target
+}
+
+package() {
+  meson install -C build --destdir "$pkgdir"
+}

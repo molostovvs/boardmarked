@@ -1,0 +1,36 @@
+name = "Rain"
+description = "Rain on a dark pond at night"
+author = "boardmarked"
+license = "AGPL-3.0-or-later"
+tags = ["water", "rain", "lines", "calm"]
+loop = 1800
+
+[params.color]
+type = "color"
+default = "#a9c6d8"
+label = "Color of the rings"
+
+[params.drops]
+type = "int"
+default = 84
+min = 10
+max = 300
+label = "Number of drops at a time"
+
+[params.brightness]
+type = "float"
+default = 0.9
+min = 0.2
+max = 1.5
+label = "Brightness of the rings"
+
+[[pass]]
+frag = "water.frag"
+
+[[pass]]
+vert = "rings.vert"
+frag = "rings.frag"
+topology = "triangle-strip"
+vertices = 588
+instances = "drops"
+blend = "add"

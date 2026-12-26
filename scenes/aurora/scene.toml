@@ -1,0 +1,49 @@
+name = "Aurora"
+description = "Slow northern lights over a dark line of hills"
+author = "boardmarked"
+license = "AGPL-3.0-or-later"
+tags = ["sky", "night", "calm"]
+fps = 20
+loop = 600
+common = "common.glsl"
+
+[params.color]
+type = "color"
+default = "#5fc79a"
+label = "Color of the curtains"
+
+[params.crown]
+type = "color"
+default = "#6a62b0"
+label = "Color of their upper ends"
+
+[params.brightness]
+type = "float"
+default = 1.0
+min = 0.4
+max = 1.6
+label = "Brightness of the lights"
+
+[[pass]]
+target = "a"
+scale = 0.5
+vert = "rays.vert"
+frag = "rays.frag"
+topology = "triangle-strip"
+vertices = 4
+instances = 7200
+blend = "add"
+
+[[pass]]
+target = "b"
+scale = 0.1
+vert = "glow.vert"
+frag = "glow.frag"
+topology = "triangle-strip"
+vertices = 4
+instances = 360
+blend = "add"
+
+[[pass]]
+frag = "night.frag"
+channels = ["a", "b"]
