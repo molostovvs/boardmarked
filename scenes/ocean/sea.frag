@@ -32,9 +32,9 @@ void main() {
     vec2 ripples = 0.105 * textureLod(iChannel0, place / 19.0, level_a).rg;
     ripples += 0.090 * (textureLod(iChannel0, TURN_A * place / 13.7, level_a + 0.47).rg * TURN_A);
     ripples += 0.085 * textureLod(iChannel0, place / 4.1, level_b).ba;
-    ripples += 0.075 * (textureLod(iChannel0, TURN_B * place / 2.9, level_b + 0.5).ba * TURN_B);
-    ripples += 0.080 * (textureLod(iChannel0, TURN_A * place / 1.13, level_b + 1.86).ba * TURN_A);
-    ripples *= gust;
+    vec2 finest = 0.075 * (textureLod(iChannel0, TURN_B * place / 2.9, level_b + 0.5).ba * TURN_B);
+    finest += 0.080 * (textureLod(iChannel0, TURN_A * place / 1.13, level_b + 1.86).ba * TURN_A);
+    ripples = (ripples + finest) * gust;
     vec2 s = slope + ripples;
 
     float kept_a = kept(level_a), kept_b = kept(level_b);
@@ -49,12 +49,12 @@ void main() {
     float facing = dot(normal, to_eye);
     float cosine = sqrt(facing * facing + 0.35 * rough);
     float flat_angle = 1.0 - min(cosine, 1.0), flat_angle_cubed = flat_angle * flat_angle * flat_angle;
-    float mirror = 0.02 + 0.98 * flat_angle_cubed * mix(1.0, flat_angle * flat_angle, 0.62) / (1.0 + 22.0 * rough);
+    float mirror = 0.02 + 0.98 * flat_angle_cubed * mix(1.0, flat_angle * flat_angle, 0.50) / (1.0 + 22.0 * rough);
     vec3 mirrored = reflect(-to_eye, normal);
     mirrored.z = sqrt(mirrored.z * mirrored.z + 0.5 * rough);
 
     vec3 deep = mix(vec3(0.0030, 0.0058, 0.0090), vec3(0.460, 0.515, 0.550), iLight);
-    float toward_viewer = dot(slope + 0.2 * ripples, vec2(0.35, 0.94));
+    float toward_viewer = dot(slope + 0.5 * finest, vec2(0.35, 0.94));
     deep *= 1.0 + mix(3.0, 1.0, iLight) * toward_viewer / (1.0 + 4.0 * abs(toward_viewer));
     vec3 light = mix(deep, sky_light(normalize(mirrored), moon), mirror);
 

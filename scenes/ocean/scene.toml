@@ -17,7 +17,7 @@ label = "Color of the light"
 type = "float"
 default = 1.0
 min = 0.3
-max = 1.5
+max = 1.4
 label = "Height of the swell"
 
 [params.glitter]
