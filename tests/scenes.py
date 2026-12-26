@@ -689,6 +689,13 @@ void main() {
         self.assertEqual((costliest["at"], usual["at"]), (7200, 10))
         self.assertGreater(costliest["gpu_ms"], 3 * usual["gpu_ms"])
 
+    def test_check_leaves_out_the_still_passes(self):
+        self.need_gpu()
+        os.renames(self.scene('[[pass]]\ntarget = "a"\nstill = true\nfrag = "a.frag"\n[[pass]]\nfrag = "image.frag"\nchannels = ["a"]\n', image_frag=self.SHOW,
+                              a_frag="void mainImage(out vec4 o, in vec2 f) { float x = f.x; for (int i = 0; i < 60000; i++) x = sin(x) + 1.0; o = vec4(0.2 + 0.1 * sin(f.x) + 1e-9 * x); }"),
+                   f"{self.dir}/shipped/scenes/test")
+        self.assertLess(self.check("--size", "64x32" if SOFTWARE else "3440x1440", "--at", "0")["gpu_ms"], 20)
+
     def test_check_finds_a_bright_part_of_the_loop(self):
         self.need_gpu()
         self.scene(IMAGE, image_frag="void mainImage(out vec4 o, in vec2 f) { o = vec4(0.1 + 0.1 * sin(f.x + 2400.0 * %s) + smoothstep(100.0, 0.0, abs(iTime - 4800.0))); }" % self.TURN)

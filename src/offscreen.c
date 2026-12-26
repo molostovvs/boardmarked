@@ -75,9 +75,15 @@ static double draw_only_buffers(int64_t frame, double seconds) {
     return draw_gpu_ms(scene, &out, &m);
 }
 
-static double fastest_ms_at(double seconds) {
+static double fastest_ms_with_still_passes_at(double seconds) {
     struct moment m = moment_at(0, seconds);
     return fastest_gpu_ms(scene, &out, &m);
+}
+
+static double fastest_ms_at(double seconds) {
+    double ms = INFINITY;
+    for (int i = 0; i < 3; i++) ms = fmin(ms, draw(0, seconds));
+    return ms;
 }
 
 static bool set_param(const char *text) {
@@ -375,7 +381,9 @@ static void warn_about_the_rest_of_the_loop(FILE *warnings, int w, int h, const 
 
 static double gpu_ms_at(int w, int h, double at, double seconds) {
     start(w, h);
-    double ms = fastest_ms_at(at);
+    double ms = fastest_ms_with_still_passes_at(at);
+    bool may_be_shown = ms < longest_draw_ms() || scene_is_shipped(&info);
+    if (may_be_shown) ms = draw(0, at);
     if (ms < SAFE_MS) ms = median_gpu_ms_at_full_clocks(at, seconds);
     stop();
     return ms;
@@ -385,6 +393,7 @@ static bool costs_clearly_more(double ms, double usual_ms) { return ms > usual_m
 
 static double costliest_moment(int w, int h) {
     start(w, h);
+    fastest_ms_with_still_passes_at(DEFAULT_MOMENT);
     double costliest = DEFAULT_MOMENT, usual_ms = fastest_ms_at(DEFAULT_MOMENT), most_ms = usual_ms;
     for (int i = 0; i < MOMENTS; i++) {
         double seconds = info.loop * shares_of_the_loop[i], ms = fastest_ms_at(seconds);

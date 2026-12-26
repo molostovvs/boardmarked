@@ -61,7 +61,7 @@ so this is where to look when something seems pointless. Each entry starts with 
 - `crash_enter_thread`: a full stack leaves no room for the signal handler, so each thread needs another stack for it.
 - `M_ARENA_MAX`: glibc gives each thread that allocates a pool of its own and keeps it for later threads. A scene opens in a
   thread, and the pool kept up to 30 MB of what the driver of NVIDIA had needed to compile its shaders.
-- `give_free_memory_back`: glibc returns free memory to the system only from the end of a pool. After all 26 scenes both
+- `give_free_memory_back`: glibc returns free memory to the system only from the end of a pool. After all scenes both
   measures together leave 33 MB instead of 48 MB, or 52 MB instead of 86 MB when the driver had to compile the shaders. The
   compiler of NVIDIA keeps 15 MB of that until the process ends.
 
@@ -96,6 +96,9 @@ so this is where to look when something seems pointless. Each entry starts with 
 - `spare` in `acquire_from_swapchain`: which image arrives is known only afterwards, so there is one semaphore more than
   images. The one that the image had before is free: `vk_acquire` waits for the submission that waited for it.
 - `FRAMES_BETWEEN_TIMED_ONES`: timestamps make a frame about 2 % longer.
+- `vk_new_gpu_ms_without_still_passes`: the first frame of new images also draws the `still` passes. Windows that come and go
+  would make it a large part of the measured frames. It asks the fence, because the queries hold the times of an earlier frame
+  until the GPU begins the new one.
 - `VK_IMAGE_LAYOUT_PRESENT_SRC_KHR` needs no stage in `vk_barrier`, because the semaphore for presenting covers it.
 
 ## Terrain
@@ -171,6 +174,8 @@ so this is where to look when something seems pointless. Each entry starts with 
   both cases thin lines are just visible.
 - `opened_scene_stops_the_desktop` tries both themes, because the desktop can change its theme at any time later.
 - `shares_of_the_loop`: authors divide a loop into whole numbers of cycles, so mistakes gather at its simple fractions.
+- `fastest_ms_with_still_passes_at`: the first draw is the longest, so the limit of `stops_the_desktop` belongs to it. The time
+  of a frame does not: on integrated graphics the `still` passes of `meadow` took longer than 50 ms, and `check` refused it.
 - `median_gpu_ms_at_full_clocks`: an idle GPU runs at a low clock, and needs some time under load to leave it.
 - `check` draws in a child process, because a bad shader can crash the driver inside of the process.
 

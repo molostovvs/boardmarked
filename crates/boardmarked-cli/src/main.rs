@@ -239,6 +239,9 @@ fn print_status(status: &Status) -> Result<ExitCode> {
         if let Some(ms) = output.gpu_ms {
             line += &format!("  {ms:.2} ms of GPU time per frame");
         }
+        if let (Some(p50), Some(p95), Some(max)) = (output.gpu_ms_p50, output.gpu_ms_p95, output.gpu_ms_max) {
+            line += &format!(" (p50 {p50:.2}, p95 {p95:.2}, max {max:.2})");
+        }
         print(&format!("{line}\n"));
     }
     let errors = actions::errors(status);

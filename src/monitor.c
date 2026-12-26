@@ -55,6 +55,7 @@ static enough_memory open_images(struct monitor *m) {
     }
     m->has_images = true;
     m->slow_since = NOT_SLOW;
+    if (m->images_have_wrong_size) m->timed_frames = 0;
     m->images_have_wrong_size = false;
     return true;
 }
@@ -327,6 +328,7 @@ static void drop_scene(struct monitor *m) {
     if (!m->scene) return;
     close_images(m);
     m->gpu_ms_of_closed_images = GPU_TIME_UNKNOWN;
+    m->timed_frames = 0;
     scene_close(m->scene);
     m->scene = NULL;
     *m->name_on_screen = *m->settings_error = 0;
@@ -508,6 +510,11 @@ static bool is_moving(const struct monitor *m) { return m->scene && monitor_rate
 
 static const char OUT_OF_MEMORY[] = "not enough GPU memory for the wallpaper, the last picture stays";
 
+static void remember_gpu_ms(struct monitor *m) {
+    double ms = vk_new_gpu_ms_without_still_passes(&m->out);
+    if (ms != GPU_TIME_UNKNOWN) m->gpu_ms_of_timed_frames[m->timed_frames++ % TIMED_FRAMES_TO_REMEMBER] = ms;
+}
+
 static void look_whether_scene_became_too_slow(struct monitor *m, double now) {
     double ms = vk_gpu_ms(&m->out);
     if (ms == GPU_TIME_UNKNOWN) return;
@@ -544,6 +551,7 @@ static void draw(struct monitor *m, double now, bool moving) {
     m->next_frame_at = common_tick_after(now, moving ? rate : FRAMES_PER_SECOND_OF_CHANGES);
     int image = vk_acquire(&m->out);
     if (image == NO_IMAGE) return;
+    remember_gpu_ms(m);
     if (m->may_become_too_slow) look_whether_scene_became_too_slow(m, now);
     bool frames_come_slowly = now - m->last_frame_at > SECONDS_BETWEEN_FRAMES_THAT_ARE_ALL_TIMED;
     double rate_for_shaders = rate > 0 ? rate : 30, usual_step = m->speed / rate_for_shaders;
@@ -617,4 +625,16 @@ const char *monitor_error(const struct monitor *m) { return *m->error ? m->error
 double monitor_gpu_ms(struct monitor *m) {
     double ms = m->has_images ? vk_gpu_ms(&m->out) : GPU_TIME_UNKNOWN;
     return ms == GPU_TIME_UNKNOWN ? m->gpu_ms_of_closed_images : ms;
+}
+
+static int by_value(const void *a, const void *b) { double d = *(double *)a - *(double *)b; return (d > 0) - (d < 0); }
+
+bool monitor_gpu_ms_spread(const struct monitor *m, struct gpu_ms_spread *spread) {
+    double ms[TIMED_FRAMES_TO_REMEMBER];
+    int n = m->timed_frames < TIMED_FRAMES_TO_REMEMBER ? m->timed_frames : TIMED_FRAMES_TO_REMEMBER;
+    if (!n) return false;
+    memcpy(ms, m->gpu_ms_of_timed_frames, n * sizeof *ms);
+    qsort(ms, n, sizeof *ms, by_value);
+    *spread = (struct gpu_ms_spread){ms[(n - 1) / 2], ms[(n * 95 + 99) / 100 - 1], ms[n - 1]};
+    return true;
 }

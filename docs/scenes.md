@@ -205,7 +205,7 @@ looks for jumps in steps of that size: something that appears in less than one f
 | `width`, `height` | the size that was measured: `--size` times the `scale` of `scene.toml` |
 | `device` | the name of the GPU |
 | `at` | the animation time of the picture and of `gpu_ms` in seconds, from `--at`. Default: 10, or a moment where a frame takes clearly longer |
-| `gpu_ms` | the GPU time of a frame |
+| `gpu_ms` | the GPU time of a frame, without the `still` passes |
 | `vram_mb` | the memory of the buffers and images |
 | `compile_ms` | the time to open the scene |
 | `scale` | the largest drawing resolution that keeps a frame below about 2 ms |

@@ -28,6 +28,9 @@ pub struct Output {
     pub fps: Option<f64>,
     pub scale: Option<f64>,
     pub gpu_ms: Option<f64>,
+    pub gpu_ms_p50: Option<f64>,
+    pub gpu_ms_p95: Option<f64>,
+    pub gpu_ms_max: Option<f64>,
     pub error: Option<String>,
 }
 

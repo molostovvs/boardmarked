@@ -19,6 +19,9 @@ extern struct desktop {
     int event_scene_has_opened;
 } desktop;
 
+enum { TIMED_FRAMES_TO_REMEMBER = 64 };
+struct gpu_ms_spread { double p50, p95, max; };
+
 struct monitor {
     struct monitor *next_monitor;
     uint32_t global_id;
@@ -65,6 +68,8 @@ struct monitor {
     bool needs_a_frame, next_frame_keeps_the_time;
     double next_frame_at, keep_images_until;
     double gpu_ms_of_closed_images;
+    double gpu_ms_of_timed_frames[TIMED_FRAMES_TO_REMEMBER];
+    unsigned timed_frames;
 
     bool counts_time_to_next_scene;
     double counts_since, counted_before;
@@ -87,3 +92,4 @@ const char *monitor_state(const struct monitor *m);
 double monitor_rate(const struct monitor *m);
 const char *monitor_error(const struct monitor *m);
 double monitor_gpu_ms(struct monitor *m);
+bool monitor_gpu_ms_spread(const struct monitor *m, struct gpu_ms_spread *spread);

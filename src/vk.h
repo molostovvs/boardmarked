@@ -53,6 +53,8 @@ struct output {
     VkQueryPool start_and_end;
     VkCommandBuffer write_start, write_end;
     uint64_t frames;
+    bool gpu_ms_is_new;
+    uint32_t timed_image;
 };
 
 static inline bool is_on_a_monitor(const struct output *o) { return o->surface; }
@@ -87,4 +89,5 @@ int vk_acquire(struct output *o);
 void vk_submit(struct output *o, uint32_t image, bool timed);
 double vk_wait_for_gpu_ms(struct output *offscreen, uint32_t image);
 double vk_gpu_ms(struct output *o);
+double vk_new_gpu_ms_without_still_passes(struct output *o);
 void vk_read(struct output *offscreen, VkCommandBuffer c, VkBuffer to);

@@ -110,6 +110,19 @@ static void covered_wallpaper_frees_its_images(void) {
     CHECK_STR(field("DP-1", "state"), "running");
 }
 
+static void status_tells_the_spread_of_the_gpu_times(void) {
+    struct screen *s = start("scene = \"one\"\nfps = 240\n");
+    while (!strcmp(field("DP-1", "gpu_ms_max"), "null")) {}
+    wait_for_frames(s, 200);
+    set_windows(s, 1);
+    WAIT(s->images == 0);
+    double p50 = atof(field("DP-1", "gpu_ms_p50")), p95 = atof(field("DP-1", "gpu_ms_p95")), max = atof(field("DP-1", "gpu_ms_max"));
+    CHECK(p50 > 0 && p50 <= p95 && p95 <= max);
+    write_config("scene = \"two\"\nfps = 0\n");
+    wait_for_field("DP-1", "scene", "two");
+    CHECK_STR(field("DP-1", "gpu_ms_max"), "null");
+}
+
 static void covered_at_start_draws_one_frame(void) {
     prepare("scene = \"one\"\nfps = 240\n");
     struct screen *s = plug("DP-1", W, H);

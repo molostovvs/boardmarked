@@ -40,6 +40,7 @@ endforeach
 cases = [
   'covering_stops_frames_and_uncovering_starts_them_100_times',
   'covered_wallpaper_frees_its_images',
+  'status_tells_the_spread_of_the_gpu_times',
   'covered_at_start_draws_one_frame',
   'window_that_opens_after_the_first_question_is_seen',
   'each_monitor_is_covered_on_its_own',

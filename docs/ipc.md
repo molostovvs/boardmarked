@@ -38,6 +38,7 @@ workspace of Hyprland, so that the user sees what the settings do. That ends wit
       "fps": 30.0,
       "scale": 1.0,
       "gpu_ms": 0.31,
+      "gpu_ms_p50": 0.3, "gpu_ms_p95": 0.36, "gpu_ms_max": 0.52,
       "error": null
     }
   ]
@@ -56,7 +57,11 @@ picture stays, and the daemon tries again every 5 seconds.
 `gpu_ms` is the GPU time of a recent frame, `null` before the first one. At low rates the GPU lowers its clock, so the
 same scene takes longer than at full load. For `watch`, only a clear change of it counts: more than 0.1 ms and a
 quarter, at most once in three seconds.
-`scene`, `fps`, `scale` and `gpu_ms` are `null` while no scene is on the output.
+`gpu_ms_p50`, `gpu_ms_p95` and `gpu_ms_max` are the median, the 95th percentile and the maximum of the last 64 measured
+frames of this scene at this size. One of 64 frames is measured, so at 30 fps they tell about the last two minutes, and a
+single slow frame can be missed. They leave out the first frame after a pause, which also draws the `still` passes, and are
+`null` until the second frame.
+`scene`, `fps`, `scale` and the GPU times are `null` while no scene is on the output.
 
 ## After a crash
 

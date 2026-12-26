@@ -116,6 +116,9 @@ fn status(outputs: &[(&str, &str)]) -> Status {
         fps: Some(30.0),
         scale: Some(1.0),
         gpu_ms: Some(0.2),
+        gpu_ms_p50: None,
+        gpu_ms_p95: None,
+        gpu_ms_max: None,
         error: None,
     };
     let outputs = outputs.iter().map(output).collect();

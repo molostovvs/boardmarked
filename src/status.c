@@ -56,6 +56,11 @@ char *status_of_monitors(const char *config_path, const char *config_error, bool
         print_number(f, "fps", m->scene, monitor_rate(m));
         print_number(f, "scale", m->scene, m->configured.scale);
         print_number(f, "gpu_ms", with_gpu_ms && m->scene && gpu_ms != GPU_TIME_UNKNOWN, gpu_ms);
+        struct gpu_ms_spread spread = {0};
+        bool has_spread = with_gpu_ms && m->scene && monitor_gpu_ms_spread(m, &spread);
+        print_number(f, "gpu_ms_p50", has_spread, spread.p50);
+        print_number(f, "gpu_ms_p95", has_spread, spread.p95);
+        print_number(f, "gpu_ms_max", has_spread, spread.max);
         fputs(", \"error\": ", f);
         print_string(f, monitor_error(m));
         fputc('}', f);

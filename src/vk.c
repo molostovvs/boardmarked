@@ -417,7 +417,13 @@ void vk_submit(struct output *o, uint32_t i, bool timed) {
     VK(vkResetFences(vk.dev, 1, &o->gpu_is_done[i]));
     VkSemaphoreSubmitInfo wait = {VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO, .semaphore = o->acquired[i], .stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT};
     VkSemaphoreSubmitInfo signal = {VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO, .semaphore = o->rendered[i], .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT};
-    timed |= o->frames++ % FRAMES_BETWEEN_TIMED_ONES == 0;
+    bool may_draw_still_passes = !o->frames;
+    timed |= o->frames < 2 || o->frames % FRAMES_BETWEEN_TIMED_ONES == 0;
+    o->frames++;
+    if (timed) {
+        o->gpu_ms_is_new = !may_draw_still_passes;
+        o->timed_image = i;
+    }
     VkCommandBufferSubmitInfo ci[] = {{VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, .commandBuffer = o->write_start},
                                       {VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, .commandBuffer = o->recording[o->variant][i]},
                                       {VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, .commandBuffer = o->write_end}};
@@ -444,6 +450,12 @@ double vk_gpu_ms(struct output *o) {
     uint64_t t[2];
     if (!o->frames || vkGetQueryPoolResults(vk.dev, o->start_and_end, 0, 2, sizeof t, t, sizeof *t, VK_QUERY_RESULT_64_BIT) != VK_SUCCESS) return GPU_TIME_UNKNOWN;
     return (t[1] - t[0]) * ns_per_tick * 1e-6;
+}
+
+double vk_new_gpu_ms_without_still_passes(struct output *o) {
+    if (!o->gpu_ms_is_new || vkGetFenceStatus(vk.dev, o->gpu_is_done[o->timed_image]) != VK_SUCCESS) return GPU_TIME_UNKNOWN;
+    o->gpu_ms_is_new = false;
+    return vk_gpu_ms(o);
 }
 
 void vk_read(struct output *o, VkCommandBuffer c, VkBuffer to) {
