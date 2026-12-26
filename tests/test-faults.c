@@ -284,10 +284,11 @@ static void suboptimal_swapchain_is_replaced_after_the_callback(void) {
     struct screen *s = start("scene = \"one\"\nfps = 240\n");
     s->holds_callbacks = true;
     begin_fault("suboptimal");
-    if (!wl_list_empty(&s->held_callbacks)) wl_list_init(&s->held_callbacks);
-    int frames = s->frames;
-    WAIT(!has_file("fault-suboptimal"));
-    WAIT(s->frames > frames);
+    while (has_file("fault-suboptimal")) {
+        answer_callbacks_but_hold_the_next(s);
+        round_trip();
+    }
+    WAIT(!wl_list_empty(&s->held_callbacks));
     int images = s->images;
     double end = seconds_now() + 0.3;
     while (seconds_now() < end) round_trip();
