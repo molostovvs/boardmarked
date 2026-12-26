@@ -14,11 +14,11 @@ Stones stones(vec2 p, float share, int layer) {
             if (hash(key + 500) > share) continue;
             vec2 away = p - vec2(id) - 0.5 - 0.85 * (vec2(hash(key + 3000), hash(key + 7000)) - 0.5);
             vec2 shaped = turned(away, TAU * hash(key + 9000)) * vec2(1.0, mix(1.0, 1.6, hash(key + 11000)));
-            float radius = mix(0.38, 0.72, hash(key + 13000)), rest = 1.0 - dot(shaped, shaped) / (radius * radius);
+            float radius = mix(0.38, 0.68, hash(key + 13000)), rest = 1.0 - dot(shaped, shaped) / (radius * radius);
             float order = hash(key + 15000);
             if (rest > 0.0 && order > highest) { highest = order; height = rest; from_middle = away / radius; on_top = key; }
         }
-    float lit = 0.50 + 0.55 * dot(from_middle, normalize(vec2(-0.5, 0.8))) + 0.35 * height;
+    float lit = 0.50 + 0.55 * dot(from_middle, normalize(vec2(-0.5, 0.8))) + 0.30 * min(2.2 * height, 1.0);
     float tone = 0.35 + 0.75 * hash(on_top + 17000), moss = 0.65 + 0.70 * noise(p * 3.1 + 80.0);
     return Stones(STONE * tone * lit * moss, highest < 0.0 ? 0.0 : smoothstep(0.0, 0.38, height));
 }
@@ -26,7 +26,7 @@ Stones stones(vec2 p, float share, int layer) {
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     if (iLight == 1.0) { fragColor = vec4(0.0); return; }
     vec2 p = (2.0 * fragCoord - iResolution.xy) / iResolution.y;
-    Stones small = stones(turned(p, 0.4) / 0.105, 0.90, 1), large = stones(turned(p, 1.1) / 0.24, 0.42, 2);
+    Stones small = stones(turned(p, 0.4) / 0.105, 0.90, 1), large = stones(turned(p, 1.1) / 0.20, 0.40, 2);
     vec3 color = mix(MUD, small.color * 0.75, small.cover);
     fragColor = vec4(mix(color, large.color, large.cover), 1.0);
 }

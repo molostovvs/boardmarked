@@ -4,7 +4,7 @@ layout(location = 2) flat in ivec2 part_and_fish;
 layout(location = 3) flat in vec4 state;
 layout(location = 0) out vec4 color;
 
-const vec3 PEARL = vec3(0.900, 0.875, 0.815), SUMI = vec3(0.060, 0.066, 0.075);
+const vec3 PEARL = vec3(0.900, 0.875, 0.815), SUMI = vec3(0.060, 0.066, 0.075), EARTH = vec3(0.42, 0.34, 0.29);
 const vec3 LIGHT_FROM = vec3(-0.36, 0.48, 0.80);
 const float RING_BENDS_PIXELS = 9.0;
 const float SNOUT = 0.052, SNOUT_BLUNTNESS = 2.4;
@@ -38,12 +38,20 @@ float black_at(Spot a, float softness) {
     return smoothstep(-softness, softness, field - 0.62) * smoothstep(0.1, 0.2, a.s);
 }
 
+vec2 scale_cell(Spot a) { return vec2(a.s * 44.0, asin(clamp(a.v, -1.0, 1.0)) * 4.2); }
+
 float scale_rims(Spot a) {
-    vec2 cell = vec2(a.s * 44.0, asin(clamp(a.v, -1.0, 1.0)) * 4.2);
+    vec2 cell = scale_cell(a);
     float row = floor(cell.x);
     vec2 p = vec2(fract(cell.x), fract(cell.y + 0.5 * mod(row, 2.0)) - 0.5);
     float rim = length(vec2(p.x - 0.10, p.y * 1.3));
     return smoothstep(0.45, 0.85, rim) * smoothstep(0.20, 0.28, a.s) * smoothstep(0.80, 0.70, a.s);
+}
+
+float scale_shine(Spot a) {
+    vec2 cell = scale_cell(a);
+    float row = floor(cell.x);
+    return (hash(ivec2(int(row), int(floor(cell.y + 0.5 * mod(row, 2.0))) + 50)) - 0.5) * smoothstep(0.20, 0.30, a.s) * smoothstep(0.80, 0.70, a.s);
 }
 
 float eye_distance(Spot a) { return length(vec2((a.s - 0.078) / 0.011, (abs(a.v) - 0.88) / 0.12)); }
@@ -59,7 +67,7 @@ vec4 body_in_water(Spot a, float detail) {
     float facing = max(dot(normal, normalize(LIGHT_FROM)), 0.0);
     float rims = detail * scale_rims(a);
     float light = 0.05 + 1.04 * facing;
-    light *= 1.0 - 0.26 * rims * (0.4 + 0.6 * dome);
+    light *= (1.0 - 0.22 * rims * (0.4 + 0.6 * dome)) * (1.0 + 0.16 * detail * scale_shine(a));
     light *= 1.0 - 0.20 * detail * smoothstep(0.013, 0.0, abs(a.s - 0.192 + 0.035 * a.v * a.v)) * smoothstep(0.1, 0.7, abs(a.v));
     light *= 1.0 - 0.10 * detail * head * smoothstep(0.35, 0.0, abs(abs(a.v) - 0.45)) * smoothstep(0.03, 0.1, a.s);
     light *= 1.0 - 0.28 * smoothstep(0.12, 0.0, abs(a.v)) * smoothstep(0.32, 0.38, a.s) * smoothstep(0.76, 0.66, a.s);
@@ -91,7 +99,7 @@ vec4 fin_in_water(Spot a, float detail) {
 }
 
 vec4 dorsal_in_water(Spot a, float detail) {
-    float ray = noise(vec2((a.q - 0.05 * a.v) * 46.0, 3.0));
+    float ray = noise(vec2((a.q - 0.22 * a.v) * 24.0, 3.0));
     float free_edge = smoothstep(1.0, 0.6, a.v);
     return vec4(PEARL * mix(0.62, 0.62 + 0.30 * ray, detail), tapered(a.q) * free_edge * mix(0.62, 0.35 + 0.45 * ray, detail));
 }
@@ -141,7 +149,7 @@ vec4 on_paper(Spot a, vec3 sheet) {
         float eye = eye_distance(a);
         ink = mix(ink, 0.95, smoothstep(1.1, 0.8, eye));
         ink = max(ink * (1.0 - 0.75 * red), 0.90 * black_at(a, 0.09));
-        vec3 pigment = param_color * (1.0 - 0.12 * rim);
+        vec3 pigment = mix(param_color, EARTH, 0.45 * min(a.depth, 1.0)) * (1.0 - 0.12 * rim);
         float wash = fbm(vec2(a.s * 11.0, a.v * 1.7) + seed(a, 717));
         vec3 painted = mix(sheet, pigment, red * (0.50 + 0.55 * wash) * diluted * grain);
         painted = mix(painted, INK, clamp(ink * diluted * grain, 0.0, 1.0));
@@ -158,7 +166,7 @@ vec4 on_paper(Spot a, vec3 sheet) {
 
 void main() {
     vec2 screen = vec2(gl_FragCoord.x, iResolution.y - gl_FragCoord.y);
-    vec2 bent = texture(iChannel0, screen / iResolution.xy).xy * RING_BENDS_PIXELS * iResolution.y / 1440.0;
+    vec2 bent = texture(iChannel0, screen / iResolution.xy).xy * RING_BENDS_PIXELS * iResolution.y / 1440.0 * smoothstep(0.0, 0.35, state.x);
     vec4 here = place + dFdx(place) * bent.x - dFdy(place) * bent.y;
     Spot a;
     a.part = part_and_fish.x;
