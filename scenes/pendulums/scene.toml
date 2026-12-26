@@ -1,0 +1,80 @@
+name = "Pendulums"
+description = "A row of pendulums that drifts out of step, becomes waves, and finds back"
+author = "boardmarked"
+license = "AGPL-3.0-or-later"
+tags = ["physics", "calm"]
+fps = 60
+loop = 1800
+common = "common.glsl"
+
+[params.color]
+type = "color"
+default = "#d9c3a2"
+light = "#28344a"
+label = "Color of the metal, or of the ink"
+
+[params.count]
+type = "int"
+default = 24
+min = 12
+max = 36
+label = "Pendulums"
+
+[params.swing]
+type = "float"
+default = 2.0
+min = 1.0
+max = 2.6
+label = "Width of the swing"
+
+[params.traces]
+type = "float"
+default = 1.0
+min = 0.0
+max = 2.0
+label = "Strength of the traces"
+
+[[pass]]
+vert = "floor.vert"
+frag = "floor.frag"
+vertices = 3
+
+[[pass]]
+vert = "shadows.vert"
+frag = "shadows.frag"
+topology = "triangle-strip"
+vertices = 4
+instances = "count"
+blend = "over"
+
+[[pass]]
+vert = "waves.vert"
+frag = "waves.frag"
+topology = "triangle-strip"
+vertices = 482
+instances = 17
+blend = "over"
+
+[[pass]]
+vert = "arcs.vert"
+frag = "arcs.frag"
+topology = "triangle-strip"
+vertices = 82
+instances = "count"
+blend = "over"
+
+[[pass]]
+vert = "earlier.vert"
+frag = "earlier.frag"
+topology = "triangles"
+vertices = 24
+instances = "count"
+blend = "over"
+
+[[pass]]
+vert = "balls.vert"
+frag = "balls.frag"
+topology = "triangles"
+vertices = 18
+instances = "count"
+blend = "over"
