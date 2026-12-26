@@ -61,8 +61,8 @@ Strip tail(Pose pose, float side, float q) {
 Strip dorsal(Pose pose, float q) {
     float s = mix(0.33, 0.74, q);
     Point p = point_at(pose, s);
-    float lean = 0.75 * beat(pose, s, 1.5) * effort_at(pose, s) + 0.8 * pose.turn + 0.8 * (hash(ivec2(pose.fish.number, 610)) - 0.5);
-    float height = 0.055 * smoothstep(0.0, 0.22, q) * (1.0 - 0.75 * smoothstep(0.2, 1.0, q)) * lean;
+    float lean = 0.40 * beat(pose, s, 1.5) * effort_at(pose, s) + 0.8 * pose.turn + 0.8 * (hash(ivec2(pose.fish.number, 610)) - 0.5);
+    float height = 0.052 * smoothstep(0.0, 0.38, q) * (1.0 - 0.75 * smoothstep(0.3, 1.0, q)) * lean;
     Strip strip;
     strip.center = p.position + leftwards(p.forward) * 0.5 * height * pose.fish.body;
     strip.across = leftwards(p.forward);
