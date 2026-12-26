@@ -18,7 +18,6 @@ use crate::style::{
 };
 
 pub const TWO_PAGES_BELOW_WIDTH: f32 = 820.0;
-const TWO_PANELS_FROM_WIDTH: f32 = 1500.0;
 const PANEL_WIDTH: f32 = 380.0;
 const MAX_PANEL_WIDTH: f32 = 620.0;
 const WIDEST_LETTER_EM: f32 = 0.75;
@@ -50,14 +49,10 @@ fn page(app: &App) -> Piece<'_> {
     let body: Piece = if app.is_narrow() {
         match app.page {
             Page::Scenes => scenes(app),
-            Page::Settings => panel("settings", column![scene_settings(app), line(), general(app)].into(), Fill),
+            Page::Settings => settings(app, Fill),
         }
-    } else if app.logical_width() < TWO_PANELS_FROM_WIDTH {
-        let settings = column![scene_settings(app), line(), general(app)].into();
-        row![scenes(app), upright(), panel("settings", settings, px(PANEL_WIDTH).into())].into()
     } else {
-        let scene = panel("settings", scene_settings(app), px(PANEL_WIDTH).into());
-        row![scenes(app), upright(), scene, upright(), panel("general", general(app), px(PANEL_WIDTH).into())].into()
+        row![scenes(app), upright(), settings(app, px(PANEL_WIDTH).into())].into()
     };
     page = page.push(container(body).height(Fill)).push(line()).push(shortcuts(app));
     container(page).width(Fill).height(Fill).into()
@@ -282,14 +277,8 @@ pub fn columns(app: &App) -> usize {
 }
 
 fn grid_width(window: f32) -> f32 {
-    let panels = if window < TWO_PAGES_BELOW_WIDTH {
-        0.0
-    } else if window < TWO_PANELS_FROM_WIDTH {
-        PANEL_WIDTH + 1.0
-    } else {
-        2.0 * PANEL_WIDTH + 2.0
-    };
-    window - panels - 2.0 * (EDGES - FOCUS_FRAME)
+    let settings = if window < TWO_PAGES_BELOW_WIDTH { 0.0 } else { PANEL_WIDTH + 1.0 };
+    window - settings - 2.0 * (EDGES - FOCUS_FRAME)
 }
 
 fn card_width(app: &App) -> f32 {
@@ -429,9 +418,10 @@ fn card<'a>(app: &'a App, card: Card<'a>, members: Option<&[String]>) -> Piece<'
     container(card).id(card_id(id)).padding(px(FOCUS_FRAME)).width(card_width(app)).style(style::focus(focused)).into()
 }
 
-fn panel<'a>(id: &'static str, content: Piece<'a>, width: Length) -> Piece<'a> {
-    let content = container(content).max_width(px(MAX_PANEL_WIDTH));
-    Glide(scrollable(content).id(id).width(width).height(Fill).style(style::scroll).direction(bar()).into()).into()
+fn settings(app: &App, width: Length) -> Piece<'_> {
+    let content = container(column![scene_settings(app), line(), general(app)]).max_width(px(MAX_PANEL_WIDTH));
+    Glide(scrollable(content).id("settings").width(width).height(Fill).style(style::scroll).direction(bar()).into())
+        .into()
 }
 
 fn section<'a>() -> iced::widget::Column<'a, Message> {

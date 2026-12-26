@@ -175,6 +175,22 @@ impl Operation for PlaceInGrid {
 }
 
 #[test]
+fn a_wider_window_gives_its_room_to_the_scenes() {
+    let mut renderer = renderer();
+    let dirs = shipped_scenes();
+    let mut settings = Vec::new();
+    for width in [view::TWO_PAGES_BELOW_WIDTH, 1100.0, 1545.0, 1900.0, 3440.0] {
+        let app = App::new(dirs.clone(), Disk::read(&dirs), Size::new(width, 1000.0));
+        let mut place = PlaceInGrid::default();
+        let mut ui = UserInterface::build(view::view(&app), app.size_px, Cache::new(), &mut renderer);
+        ui.operate(&renderer, &mut place);
+        assert!(place.grid.width > width / 2.0, "{width}: the scenes get only {}", place.grid.width);
+        settings.push(width - place.grid.width);
+    }
+    assert!(settings.windows(2).all(|pair| pair[0] == pair[1]), "{settings:?}");
+}
+
+#[test]
 fn the_first_frame_shows_the_chosen_scene() {
     let mut renderer = renderer();
     let dirs = shipped_scenes();
