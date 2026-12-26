@@ -56,8 +56,8 @@ void tree(int i, int layer) {
     if (shrub) pointed = 0.0;
     float tall = shrub ? mix(2.0, 4.5, hash(s.seed + 2)) : mix(7.0, 14.0, hash(s.seed + 2)) * mix(1.0, 1.3, max(pointed, forest));
     float wide = shrub ? tall * mix(1.0, 1.9, hash(s.seed + 3)) : tall * mix(mix(0.36, 0.55, hash(s.seed + 3)), 0.19, pointed);
-    float foot = ground(s.meters, layer) - 0.4 - (layer == VALLEY ? 9.0 * hash(s.seed + 5) : 0.0);
-    trait = vec4(pointed, hash(s.seed + 4) * 50.0, foot, shrub ? 0.14 : 0.30);
+    float foot = ground(s.meters, layer) - 0.4 - (layer == VALLEY ? 9.0 : layer >= MEADOWS ? 1.3 : 0.5) * hash(s.seed + 5);
+    trait = vec4(shrub ? -1.0 : pointed, hash(s.seed + 4) * 50.0, foot, 0.0);
     quad(vec2(s.center, height_on_screen(foot + 0.5 * tall, layer)), vec2(wide, 0.5 * tall) * screen_per_meter(layer), layer);
 }
 

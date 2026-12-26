@@ -41,7 +41,8 @@ vec3 with_ground_mist(vec3 color, float meters_down, int layer) {
 float treeline(float meters, int layer) {
     if (layer == MOUNTAINS) return 0.0;
     float cover = smoothstep(0.36, 0.74, along_track(meters, 440.0, 60 + layer) + 0.12 * along_track(meters, 55.0, 70 + layer) - 0.06);
-    float crowns = along_track(meters, 11.0, 80 + layer) * 0.6 + along_track(meters, 4.8, 90 + layer) * 0.4;
+    float crowns = along_track(meters, 11.0, 80 + layer) * 0.52 + along_track(meters, 4.8, 90 + layer) * 0.30;
+    crowns += (layer >= SLOPES ? 0.18 : 0.09) * along_track(meters, 1.5, 110 + layer);
     return cover * (3.0 + 12.0 * crowns);
 }
 
@@ -87,17 +88,22 @@ vec4 ground_plane() {
     return vec4(color, 1.0) * smoothstep(0.0, 0.045, height_on_screen(PLAIN, VALLEY) - place.y);
 }
 
-float crown(vec2 p, float lowest, float seed) {
+float crown(vec2 p, float seed) {
     ivec2 id = ivec2(int(seed * 997.0), 0);
     float inside = -1.0;
     for (int i = 0; i < 8; i++) {
         vec2 h = vec2(hash(id + ivec2(i, 1)), hash(id + ivec2(i, 2)));
         float up = (float(i) + h.y) / 8.0, spread = 0.56 * (1.0 - 0.75 * up * up);
-        vec2 center = vec2((h.x * 2.0 - 1.0) * spread, lowest + (0.78 - lowest) * up);
+        vec2 center = vec2((h.x * 2.0 - 1.0) * spread, 0.30 + 0.48 * up);
         float radius = mix(0.44, 0.27, up);
         inside = max(inside, 1.0 - length((p - center) * vec2(1.0, 1.75)) / radius);
     }
     return inside;
+}
+
+float mound(vec2 p, float seed) {
+    float humps = 0.65 * free_noise(vec2(p.x * 2.3 + seed * 9.0, 1.5)) + 0.35 * free_noise(vec2(p.x * 5.7 + seed * 9.0, 4.5));
+    return 1.5 * ((1.0 - p.x * p.x) * (0.42 + 0.62 * humps) - p.y);
 }
 
 vec4 tree(int layer) {
@@ -107,12 +113,12 @@ vec4 tree(int layer) {
     float leaves = 0.55 * free_noise(ragged) + 0.30 * free_noise(ragged * 2.3) + 0.15 * free_noise(ragged * 5.1) - 0.5;
     float smear = 0.5 * motion_blur(layer) / screen_per_meter(layer) / wide;
     float soft = 2.2 * edge_softness(layer) / metric + smear;
-    bool pointed = trait.x > 0.5;
+    bool pointed = trait.x > 0.5, shrub = trait.x < 0.0;
     float branches = fract((1.0 - t) * 9.0 + trait.y);
-    float inside = pointed ? 2.2 * ((1.0 - t) * (0.72 + 0.28 * branches) - abs(x)) + 0.5 * leaves * (1.0 - t) : crown(vec2(x, t), trait.w, trait.y) + (trait.w < 0.2 ? 0.7 : 0.95) * leaves;
+    float inside = pointed ? 2.2 * ((1.0 - t) * (0.72 + 0.28 * branches) - abs(x)) + 0.5 * leaves * (1.0 - t) : shrub ? mound(vec2(x, t), trait.y) + 0.45 * leaves : crown(vec2(x, t), trait.y) + 0.95 * leaves;
     float cover = smoothstep(-soft, soft + 0.24, inside) / (1.0 + smear);
     float trunk = within(place.x, 0.018 * tall, edge_softness(layer)) * step(t, 0.42) * (tall > 5.0 ? 1.0 : 0.0);
-    cover = max(cover, trunk) * smoothstep(-0.02, trait.w < 0.2 ? 0.34 : 0.05, t) * smoothstep(1.02, 0.96, t);
+    cover = max(cover, trunk) * smoothstep(-0.02, shrub ? 0.22 : 0.05, t) * smoothstep(1.02, 0.96, t);
     vec3 color = with_ground_mist(layer_color(layer, across) * mix(0.84, 0.985, iLight), 0.62 * tall * (1.0 - t), layer);
     return vec4(color, 1.0) * cover;
 }

@@ -42,7 +42,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     vec2 uv = fragCoord / iResolution.xy, p = vec2((2.0 * uv.x - 1.0) * aspect(), 2.0 * uv.y - 1.0);
     vec2 near = texture(iChannel0, uv).rg, far = texture(iChannel1, uv).rg;
     float through_leaves = (1.0 - 0.94 * near.x) * (1.0 - 0.88 * near.y) * (1.0 - 0.82 * far.x) * (1.0 - 0.76 * far.y);
-    float from_outside = 1.0, scattered = 0.75;
+    float from_outside = 1.0, scattered = 0.2;
     if (param_window) {
         vec2 q = on_the_window(p);
         float softness = FRAME_SOFTNESS * further_from_the_window(p.x);
