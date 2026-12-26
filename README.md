@@ -8,7 +8,7 @@ Animated wallpapers for Hyprland and other Wayland compositors, so cheap that yo
 |---|---|---|
 | ![aurora](docs/images/aurora.webp) aurora | ![contours](docs/images/contours.webp) contours | ![drift](docs/images/drift.webp) drift |
 | ![globe](docs/images/globe.webp) globe | ![harmonograph](docs/images/harmonograph.webp) harmonograph | ![knot](docs/images/knot.webp) knot |
-| ![lattice](docs/images/lattice.webp) lattice | ![polyhedra](docs/images/polyhedra.webp) polyhedra | ![rain](docs/images/rain.webp) rain |
+| ![polyhedra](docs/images/polyhedra.webp) polyhedra | ![rain](docs/images/rain.webp) rain | |
 
 These clips are small copies, `aurora` at three times its speed. The wallpaper itself is not a video: the GPU draws every
 frame at the resolution of your monitor.
