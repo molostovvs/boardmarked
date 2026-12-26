@@ -161,10 +161,10 @@ static void write_prelude(FILE *out, const struct scene_info *info) {
           "#extension GL_GOOGLE_include_directive : require\n"
           "layout(push_constant, std430) uniform bm_Pass { vec3 iResolution; float bm_mark; vec3 iChannelResolution[4]; };\n"
           "layout(set = 0, binding = 0, std140) uniform bm_Frame {\n"
-          "    vec4 iDate; float iTime, iTimeDelta, iFrameRate; int iFrame;\n", out);
+          "    vec4 iDate; float iTime, iTimeDelta, iFrameRate; int iFrame; float iLight;\n", out);
     static const char *const types[] = {"float", "int", "bool", "vec3"};
     for (int i = 0; i < info->param_count; i++)
-        fprintf(out, "    layout(offset = %d) %s param_%s;\n", 32 + 16 * i, types[info->params[i].type], info->params[i].name);
+        fprintf(out, "    layout(offset = %d) %s param_%s;\n", 48 + 16 * i, types[info->params[i].type], info->params[i].name);
     fputs("};\n"
           "layout(set = 0, binding = 1) uniform sampler2D iChannel0;\n"
           "layout(set = 0, binding = 2) uniform sampler2D iChannel1;\n"

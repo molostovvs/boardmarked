@@ -16,6 +16,7 @@ struct bm_frame_and_draws {
     float date[4];
     float time, step, rate;
     int32_t number;
+    float light, unused[3];
     union { float f; int32_t i; } params[MAX_PARAMS][4];
     VkDrawIndirectCommand draw[MAX_PASSES];
 };
@@ -188,7 +189,8 @@ static bool create_pipelines(struct shader_scene *s, const struct shaders *code,
     static const VkCullModeFlags culls[] = {[CULL_NONE] = VK_CULL_MODE_NONE, [CULL_BACK] = VK_CULL_MODE_BACK_BIT, [CULL_FRONT] = VK_CULL_MODE_FRONT_BIT};
     const VkFrontFace front_in_picture_with_bottom_row_first = VK_FRONT_FACE_CLOCKWISE;
     static const VkBlendFactor blend[][2] = {[BLEND_ADD] = {VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ONE},
-                                             [BLEND_ALPHA] = {VK_BLEND_FACTOR_SRC_ALPHA, VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA}};
+                                             [BLEND_ALPHA] = {VK_BLEND_FACTOR_SRC_ALPHA, VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA},
+                                             [BLEND_OVER] = {VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA}};
     for (int i = 0; i < s->passes.count; i++) {
         const struct pass *p = &s->passes.pass[i];
         bool shapes = *p->vert_file;
@@ -462,6 +464,12 @@ void scene_stop(struct scene *scene) {
     release(s, false, &s->memory);
 }
 
+static float mixed_value(const struct param *p, int k, double light) {
+    if (!p->has_light_value) return p->value[k];
+    if (p->type == PARAM_INT || p->type == PARAM_BOOL) light = light >= 0.5;
+    return p->value[k] * (1 - light) + p->light_value[k] * light;
+}
+
 void scene_draw(struct scene *scene, uint32_t image, const struct moment *m) {
     struct shader_scene *s = (struct shader_scene *)scene;
     if (s->restart_frame_number) s->first_frame = m->frame;
@@ -475,16 +483,17 @@ void scene_draw(struct scene *scene, uint32_t image, const struct moment *m) {
     localtime_r(&t.tv_sec, &d);
     int month_from_zero = d.tm_mon;
     struct bm_frame_and_draws f = {{d.tm_year + 1900, month_from_zero, d.tm_mday, d.tm_hour * 3600 + d.tm_min * 60 + d.tm_sec + t.tv_nsec * 1e-9f},
-                      .time = fmod(m->seconds, s->info.loop), .step = m->step, .rate = m->fps, .number = m->frame - s->first_frame};
+                      .time = fmod(m->seconds, s->info.loop), .step = m->step, .rate = m->fps, .number = m->frame - s->first_frame, .light = m->light};
     for (int i = 0; i < s->info.param_count; i++) {
         const struct param *p = &s->info.params[i];
         for (int k = 0; k < 3; k++)
-            if (p->type == PARAM_INT || p->type == PARAM_BOOL) f.params[i][k].i = p->value[k];
-            else f.params[i][k].f = p->value[k];
+            if (p->type == PARAM_INT || p->type == PARAM_BOOL) f.params[i][k].i = mixed_value(p, k, m->light);
+            else f.params[i][k].f = mixed_value(p, k, m->light);
     }
     for (int i = 0; i < s->passes.count; i++) {
         const struct pass *p = &s->passes.pass[i];
-        f.draw[i] = (VkDrawIndirectCommand){p->vertices, p->instances_param < 0 ? p->instances : s->info.params[p->instances_param].value[0], 0, 0};
+        uint32_t instances = p->instances_param < 0 ? p->instances : mixed_value(&s->info.params[p->instances_param], 0, m->light);
+        f.draw[i] = (VkDrawIndirectCommand){p->vertices, instances, 0, 0};
     }
     memcpy(s->frame_data + image * FRAME_STRIDE, &f, sizeof f);
 }
