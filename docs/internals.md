@@ -175,7 +175,7 @@ so this is where to look when something seems pointless. Each entry starts with 
 - `opened_scene_stops_the_desktop` tries both themes, because the desktop can change its theme at any time later.
 - `shares_of_the_loop`: authors divide a loop into whole numbers of cycles, so mistakes gather at its simple fractions.
 - `fastest_ms_with_still_passes_at`: the first draw is the longest, so the limit of `stops_the_desktop` belongs to it. The time
-  of a frame does not: on integrated graphics the `still` passes of `meadow` took longer than 50 ms, and `check` refused it.
+  of a frame does not: `still` passes that take longer than `SAFE_MS` once looked like the time of each frame.
 - `median_gpu_ms_at_full_clocks`: an idle GPU runs at a low clock, and needs some time under load to leave it.
 - `check` draws in a child process, because a bad shader can crash the driver inside of the process.
 

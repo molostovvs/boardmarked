@@ -1,5 +1,4 @@
 scenes_with_shaders_bin = [
-  'adder',
   'aurora',
   'black-hole',
   'cloud-sea',
@@ -23,7 +22,6 @@ scenes_with_shaders_bin = [
   'roads',
   'sand-figures',
   'saturn',
-  'shoreline',
   'silk',
   'snowfall',
   'solar-system',
