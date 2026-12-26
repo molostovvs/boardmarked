@@ -1,5 +1,6 @@
+const float HIDDEN_BY_THE_PLAIN = -0.45;
 const float DISK_HEIGHT = 0.42;
-const float DISK_RADIUS = 0.032, STAR_CELL = 82.0;
+const float DISK_RADIUS = 0.032, STAR_CELL = 82.0, VEILS_IN_A_TILE = 10.0;
 
 float smooth_noise(vec2 p) {
     ivec2 i = ivec2(floor(p)) + 1000;
@@ -18,18 +19,22 @@ float stars(vec2 pixel) {
 float veils(vec2 p) {
     float a = TAU * iTime / LOOP_SECONDS;
     vec2 q = vec2(p.x * 0.55, p.y * 2.6) + 1.2 * vec2(cos(a), 0.35 * sin(a));
-    return 0.55 * smooth_noise(q) + 0.30 * smooth_noise(q * 2.3 + 9.0) + 0.15 * smooth_noise(q * 5.1 + 31.0);
+    return texture(iChannel0, q / VEILS_IN_A_TILE).b;
 }
 
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     vec2 p = (2.0 * fragCoord - iResolution.xy) / iResolution.y;
+    if (p.y < HIDDEN_BY_THE_PLAIN) {
+        fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+    }
     float up = max(p.y - HORIZON, 0.0), cloud = smoothstep(0.35, 0.8, veils(p));
     vec3 zenith = mix(vec3(0.0130, 0.0185, 0.0320), vec3(0.868, 0.892, 0.908), iLight);
     vec3 low = mix(mist_color(p.x), vec3(0.968, 0.958, 0.932), iLight);
     vec3 color = mix(zenith, low, exp(-1.9 * up));
     vec2 to_disk = p - vec2(disk_across(), DISK_HEIGHT);
     float d = length(to_disk);
-    float disk = smoothstep(DISK_RADIUS + 0.007, DISK_RADIUS - 0.007, d) * (1.0 - 0.75 * cloud) * (0.82 + 0.3 * smooth_noise(to_disk * 55.0));
+    float disk = d > DISK_RADIUS + 0.007 ? 0.0 : smoothstep(DISK_RADIUS + 0.007, DISK_RADIUS - 0.007, d) * (1.0 - 0.75 * cloud) * (0.82 + 0.3 * smooth_noise(to_disk * 55.0));
     float halo = 0.35 * exp(-d * 6.0) + 0.25 * exp(-d * 1.9);
     vec3 disk_light = mix(vec3(0.52, 0.55, 0.57), vec3(0.075, 0.068, 0.050), iLight);
     color += disk_light * (disk + halo * mix(0.26, 0.65, iLight));

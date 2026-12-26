@@ -28,7 +28,15 @@ max = 1.5
 label = "Number of lit houses"
 
 [[pass]]
+target = "a"
+format = "rgba8"
+scale = 0.35
+still = true
+frag = "noise.frag"
+
+[[pass]]
 frag = "sky.frag"
+channels = [{ source = "a", wrap = "repeat" }]
 
 [[pass]]
 vert = "land.vert"
@@ -37,4 +45,4 @@ topology = "triangle-strip"
 vertices = 4
 instances = 16445
 blend = "over"
-channels = [{ source = "trees.png", filter = "mipmap", wrap = "clamp" }]
+channels = [{ source = "trees.png", filter = "mipmap", wrap = "clamp" }, { source = "a", wrap = "repeat" }]

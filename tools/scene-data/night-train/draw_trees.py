@@ -100,12 +100,13 @@ def spruce(seed, width, ragged):
     rng, sheet = np.random.default_rng(seed), Sheet()
     sheet.limb((0, 0), (0, 0.985), 0.0014)
     sheet.limb((0, 0), (0, 0.5), 0.0065)
+    sheet.limb((0, 0), (0, 0.8), 0.0045)
     height = 0.07
     while height < 0.965:
         whorl = rng.uniform(1.0 - ragged, 1.08)
         for side in (-1, 1):
             for _ in range(2):
-                reach = width * (1.0 - height) ** 1.02 * whorl * rng.uniform(0.78, 1.0) + 0.002
+                reach = width * (1.0 - height) ** 1.12 * whorl * rng.uniform(0.78, 1.0) + 0.002
                 start, droop = height + rng.uniform(-0.008, 0.008), rng.uniform(0.16, 0.42)
                 last = (0.0, start)
                 for t in np.linspace(0.08, 1.0, 14):
@@ -145,8 +146,8 @@ SPRITES = [
     lambda: spruce(23, 0.18, 0.5),
     lambda: spruce(29, 0.27, 0.4),
     lambda: tree(31, dome(17, 0.22, 0.95, 0.19, 13, 0.070, 0.05), points=1100, leaves=3.6, leaf=0.0040, trunk=0.007),
-    lambda: tree(37, dome(25, -0.42, 0.52, 0.42, 26, 0.080), stems=(-0.24, -0.09, 0.05, 0.21), points=1700, leaves=9, trunk=0.004),
-    lambda: tree(41, dome(28, -0.36, 0.38, 0.44, 26, 0.060), stems=(-0.3, -0.12, 0.1, 0.27), points=1500, leaves=6, trunk=0.003),
+    lambda: tree(37, dome(25, -0.42, 0.52, 0.36, 26, 0.080), stems=(-0.24, -0.09, 0.05, 0.21), points=1700, leaves=9, trunk=0.004),
+    lambda: tree(41, dome(28, -0.36, 0.38, 0.385, 26, 0.060), stems=(-0.3, -0.12, 0.1, 0.27), points=1500, leaves=6, trunk=0.003),
     lambda: tree(43, dome(33, -0.36, 0.64, 0.34, 22, 0.075), stems=(-0.12, 0.02, 0.15), points=1600, leaves=2.4, trunk=0.004),
     lambda: tree(47, dome(35, 0.08, 0.86, 0.38, 18, 0.09, -0.06), stems=(-0.05, 0.06), points=1700, leaves=11, trunk=0.010),
     lambda: tree(53, dome(41, 0.12, 0.96, 0.25, 14, 0.09, 0.04), points=1400, leaves=12, trunk=0.010),

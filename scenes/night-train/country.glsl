@@ -85,7 +85,7 @@ float distance_on_plain(float screen_height) { return -PLAIN * FOCAL_LENGTH / ma
 
 float height_on_screen(float meters_up, int layer) { return HORIZON + meters_up * screen_per_meter(layer); }
 
-vec3 ink() { return mix(vec3(0.0085, 0.0110, 0.0160), vec3(0.360, 0.405, 0.440), iLight); }
+vec3 ink() { return mix(vec3(0.0085, 0.0110, 0.0160), vec3(0.385, 0.428, 0.460), iLight); }
 
 float disk_across() { return 0.40 * aspect(); }
 

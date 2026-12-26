@@ -81,17 +81,14 @@ void tree(int i, int layer, bool behind_houses) {
     float chance = hash(s.seed + 1);
     float copse = smoothstep(0.66, 0.90, along_track(s.meters, layer >= WOODS ? 33.0 : 66.0, 100 + layer));
     if (chance > max(0.94 * dense, behind_houses ? 0.0 : 0.62 * copse)) return;
-    bool bush = hash(s.seed + 2) > 0.35 + 0.55 * dense || (layer >= WOODS && row == rows - 1 && hash(s.seed + 6) < 0.6);
+    bool bush = layer == EMBANKMENT || hash(s.seed + 2) > 0.35 + 0.55 * dense || (layer >= WOODS && row == rows - 1 && hash(s.seed + 6) < 0.6);
     int sprite = sprite_for(s.seed, s.meters, bush);
     bool fir = sprite >= 8 && sprite <= 10, poplar = sprite == 6 || sprite == 7;
     float tall = bush ? mix(4.0, 8.0, hash(s.seed + 3)) : mix(9.0, 18.0, hash(s.seed + 3)) * (0.72 + 0.34 * dense);
     if (fir) tall *= 1.18;
     if (poplar) tall = mix(17.0, 21.0, hash(s.seed + 3));
     if (layer == NEAR_TREES) tall *= 0.75;
-    if (layer == EMBANKMENT) {
-        sprite = 12 + int(3.0 * hash(s.seed + 21));
-        tall = mix(1.3, 3.0, hash(s.seed + 3));
-    }
+    if (layer == EMBANKMENT) tall = mix(1.3, 3.0, hash(s.seed + 3));
     float down = layer < FIELDS ? (float(row) + 0.7 * hash(s.seed + 5)) * (layer == VALLEY ? 6.0 : 13.0) : 0.0;
     float foot = max(ground(s.meters, layer) - down, PLAIN) - 0.3;
     if (layer >= WOODS) foot -= (float(row) - 0.5 * float(rows) + hash(s.seed + 5)) * 0.55;

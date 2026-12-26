@@ -7,11 +7,11 @@ layout(location = 0) out vec4 result;
 
 #include "kinds.glsl"
 
+const float MIST_TILE_WIDTH = 8.0, MEADOWS_IN_A_TILE = 10.0;
+
 float pixel_meters, across;
 
 float noise_on_track(vec2 meters, float cell) { return smooth_noise(meters / cell, int(round(TRACK_METERS / cell))); }
-
-float free_noise(vec2 p) { return smooth_noise(p + 4096.0, 1 << 20); }
 
 float flowing_noise(vec2 p, int rows_in_a_loop) {
     p.y += iTime / LOOP_SECONDS * float(rows_in_a_loop);
@@ -47,8 +47,8 @@ vec4 terrain(int layer) {
     float line = treeline(world.x, layer), down = line - place.y;
     float cover = below(line, place.y, 1.2 * pixel_meters);
     float cell = layer <= FAR_HILLS ? 440.0 : layer == HILLS ? 220.0 : 88.0;
-    float patches = noise_on_track(vec2(world.x + 1.5 * down, down * 3.5), cell) - 0.5, detail = noise_on_track(vec2(world.x, down * 3.0), 0.2 * cell) - 0.5;
-    vec3 meadow = ink() * mix(1.7, 1.12, iLight) * (1.0 + mix(0.9, 0.16, iLight) * (patches + 0.6 * detail));
+    float meadows = textureLod(iChannel1, vec2(world.x + 1.5 * down, 3.5 * down) / (MEADOWS_IN_A_TILE * cell), 0.0).g - 0.5;
+    vec3 meadow = ink() * mix(1.7, 1.12, iLight) * (1.0 + mix(0.9, 0.16, iLight) * 1.6 * meadows);
     vec3 color = layer <= HILLS ? ink() : mix(meadow, ink(), smoothstep(3.0, 0.0, down));
     return vec4(in_mist(color, place.y + world.y, layer), 1.0) * cover;
 }
@@ -56,6 +56,7 @@ vec4 terrain(int layer) {
 float moon_on_water(vec2 p, vec2 meters) {
     float down = HORIZON - p.y, wide = 0.05 + 0.30 * down;
     float d = (p.x - disk_across()) / wide;
+    if (abs(d) > 2.4) return 0.0;
     float x = p.x / (0.10 + down), y = log(down);
     float waves = 0.42 * flowing_noise(vec2(9.0 * x, 46.0 * y), 660) + 0.33 * flowing_noise(vec2(19.0 * x + 3.0 * y, 97.0 * y), 1200)
         + 0.25 * flowing_noise(vec2(37.0 * x - 5.0 * y, 190.0 * y), 1500);
@@ -88,7 +89,7 @@ vec4 ground_plane() {
     float texture = (broad - 0.5) + 0.7 * (middle - 0.5) * smoothstep(8.0, 3.0, moving) + 0.7 * (fine - 0.5) * smoothstep(1.2, 0.3, moving) * smoothstep(150.0, 50.0, away) + 0.7 * tufts;
     vec3 grass = mix(vec3(0.040, 0.050, 0.062), vec3(0.765, 0.788, 0.790), iLight) * (1.0 + mix(1.0, 0.20, iLight) * texture);
     grass *= 1.0 - mix(0.40, 0.05, iLight) * smoothstep(-14.0, 0.0, wet);
-    vec3 color = mix(grass, water(place, meters), smoothstep(-soft, soft, wet));
+    vec3 color = wet < -soft ? grass : mix(grass, water(place, meters), smoothstep(-soft, soft, wet));
     color = mix(color, mist_color(across), lying_mist);
     return vec4(color, 1.0) * smoothstep(0.0, 0.05, height_on_screen(PLAIN, VALLEY) - place.y);
 }
@@ -100,6 +101,7 @@ float coverage(vec2 meters, float bias) {
     vec2 uv = (vec2(cell % 3, 1 - cell / 3) + q) / vec2(3.0, 2.0);
     float pixels = 384.0 * SPRITE_HEIGHT * pixel_meters / trait.x;
     float standing_in_grass = smoothstep(SPRITE_GROUND, sprite >= 12 && sprite <= 14 ? 0.13 : 0.05, q.y);
+    standing_in_grass *= smoothstep(0.0, 0.06, min(q.x, 1.0 - q.x));
     return standing_in_grass * textureLod(iChannel0, uv, log2(max(pixels, 0.5)) + bias)[sprite / 6];
 }
 
@@ -225,10 +227,9 @@ vec4 wires(int layer) {
 }
 
 vec4 mist(int layer) {
-    float t = place.y * 0.5 + 0.5, y = place.y * 0.8 + float(layer) * 7.0;
-    float bend = noise_in_the_air(1.5, 0.0, y, layer, across);
-    float lumps = 0.50 * noise_in_the_air(2.0, bend, 1.6 * y, layer, across) + 0.32 * noise_in_the_air(5.1, 1.7 * bend, 3.4 * y, layer, across)
-        + 0.18 * noise_in_the_air(12.7, 2.5 * bend, 6.0 * y, layer, across);
+    float t = place.y * 0.5 + 0.5, k = screen_per_meter(layer), tiles = max(round(TRACK_METERS * k / MIST_TILE_WIDTH), 1.0);
+    float along = (train() + across / k) / TRACK_METERS * tiles + 0.25 * sin(TAU * iTime / LOOP_SECONDS);
+    float lumps = textureLod(iChannel1, vec2(along + 0.37 * float(layer), (layer == MOUNTAINS ? 0.25 : 0.08) * place.y + 0.29 * float(layer)), 0.0).r;
     float upper = 0.30 + 0.85 * lumps;
     float body = smoothstep(upper, upper - 0.45, t) * smoothstep(0.0, 0.25, t);
     float most = layer <= HILLS ? 0.42 : layer == HEDGES ? 0.24 : layer == MEADOWS ? 0.36 : 0.52;
