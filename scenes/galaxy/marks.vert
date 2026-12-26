@@ -17,7 +17,7 @@ const Stroke STROKES[24] = Stroke[](
     Stroke(vec2(0.04, 0.00), vec2(0.16, 0.50), vec2(0.24, 1.05)), Stroke(vec2(0.08, 0.25), vec2(0.32, 0.68), vec2(0.38, 0.40)), Stroke(vec2(0.38, 0.40), vec2(0.32, 0.06), vec2(0.50, 0.06)),
     Stroke(vec2(0.08, 0.90), vec2(0.62, 1.20), vec2(0.40, 0.70)), Stroke(vec2(0.40, 0.70), vec2(0.34, 0.56), vec2(0.18, 0.54)), Stroke(vec2(0.18, 0.54), vec2(0.86, 0.50), vec2(0.06, 0.06)));
 
-const int LETTERS = 11, STARS_IN_LOOPS = 2, TICKS = 2;
+const int LETTERS = 11, STARS_IN_LOOPS = 2;
 const int FIRST_STAR = 129, SECOND_STAR = 101, STAR_WITH_TICKS = 174;
 const Letter LETTER[LETTERS] = Letter[](
     Letter(N, 0.0, IN_CORNER), Letter(SMALL_O, 0.85, IN_CORNER), Letter(TWO, 1.75, IN_CORNER), Letter(FOUR, 2.45, IN_CORNER), Letter(ONE, 3.15, IN_CORNER), Letter(SEVEN, 3.60, IN_CORNER),

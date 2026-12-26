@@ -10,9 +10,7 @@ const float GAP = 2.214, GAP_HALF_WIDTH = 0.0115;
 const float MOON_RADIUS = 0.0088, WAVE_LENGTH = 0.050, WAVES_REACH = 0.17;
 const float FLOW_IN_LOOP = 24.0;
 
-const int SIZES = 6;
 const float SMALLEST_CELL = 0.0030, SIZE_STEP = 1.62, CELLS_IN_REACH = 98.0;
-const float REACH_OF_SMALLEST = SMALLEST_CELL * CELLS_IN_REACH;
 
 const vec3 PAPER = vec3(0.945, 0.920, 0.865);
 
