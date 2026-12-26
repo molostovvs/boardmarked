@@ -1,9 +1,10 @@
-const int STEPS = 28;
+const float PIXELS_OF_AN_EDGE = 3.0;
+const int STEPS = 48;
 const vec2 TOWN = vec2(-0.9, 6.2);
 
 vec3 cloud(vec4 surface, vec2 place) {
     float light = surface.y, open = smoothstep(-0.09, 0.07, surface.z);
-    vec3 night = param_color * mix(vec3(0.036, 0.049, 0.074), vec3(0.105, 0.130, 0.165), open) + param_color * light * mix(0.12, 0.74, open * open);
+    vec3 night = param_color * mix(vec3(0.036, 0.049, 0.074), vec3(0.105, 0.130, 0.165), open) + param_color * light * mix(0.12, 0.90, open * open);
     float from_town = length((place - TOWN) / vec2(1.0, 1.3));
     night += param_warmth * (0.14 * exp(-1.8 * from_town) + 0.34 * exp(-5.0 * from_town * from_town)) * (1.0 - 0.6 * open);
     vec3 morning = mix(mix(vec3(0.96), param_color, mix(0.62, 0.35, open)), mix(vec3(1.0, 0.985, 0.965), param_warmth, 0.12), light);
@@ -29,7 +30,8 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
             float entered = previous_inside < 0.0 ? inside / (inside - previous_inside) : 1.0;
             vec2 place = ray * mix(z, previous_z, entered);
             float density = min(0.5 * (max(previous_inside, 0.0) + inside) / SOFTNESS, 1.0);
-            float stays = exp(-DENSITY * density * entered * (z - previous_z));
+            float edge = PIXELS_OF_AN_EDGE * 2.0 / iResolution.y * z / FOCAL_LENGTH;
+            float stays = max(exp(-DENSITY * density * entered * (z - previous_z)), 1.0 - inside / edge);
             float weight = left * (1.0 - stays);
             sum += weight * mix(cloud(texture(iChannel0, map_of_ground(place)), place), far_color, haze(z));
             left *= stays;

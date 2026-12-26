@@ -21,7 +21,7 @@ float crags(vec2 p) {
 
 float couloir_below_the_saddle(vec2 place) {
     float aside = (place.x - SADDLE_DIRECTION * place.y) / 0.42;
-    return exp(-aside * aside) * smoothstep(4.2, 5.0, place.y) * smoothstep(8.0, 6.8, place.y);
+    return exp(-aside * aside) * smoothstep(4.2, 5.0, place.y) * (1.0 - smoothstep(6.8, 8.0, place.y));
 }
 
 vec2 ground_and_gully(vec2 place, Massif m) {

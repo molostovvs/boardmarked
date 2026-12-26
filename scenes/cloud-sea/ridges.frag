@@ -20,7 +20,7 @@ float clear_view(vec3 place) {
 }
 
 float fine_climb(vec3 place) {
-    vec2 q = (place.xz + vec2(0.4, 0.9) * place.y) * 34.0 / place.z * 3.0, lamp = TO_LIGHT * 0.35;
+    vec2 q = (place.xz + vec2(0.4, 0.9) * place.y) * 102.0 / place.z, lamp = TO_LIGHT * 0.35;
     float sum = 0.0;
     for (int i = 0; i < 3; i++) {
         sum += smooth_noise(q + lamp) - smooth_noise(q);
@@ -37,7 +37,7 @@ void main() {
     if (edge * clear < 0.002) discard;
 
     float climb = rock.x + 1.1 * fine_climb(place);
-    float lit = smoothstep(0.7, -2.4, climb) * (0.55 + 0.9 * rock.y), snow = smoothstep(1.3, 0.3, abs(climb)) * smoothstep(0.62, 0.30, rock.y) * smoothstep(-0.1, 0.9, place.y);
+    float lit = (1.0 - smoothstep(-2.4, 0.7, climb)) * (0.55 + 0.9 * rock.y), snow = (1.0 - smoothstep(0.3, 1.3, abs(climb))) * (1.0 - smoothstep(0.30, 0.62, rock.y)) * smoothstep(-0.1, 0.9, place.y);
     vec3 night = param_color * mix(vec3(0.016, 0.022, 0.034), vec3(0.15, 0.165, 0.19), lit) + param_color * snow * (0.045 + 0.95 * lit);
     vec3 morning = param_color * mix(0.70, 1.05, lit);
     morning = mix(morning, mix(mix(vec3(0.96), param_color, 0.55), mix(vec3(1.0), param_warmth, 0.25), lit), 0.8 * snow);
