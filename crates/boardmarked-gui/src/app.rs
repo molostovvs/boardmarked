@@ -2,10 +2,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use boardmarked::config::{OutputSettings, Selection};
+use boardmarked::config::{MAX_SPEED, OutputSettings, Selection};
 use boardmarked::ipc::{Output, Status};
 use boardmarked::scenes::{Broken, Param, ParamKind, ParamValue};
-use boardmarked::{Array, Config, Dirs, Error, Result, Scene, Value};
+use boardmarked::{Array, Config, Dirs, Error, Result, Scene, Theme, Value};
 use iced::keyboard::key::Named;
 use iced::keyboard::{self, Key};
 use iced::widget::image::Handle;
@@ -21,6 +21,9 @@ const MIN_TIME_BETWEEN_WRITES: Duration = Duration::from_millis(50);
 pub const OFFERED_PERIODS: [&str; 13] =
     ["0", "30s", "1m", "2m", "5m", "10m", "15m", "30m", "1h", "2h", "4h", "8h", "24h"];
 pub const PAUSES: [&str; 3] = ["covered", "fullscreen", "never"];
+const THEMES: [&str; 3] = ["auto", "dark", "light"];
+const SLOWEST_SPEED: f64 = 0.25;
+const STEPS_UNTIL_THE_SPEED_DOUBLES: f64 = 5.0;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Control {
@@ -49,6 +52,7 @@ pub enum Control {
     Every,
     Order,
     PauseWhen,
+    Theme,
     Follow,
 }
 
@@ -76,15 +80,17 @@ pub enum Message {
     Disk(Disk),
     Written { disk: Disk, failure: Option<Error> },
     Daemon(Option<Status>),
+    Desktop(Theme),
     Answer(Result<Status>),
     Failed(String),
-    Picture(String, Picture),
+    Picture(String, Theme, Picture),
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Effect {
     Write(Edits),
     WakeAfter(Duration),
+    DrawPictures(Theme),
     Request(String),
     StartDaemon,
     Open(String),
@@ -141,6 +147,8 @@ pub struct App {
     closing: bool,
 
     pub daemon: Option<Status>,
+    desktop_theme: Theme,
+    pub theme: Theme,
     pub starting: bool,
     pub problem: Option<String>,
     pub pictures: HashMap<String, Picture>,
@@ -180,6 +188,8 @@ impl App {
             request_after_write: None,
             closing: false,
             daemon: None,
+            desktop_theme: Theme::default(),
+            theme: Theme::default(),
             starting: false,
             problem: None,
             pictures: HashMap::new(),
@@ -212,9 +222,23 @@ impl App {
             (name, MonitorSettings { settings, members })
         };
         self.resolved = names.map(resolve).collect();
+        let theme_of_the_daemon = self.daemon.as_ref().map(|status| status.theme);
+        self.theme = self.config.theme().or(theme_of_the_daemon).unwrap_or(self.desktop_theme);
     }
 
     pub fn update(&mut self, message: Message, now: Instant) -> Vec<Effect> {
+        let theme = self.theme;
+        let mut effects = self.take(message, now);
+        if self.theme != theme {
+            self.unfinished_color = None;
+            self.follow_open_color();
+            self.scale_pictures();
+            effects.push(Effect::DrawPictures(self.theme));
+        }
+        effects
+    }
+
+    fn take(&mut self, message: Message, now: Instant) -> Vec<Effect> {
         use Message::{Key, Press, Reset, Slide, Typed};
         match message {
             Key(keyboard::Event::KeyPressed { .. }) | Typed(..) => self.focus_is_visible = true,
@@ -248,6 +272,10 @@ impl App {
             Message::Disk(disk) => self.take_disk(disk),
             Message::Written { disk, failure } => return self.written(disk, failure, now),
             Message::Daemon(status) => self.take_status(status),
+            Message::Desktop(theme) => {
+                self.desktop_theme = theme;
+                self.resolve();
+            }
             Message::Answer(Ok(status)) => self.take_status(Some(status)),
             Message::Answer(Err(Error::NotRunning)) => {
                 self.take_status(None);
@@ -261,7 +289,8 @@ impl App {
                 self.starting = false;
                 self.problem = Some(error);
             }
-            Message::Picture(id, picture) => {
+            Message::Picture(_, theme, _) if theme != self.theme => {}
+            Message::Picture(id, _, picture) => {
                 self.grid_pictures.remove(&id);
                 self.pictures.insert(id, picture);
                 self.scale_pictures();
@@ -578,7 +607,7 @@ impl App {
     fn dial_param(&self, name: &str) -> Option<(&Param, ParamValue)> {
         let scene = self.scene()?;
         let param = scene.params.iter().find(|param| param.name == name)?;
-        let value = self.config.scene_settings(None, scene).params.remove(name)?;
+        let value = self.config.scene_settings(None, scene).params_in(self.theme).remove(name)?;
         Some((param, value))
     }
 
@@ -607,8 +636,7 @@ impl App {
                 Dial { min: 0.0, max: most.max(value), step: 1.0, value }
             }
             Control::Speed => {
-                let value = running?.speed;
-                Dial { min: 0.0, max: 4f64.max(value), step: 0.05, value }
+                Dial { min: 0.0, max: position_of_speed(MAX_SPEED), step: 1.0, value: position_of_speed(self.speed()?) }
             }
             Control::Scale => Dial { min: 0.1, max: 1.0, step: 0.05, value: running?.scale },
             Control::Enabled => choice(settings.enabled.into(), 2),
@@ -626,14 +654,30 @@ impl App {
             ),
             Control::Order => choice(settings.shuffle.into(), 2),
             Control::PauseWhen => choice(settings.pause as usize, PAUSES.len()),
+            Control::Theme => choice(self.config.theme().map_or(0, |theme| 1 + theme as usize), THEMES.len()),
             _ => return None,
         })
+    }
+
+    pub fn speed(&self) -> Option<f64> {
+        Some(self.config.scene_settings(None, self.scene()?).speed)
+    }
+
+    pub fn has_two_values(&self, control: &Control) -> bool {
+        match control {
+            Control::Param(name) => self.dial_param(name).is_some_and(|(param, _)| param.light.is_some()),
+            _ => false,
+        }
     }
 
     fn scene_key(&self, control: &Control) -> Option<String> {
         let scene = &self.scene()?.id;
         Some(match control {
-            Control::Param(name) => format!("scenes.{scene}.params.{}", quoted(name)),
+            Control::Param(name) => {
+                let own_value = self.theme == Theme::Light && self.has_two_values(control);
+                let table = if own_value { "light_params" } else { "params" };
+                format!("scenes.{scene}.{table}.{}", quoted(name))
+            }
             Control::HsvChannel(_) => return self.scene_key(&Control::Param(self.open_color.as_ref()?.0.clone())),
             Control::Fps => {
                 let own = format!("outputs.{}.fps", quoted(self.output_name()));
@@ -685,6 +729,7 @@ impl App {
             Control::Every => self.edits_for_chosen_monitors("every", OFFERED_PERIODS[index].into()),
             Control::Order => self.edits_for_chosen_monitors("shuffle", (index == 1).to_string()),
             Control::PauseWhen => self.edits_for_chosen_monitors("pause", PAUSES[index].into()),
+            Control::Theme => vec![("theme".into(), Some(THEMES[index].into()))],
             _ => {
                 let Some(key) = self.scene_key(control) else { return Vec::new() };
                 let value = match control {
@@ -696,6 +741,7 @@ impl App {
                         hsv.0[*channel] = value;
                         hsv.to_hex()
                     }
+                    Control::Speed => decimal(speed_at(value), 0.01),
                     _ if value == dial.min || value == dial.max => value.to_string(),
                     _ => decimal(value, dial.step),
                 };
@@ -725,8 +771,7 @@ impl App {
         let Some(scene) = self.scene().map(|scene| scene.id.clone()) else { return Vec::new() };
         let settings = self.config.to_json()["scenes"][&scene].clone();
         let is_empty = |table: &serde_json::Value| table.as_object().is_some_and(|table| table.is_empty());
-        let has_one_key = settings.as_object().is_some_and(|table| table.len() == 1);
-        match is_empty(&settings) || (has_one_key && is_empty(&settings["params"])) {
+        match settings.as_object().is_some_and(|table| table.values().all(is_empty)) {
             true => self.edit([(format!("scenes.{scene}"), None)], now),
             false => Vec::new(),
         }
@@ -812,6 +857,9 @@ impl App {
                 list.extend([Every, Order]);
             }
             list.push(PauseWhen);
+            if self.monitor.is_none() {
+                list.push(Theme);
+            }
             if self.is_monitor_changed() {
                 list.push(Follow);
             }
@@ -902,7 +950,7 @@ impl App {
                 }
                 _ => return self.next_option(&control, 1.0, now),
             },
-            Enabled | Order | Show | PauseWhen => return self.next_option(&control, 1.0, now),
+            Enabled | Order | Show | PauseWhen | Theme => return self.next_option(&control, 1.0, now),
             _ => {}
         }
         Vec::new()
@@ -1090,6 +1138,23 @@ fn quoted(name: &str) -> String {
     if bare { name.into() } else { Value::from(name).to_string() }
 }
 
+fn speed_at(position: f64) -> f64 {
+    if position < 1.0 {
+        return position * SLOWEST_SPEED;
+    }
+    let doubled = (position - 1.0) / STEPS_UNTIL_THE_SPEED_DOUBLES;
+    SLOWEST_SPEED * doubled.floor().exp2() * (1.0 + doubled.fract())
+}
+
+pub fn position_of_speed(speed: f64) -> f64 {
+    let times_the_slowest = speed / SLOWEST_SPEED;
+    if times_the_slowest < 1.0 {
+        return times_the_slowest;
+    }
+    let doubled = times_the_slowest.log2().floor();
+    1.0 + STEPS_UNTIL_THE_SPEED_DOUBLES * (doubled + times_the_slowest / doubled.exp2() - 1.0)
+}
+
 fn nearest_multiple(value: f64, step: f64) -> f64 {
     (value / step).round() * step
 }
@@ -1115,12 +1180,12 @@ pub fn decimal(value: f64, step: f64) -> String {
     }
 }
 
-pub fn seconds(period: &str) -> u32 {
+pub fn seconds(period: &str) -> u64 {
     let (number, unit) = period.split_at(period.len() - 1);
     match unit {
         "s" => number.parse().unwrap_or(0),
-        "m" => number.parse::<u32>().unwrap_or(0) * 60,
-        "h" => number.parse::<u32>().unwrap_or(0) * 3600,
+        "m" => number.parse::<u64>().unwrap_or(0) * 60,
+        "h" => number.parse::<u64>().unwrap_or(0) * 3600,
         _ => 0,
     }
 }

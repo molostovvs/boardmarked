@@ -5,7 +5,7 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 
 use boardmarked::config::{Pause, Selection};
 use boardmarked::scenes::ParamValue;
-use boardmarked::{Config, scenes};
+use boardmarked::{Config, Theme, scenes};
 use common::Home;
 
 const FILE: &str = r##"# My wallpaper
@@ -121,6 +121,15 @@ fn values_outside_the_document_are_refused() {
         assert!(refusal(&home, "every", not_a_time).contains("90s"), "{not_a_time}");
     }
     assert!(refusal(&home, "pause", "sometimes").contains("fullscreen"));
+    assert_eq!(refusal(&home, "scenes.orbits.speed", 16.5), "scenes.orbits.speed: use a number from 0 to 16");
+    assert_eq!(refusal(&home, "theme", "blue"), "theme: use \"auto\", \"dark\" or \"light\"");
+    assert!(refusal(&home, "outputs.DP-1.theme", "dark").contains("unknown key"));
+    assert!(refusal(&home, "scenes.orbits.light_params.color", "blue").contains("#rrggbb"));
+    assert_eq!(
+        refusal(&home, "scenes.orbits.light_params.count", 5),
+        "\"count\" has one value for both themes: use scenes.orbits.params.count"
+    );
+    assert!(refusal(&home, "scenes.orbits.light_params.size", 1).contains("only: color, count, a"));
     assert!(refusal(&home, "scene", "missing").contains("boardmarked list"));
     assert!(refusal(&home, "scene", "../terrain").contains("not a scene id"));
     assert!(refusal(&home, "sceen", "terrain").contains("unknown key"));
@@ -285,4 +294,49 @@ fn a_number_without_limits_has_those_of_the_daemon() {
     );
     assert!(refusal(&home, "scenes.free.params.x", 2e30).contains("use a number"));
     edit(&home, |config| config.set("scenes.free.params.n", 16777216).unwrap());
+}
+
+#[test]
+fn a_parameter_can_have_a_value_for_each_theme() {
+    let home = Home::new("two_values");
+    let text = edit(&home, |config| {
+        config.set("scenes.orbits.speed", 16).unwrap();
+        config.set("scenes.orbits.params.count", 5).unwrap();
+        config.set("scenes.orbits.light_params.color", "#112233").unwrap();
+    });
+    assert!(text.contains("[scenes.orbits.light_params]\ncolor = \"#112233\"\n"), "{text}");
+    let config = Config::load(&home.dirs).unwrap();
+    let orbits = scenes::find(&home.dirs, "orbits").unwrap();
+    let settings = config.scene_settings(None, &orbits);
+    let color = |theme| match &settings.params_in(theme)["color"] {
+        ParamValue::Color(color) => color.clone(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!((color(Theme::Dark).as_str(), color(Theme::Light).as_str()), ("#7aa2f7", "#112233"));
+    assert_eq!(settings.params_in(Theme::Light)["count"], ParamValue::Int(5));
+    assert_eq!(settings.light_params.len(), 1);
+
+    let mut config = config;
+    config.unset("scenes.orbits.light_params.color").unwrap();
+    let value = config.get("scenes.orbits.light_params.color").unwrap().unwrap();
+    assert_eq!(value.as_str(), Some("#2e4a8f"), "the default for the light theme");
+}
+
+#[test]
+fn the_theme_follows_the_desktop_unless_the_file_names_one() {
+    let home = Home::new("theme");
+    let mut config = Config::load(&home.dirs).unwrap();
+    assert_eq!((config.theme(), config.get("theme").unwrap().unwrap().as_str()), (None, Some("auto")));
+    for (word, theme) in [("light", Some(Theme::Light)), ("dark", Some(Theme::Dark)), ("auto", None)] {
+        config.set("theme", word).unwrap();
+        assert_eq!(config.theme(), theme);
+    }
+}
+
+#[test]
+fn a_time_has_up_to_nine_digits_with_every_unit() {
+    let home = Home::new("long_time");
+    let mut config = Config::load(&home.dirs).unwrap();
+    config.set("every", "999999999h").unwrap();
+    assert_eq!(config.output("DP-1").every, 999_999_999 * 3600);
 }

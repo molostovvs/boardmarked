@@ -29,6 +29,7 @@ frag = "image.frag"
 [params.color]
 type = "color"
 default = "#7aa2f7"
+light = "#2e4a8f"
 label = "Line color"
 [params.count]
 type = "int"

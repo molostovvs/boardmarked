@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use std::{env, fs};
 
 use boardmarked::render::{self, Preview};
-use boardmarked::{Error, Result, Scene, files};
+use boardmarked::{Error, Result, Scene, Theme, files};
 use iced::widget::image::Handle;
 
 use crate::disk;
@@ -77,60 +77,111 @@ pub fn base_dir(variable: &str, in_home: &str) -> PathBuf {
     env::var_os(variable).map(PathBuf::from).filter(|dir| dir.is_absolute()).unwrap_or_else(home)
 }
 
-pub fn draw_missing(scenes: &Receiver<Vec<Scene>>, cache: &Path, mut done: impl FnMut(String, Picture)) {
+pub enum Wanted {
+    Scenes(Vec<Scene>),
+    Theme(Theme),
+}
+
+pub fn draw_missing(
+    wanted: &Receiver<Wanted>,
+    cache: &Path,
+    mut theme: Theme,
+    mut done: impl FnMut(String, Theme, Picture),
+) {
     let mut known: HashMap<String, u64> = HashMap::new();
-    let mut next = scenes.recv().ok();
-    while let Some(list) = next.take() {
-        known.retain(|id, _| list.iter().any(|scene| scene.id == *id));
+    let mut scenes = Vec::new();
+    let mut next = wanted.recv().ok();
+    while let Some(change) = next.take() {
+        match change {
+            Wanted::Scenes(list) => scenes = list,
+            Wanted::Theme(other) if other == theme => {}
+            Wanted::Theme(other) => {
+                theme = other;
+                known.clear();
+            }
+        }
+        known.retain(|id, _| scenes.iter().any(|scene| scene.id == *id));
         let mut missing = Vec::new();
-        for scene in list {
+        for scene in &scenes {
             let fingerprint = disk::fingerprint(&scene.dir);
             if known.get(&scene.id) == Some(&fingerprint) {
                 continue;
             }
-            let entry = CacheEntry::new(cache, &scene, fingerprint);
+            let entry = CacheEntry::new(cache, scene, theme, fingerprint);
             match entry.read() {
                 Some(picture) => {
                     known.insert(scene.id.clone(), fingerprint);
-                    done(scene.id, picture);
+                    done(scene.id.clone(), theme, picture);
                 }
-                None => missing.push((scene, fingerprint, entry)),
+                None => {
+                    if let Some(old) = old_picture(cache, scene, theme) {
+                        done(scene.id.clone(), theme, old);
+                    }
+                    missing.push((scene, fingerprint, entry));
+                }
             }
         }
         for (scene, fingerprint, entry) in missing {
-            if let Ok(newer) = scenes.try_recv() {
+            if let Ok(newer) = wanted.try_recv() {
                 next = Some(newer);
                 break;
             }
             known.insert(scene.id.clone(), fingerprint);
             let begun = Instant::now();
-            let picture = draw(&scene).unwrap_or_else(|error| Picture::Failed(error.to_string()));
+            let picture = draw(scene, theme).unwrap_or_else(|error| Picture::Failed(error.to_string()));
             entry.write(&picture, begun.elapsed());
-            done(scene.id.clone(), picture);
+            done(scene.id.clone(), theme, picture);
         }
         if next.is_none() {
-            next = scenes.recv().ok();
+            next = wanted.recv().ok();
         }
     }
 }
 
+fn name_in_cache(scene: &Scene, theme: Theme) -> String {
+    match theme {
+        Theme::Dark => scene.id.clone(),
+        Theme::Light => format!("{}.light", scene.id),
+    }
+}
+
+fn files_of(cache: &Path, scene_in_theme: &str) -> Vec<PathBuf> {
+    let ours = |entry: &fs::DirEntry| {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let is_picture = name.ends_with(".png") || name.ends_with(".failed");
+        is_picture && name.rsplit_once('-').is_some_and(|(before, _)| before == scene_in_theme)
+    };
+    fs::read_dir(cache).into_iter().flatten().flatten().filter(ours).map(|entry| entry.path()).collect()
+}
+
+fn old_picture(cache: &Path, scene: &Scene, theme: Theme) -> Option<Picture> {
+    let other = if theme == Theme::Dark { Theme::Light } else { Theme::Dark };
+    let files = [theme, other].into_iter().flat_map(|theme| files_of(cache, &name_in_cache(scene, theme)));
+    files.into_iter().find_map(|file| read_picture(&file))
+}
+
+fn read_picture(file: &Path) -> Option<Picture> {
+    match decode(&fs::read(file).ok()?) {
+        Ok((SIZE, pixels)) => Some(Picture::ReadyRgb(pixels)),
+        _ => None,
+    }
+}
+
 struct CacheEntry {
-    scene: String,
+    scene_in_theme: String,
     picture: PathBuf,
     failure: PathBuf,
 }
 
 impl CacheEntry {
-    fn new(cache: &Path, scene: &Scene, fingerprint: u64) -> Self {
-        let file = |end| cache.join(format!("{}-{fingerprint:016x}.{end}", scene.id));
-        CacheEntry { scene: scene.id.clone(), picture: file("png"), failure: file("failed") }
+    fn new(cache: &Path, scene: &Scene, theme: Theme, fingerprint: u64) -> Self {
+        let scene_in_theme = name_in_cache(scene, theme);
+        let file = |end| cache.join(format!("{scene_in_theme}-{fingerprint:016x}.{end}"));
+        CacheEntry { picture: file("png"), failure: file("failed"), scene_in_theme }
     }
 
     fn read(&self) -> Option<Picture> {
-        if let Some((SIZE, pixels)) = fs::read(&self.picture).ok().and_then(|png| decode(&png).ok()) {
-            return Some(Picture::ReadyRgb(pixels));
-        }
-        fs::read_to_string(&self.failure).ok().map(Picture::Failed)
+        read_picture(&self.picture).or_else(|| fs::read_to_string(&self.failure).ok().map(Picture::Failed))
     }
 
     fn write(&self, picture: &Picture, spent: Duration) {
@@ -143,19 +194,17 @@ impl CacheEntry {
     }
 
     fn remove_older(&self) {
-        for old in self.picture.parent().and_then(|cache| fs::read_dir(cache).ok()).into_iter().flatten().flatten() {
-            let name = old.file_name().to_string_lossy().into_owned();
-            let ours = |end: &str| end.ends_with(".png") || end.ends_with(".failed");
-            if name.rsplit_once('-').is_some_and(|(id, end)| id == self.scene && ours(end)) {
-                let _ = fs::remove_file(old.path());
-            }
+        let cache = self.picture.parent().unwrap_or(Path::new("."));
+        for old in files_of(cache, &self.scene_in_theme) {
+            let _ = fs::remove_file(old);
         }
     }
 }
 
-fn draw(scene: &Scene) -> Result<Picture> {
+fn draw(scene: &Scene, theme: Theme) -> Result<Picture> {
     let size = (SIZE.0 * SUPERSAMPLING, SIZE.1 * SUPERSAMPLING);
-    let image = render::frame(scene, &Preview { size, seconds: PREVIEW_SECONDS, scale: 1.0, params: &[] })?;
+    let image =
+        render::frame(scene, &Preview { theme, speed: 1.0, size, seconds: PREVIEW_SECONDS, scale: 1.0, params: &[] })?;
     if (image.width, image.height) != size {
         return Err(Error::new("the picture has the wrong size"));
     }
@@ -216,7 +265,8 @@ mod tests {
             socket: root.join("socket"),
         };
         let scene = boardmarked::scenes::create(&dirs, "slow-one", None).unwrap();
-        let (entry, after_a_change) = (CacheEntry::new(&root, &scene, 1), CacheEntry::new(&root, &scene, 2));
+        let (entry, after_a_change) =
+            (CacheEntry::new(&root, &scene, Theme::Dark, 1), CacheEntry::new(&root, &scene, Theme::Dark, 2));
         let failed = Picture::Failed("too slow".into());
         entry.write(&failed, Duration::from_millis(100));
         assert!(entry.read().is_none());
@@ -242,5 +292,63 @@ mod tests {
         let Handle::Rgba { pixels, .. } = scale(&halves, (100, 56)) else { panic!("pixels") };
         let sum: u32 = pixels.as_chunks::<4>().0.iter().map(|pixel| u32::from(pixel[0])).sum();
         assert_eq!((sum as f32 / 5600.0).round(), 128.0);
+    }
+
+    #[test]
+    fn each_theme_has_pictures_of_its_own_in_the_cache() {
+        let root = env::temp_dir().join(format!("boardmarked-themes-{}", std::process::id()));
+        let dirs = boardmarked::Dirs {
+            config: root.join("config.toml"),
+            user_scenes: root.join("scenes"),
+            system_scenes: root.join("system"),
+            socket: root.join("socket"),
+        };
+        let scene = boardmarked::scenes::create(&dirs, "glow", None).unwrap();
+        let fingerprint = disk::fingerprint(&scene.dir);
+        for (theme, value) in [(Theme::Dark, 1), (Theme::Light, 2)] {
+            let pixels = vec![value; (SIZE.0 * SIZE.1 * 3) as usize];
+            CacheEntry::new(&root, &scene, theme, fingerprint).write(&Picture::ReadyRgb(pixels), Duration::ZERO);
+        }
+        let (sender, wanted) = std::sync::mpsc::channel();
+        sender.send(Wanted::Scenes(vec![scene])).unwrap();
+        sender.send(Wanted::Theme(Theme::Light)).unwrap();
+        sender.send(Wanted::Theme(Theme::Light)).unwrap();
+        sender.send(Wanted::Theme(Theme::Dark)).unwrap();
+        drop(sender);
+        let mut seen = Vec::new();
+        draw_missing(&wanted, &root, Theme::Dark, |_, theme, picture| match picture {
+            Picture::ReadyRgb(pixels) => seen.push((theme, pixels[0])),
+            Picture::Failed(error) => panic!("{error}"),
+        });
+        assert_eq!(seen, [(Theme::Dark, 1), (Theme::Light, 2), (Theme::Dark, 1)]);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn an_old_picture_stands_in_until_the_new_one_is_drawn() {
+        let root = env::temp_dir().join(format!("boardmarked-old-pictures-{}", std::process::id()));
+        let dirs = boardmarked::Dirs {
+            config: root.join("config.toml"),
+            user_scenes: root.join("scenes"),
+            system_scenes: root.join("system"),
+            socket: root.join("socket"),
+        };
+        let scenes = ["glow", "glow-two"].map(|id| boardmarked::scenes::create(&dirs, id, None).unwrap());
+        let before_the_update = 1;
+        let write = |scene, theme, value| {
+            let pixels = vec![value; (SIZE.0 * SIZE.1 * 3) as usize];
+            CacheEntry::new(&root, scene, theme, before_the_update).write(&Picture::ReadyRgb(pixels), Duration::ZERO);
+        };
+        let shown = |scene, theme| match old_picture(&root, scene, theme) {
+            Some(Picture::ReadyRgb(pixels)) => Some(pixels[0]),
+            _ => None,
+        };
+        write(&scenes[1], Theme::Dark, 9);
+        assert_eq!(shown(&scenes[0], Theme::Light), None, "the picture belongs to another scene");
+        write(&scenes[0], Theme::Dark, 1);
+        assert_eq!(shown(&scenes[0], Theme::Light), Some(1), "better than an empty card");
+        write(&scenes[0], Theme::Light, 2);
+        assert_eq!((shown(&scenes[0], Theme::Light), shown(&scenes[0], Theme::Dark)), (Some(2), Some(1)));
+        fs::remove_dir_all(root).unwrap();
     }
 }

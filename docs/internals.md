@@ -164,6 +164,12 @@ so this is where to look when something seems pointless. Each entry starts with 
   and rougher than one that already has the right size.
 - `Effect::MeasureWindow`: after a change of the scale, iced 0.14 converts the size in `Resized` by the scale from before.
   Only a question for the size gets the right one.
+- `desktop::follow` speaks D-Bus itself. The feature `linux-theme-detection` of iced does the same with 37 more crates and an
+  executor of its own. The method `Read` of the portal is older than `ReadOne` and puts the answer into two variants, so
+  `number_in_a_variant` looks for the inner one.
+- `LONGEST_WAIT_FOR_THE_THEME`: the portal answers within a few ms, so the first picture has the right theme already. The first
+  question of a session may have to start the portal, and the window does not wait for that.
+- `graphics_cards`: the times of the scenes were measured on the cards that are named there, so another card makes them void.
 - `OneThread`: the thread pool of iced starts one thread for each core, for the few streams that this window has.
 - `started_once`: iced asks for a start function that could run again, but calls it once.
 - `only_settings` in `hypr_cover`: Hyprland tells for a workspace only the title of its last window, so the title of the
