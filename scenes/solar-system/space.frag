@@ -7,6 +7,8 @@ vec2 from_sun_to_picture() {
     return vec2(p.x * iResolution.y / iResolution.x, p.y) * 0.5 + 0.5;
 }
 
+const float END_OF_CORONA = 6.0;
+
 float grain(vec2 pixel) {
     vec3 p = fract(pixel.xyx * 0.1031);
     p += dot(p, p.yzx + 33.33);
@@ -23,7 +25,8 @@ float corona(float above, float angle) {
 
 vec3 night(float d, float milky_way) {
     float above = max(d - 0.94 * sun_radius, 0.0) / sun_radius, angle = atan(from_sun.y, from_sun.x);
-    vec3 glow = vec3(0.66, 0.47, 0.30) * exp(-above / 0.16) + vec3(0.250, 0.185, 0.128) * corona(above, angle) * exp(-above / 0.80)
+    float streams = above < END_OF_CORONA ? corona(above, angle) * exp(-above / 0.80) : 0.0;
+    vec3 glow = vec3(0.66, 0.47, 0.30) * exp(-above / 0.16) + vec3(0.250, 0.185, 0.128) * streams
         + vec3(0.085, 0.066, 0.050) * exp(-above / 3.6);
     return vec3(0.010, 0.012, 0.017) + vec3(0.150, 0.146, 0.150) * milky_way + param_sun * glow;
 }
@@ -44,6 +47,8 @@ void main() {
     float d = length(from_sun);
     vec2 uv = from_sun_to_picture();
     float milky_way = texture(iChannel0, uv).r;
-    vec3 c = mix(night(d, milky_way), paper(d, milky_way), iLight);
+    vec3 c = vec3(0.0);
+    if (iLight < 1.0) c += (1.0 - iLight) * night(d, milky_way);
+    if (iLight > 0.0) c += iLight * paper(d, milky_way);
     color = vec4(c + grain(gl_FragCoord.xy) * 1.5 / 255.0, 1.0);
 }
