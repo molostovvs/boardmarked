@@ -27,7 +27,12 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
         float y = HIGHEST - step_height * float(i), z = (CAMERA_HEIGHT - y) / down;
         float inside = texture(iChannel0, map_of_ground(ray * z)).x - y;
         if (inside > 0.0) {
-            float entered = previous_inside < 0.0 ? inside / (inside - previous_inside) : 1.0;
+            float entered = 1.0;
+            if (previous_inside < 0.0) {
+                entered = inside / (inside - previous_inside);
+                float between = texture(iChannel0, map_of_ground(ray * mix(z, previous_z, entered))).x - (y + step_height * entered);
+                entered = between > 0.0 ? mix(entered, 1.0, between / (between - previous_inside)) : entered * inside / (inside - between);
+            }
             vec2 place = ray * mix(z, previous_z, entered);
             float density = min(0.5 * (max(previous_inside, 0.0) + inside) / SOFTNESS, 1.0);
             float edge = PIXELS_OF_AN_EDGE * 2.0 / iResolution.y * z / FOCAL_LENGTH;
