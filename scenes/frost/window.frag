@@ -31,9 +31,14 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     film += 0.55 * exp(-min(edge.x, edge.y) / 0.055) * (0.4 + value_noise(p * 9.0)) * (1.0 - film);
     float hoar = random(uint(fragCoord.x * 720.0 / iResolution.y) * 8192u + uint(fragCoord.y * 720.0 / iResolution.y));
     film *= 0.72 + 0.56 * hoar * hoar;
-    vec3 night = night_outside(p), glow = lamps(p);
-    night += glow * (1.0 - 0.45 * film) + param_color * film * (0.125 + 0.7 * glow);
-    vec3 day = PAPER - vec3(0.030, 0.022, 0.012) * smoothstep(0.6, -1.0, p.y);
-    day = mix(day, param_color, 0.20 * film);
-    fragColor = vec4(mix(night, day, iLight) + grain(fragCoord) * 1.5 / 255.0, 1.0);
+    vec3 color = vec3(0.0);
+    if (iLight < 1.0) {
+        vec3 glow = lamps(p);
+        color += (1.0 - iLight) * (night_outside(p) + glow * (1.0 - 0.45 * film) + param_color * film * (0.125 + 0.7 * glow));
+    }
+    if (iLight > 0.0) {
+        vec3 day = PAPER - vec3(0.030, 0.022, 0.012) * smoothstep(0.6, -1.0, p.y);
+        color += iLight * mix(day, param_color, 0.20 * film);
+    }
+    fragColor = vec4(color + grain(fragCoord) * 1.5 / 255.0, 1.0);
 }
