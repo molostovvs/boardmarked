@@ -17,7 +17,7 @@ label = "Color of the light"
 type = "float"
 default = 1.0
 min = 0.3
-max = 1.6
+max = 1.5
 label = "Height of the swell"
 
 [params.glitter]
@@ -30,8 +30,8 @@ label = "Amount of glitter"
 [params.moon]
 type = "float"
 default = 0.3
-min = -1.0
-max = 1.0
+min = -0.8
+max = 0.8
 label = "Place of the moon, from left to right"
 
 [[pass]]

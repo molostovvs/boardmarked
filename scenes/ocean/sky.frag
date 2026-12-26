@@ -22,9 +22,9 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     float near_moon = max(dot(direction, moon), 0.0);
     near_moon = pow(near_moon, 10.0);
     float clear_sky = smoothstep(0.03, 0.20, up);
-    vec3 clouds_at_night = light * 0.55 + moonlight() * vec3(0.80, 0.95, 1.12) * 0.050 * near_moon;
+    vec3 clouds_at_night = light * 0.55 + moonlight() * vec3(0.80, 0.95, 1.12) * 0.085 * near_moon;
     vec3 clouds_in_the_morning = vec3(0.10, 0.10, 0.095);
     light += cloud * clear_sky * mix(clouds_at_night, clouds_in_the_morning, iLight);
-    light += (1.0 - iLight) * 0.20 * stars(fragCoord * 1440.0 / iResolution.y) * (1.0 - cloud) * smoothstep(0.06, 0.25, up);
+    light += (1.0 - iLight) * 0.30 * stars(fragCoord * 1440.0 / iResolution.y) * (1.0 - cloud) * smoothstep(0.06, 0.25, up);
     fragColor = vec4(to_screen(light) + grain(fragCoord) * 1.5 / 255.0, 1.0);
 }
