@@ -3,7 +3,8 @@ use boardmarked::scenes::ParamValue;
 use iced::advanced::text::{Paragraph as _, Text};
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::{
-    Id, button, column, container, hover, image, mouse_area, row, scrollable, slider, space, stack, text, text_input,
+    Id, button, column, container, hover, image, mouse_area, row, scrollable, sensor, slider, space, stack, text,
+    text_input,
 };
 use iced::{Color, Element, Fill, FillPortion, Length, Padding, Pixels, Shrink, Size, mouse};
 
@@ -37,7 +38,7 @@ type Piece<'a> = Element<'a, Message>;
 
 pub fn view(app: &App) -> Piece<'_> {
     crisp::set_scale(app.scale);
-    Crisp(page(app)).into()
+    sensor(Crisp(page(app))).on_show(Message::Shown).into()
 }
 
 fn page(app: &App) -> Piece<'_> {
