@@ -38,6 +38,7 @@ tests are skipped. A new test function there also goes into `cases` in `tests/me
 `meson test -C build --suite gpu` runs the tests for the real GPU and the live desktop, `--benchmark --suite gpu` the
 measurements. `meson setup build-asan -Db_sanitize=address,undefined` runs the same tests with sanitizers.
 `SNAPSHOTS=DIR cargo test -p boardmarked-gui -- --ignored draws` draws the window in many states, without a desktop.
+`tools/showcase.py SCENE docs/images/SCENE.webp` renders a clip for the README, with the `boardmarkedd` from `PATH`.
 
 ## Rules
 

@@ -13,9 +13,9 @@ mod view;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::{self, Command, Stdio};
 use std::time::Instant;
-use std::{fs, thread};
+use std::{env, fs, thread};
 
 use app::{App, Control, Effect, Message};
 use boardmarked::{Dirs, ipc};
@@ -29,6 +29,13 @@ use iced::{Size, Subscription, Task, Theme, keyboard, theme, window};
 const SIZE: Size = Size::new(1100.0, 720.0);
 
 fn main() -> iced::Result {
+    if ["WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY"]
+        .iter()
+        .all(|name| env::var_os(name).is_none_or(|it| it.is_empty()))
+    {
+        eprintln!("error: boardmarked-gui needs a desktop, but WAYLAND_DISPLAY is not set");
+        process::exit(1);
+    }
     let dirs = Dirs::from_env();
     let (sender, receiver) = unbounded();
     let mut app = App::new(dirs.clone(), Disk::read(&dirs), SIZE);
