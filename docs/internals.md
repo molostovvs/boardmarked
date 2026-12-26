@@ -84,7 +84,19 @@ so this is where to look when something seems pointless. Each entry starts with 
 - `MARK_R`, `MARK_G`, `MARK_B`: hardly a color that a shader draws by itself.
 - `LARGEST_OFFSET_ALIGNMENT`: Vulkan does not allow a device to ask for more than 256 bytes.
 - `LOOP_LIMIT`: a shader that runs for some seconds makes the driver reset the GPU (Xid 109 on NVIDIA), and the whole
-  desktop stands still until then. Vulkan cannot interrupt a draw, so the loops of a shader count themselves.
+  desktop stands still until then. Vulkan cannot interrupt a draw, so the loops of a shader count themselves. The counter
+  has no name in GLSL, so no shader can change it. `bm_loops` in GLSL only gives its value to `bm_finish`.
+- `is_allowed` looks at the SPIR-V, because macros and continued lines can hide words in the text of a shader. `glslang`
+  writes the name of `GL_EXT_spirv_intrinsics` into the SPIR-V also after `#extension all : warn`. With this extension a
+  shader could contain any instruction, also a loop that is not counted.
+- `MOST_INSTRUCTIONS`: drivers replace each call by the function. 30 functions that call the one before twice are 1.7 KB of
+  GLSL and filled 15 GB in half a minute. Near this limit a pipeline took 0.5 s and 90 MB on NVIDIA and 0.2 s on lavapipe.
+  Exception: 800 writes to changing places of an array of 64 `vec4` took NVIDIA 17 s, but little memory.
+- `INSTRUCTIONS_FOR_A_NUMBER_IN_MEMORY`: a local array of 100 million numbers took 7 GB in the driver of NVIDIA. Lavapipe needs
+  0.4 s for one of 4000 numbers and 9 s for 16000.
+- `MOST_INSTRUCTIONS_OF_AN_UNROLLED_LOOP`: short loops inside of short loops multiply, so a large one is counted like a long one.
+- `MOST_INSTRUCTIONS_FOR_ALL_VERTICES`: the work of vertices does not shrink with the picture, so even the first small draw of
+  `stops_the_desktop` does all of it. At this limit a pass takes 2 to 7 ms on an RTX 3070 Ti.
 - `passes_of_short_counting_loop`: a driver unrolls a short loop only when nothing inside of it is counted, so these are
   counted once, before they begin.
 - `goes_into_fract`, `NO_CONTRACTION`: a driver may join a multiplication and an addition, which rounds once instead of

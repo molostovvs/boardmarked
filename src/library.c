@@ -9,7 +9,7 @@
 #include <tomlc17.h>
 #include <unistd.h>
 
-enum { LARGEST_INT_EXACT_IN_FLOAT = 1 << 24, MAX_VERTICES = 1 << 24, MOST_BYTES_OF_A_DESCRIPTION = 1 << 20 };
+enum { LARGEST_INT_EXACT_IN_FLOAT = 1 << 24, MAX_VERTICES = 1 << 20, MOST_BYTES_OF_A_DESCRIPTION = 1 << 20 };
 
 struct reader { const struct scene_info *info; char *error; size_t size; };
 
