@@ -57,7 +57,7 @@ void tree(int i, int layer) {
     float tall = shrub ? mix(2.0, 4.5, hash(s.seed + 2)) : mix(7.0, 14.0, hash(s.seed + 2)) * mix(1.0, 1.3, max(pointed, forest));
     float wide = shrub ? tall * mix(1.0, 1.9, hash(s.seed + 3)) : tall * mix(mix(0.36, 0.55, hash(s.seed + 3)), 0.19, pointed);
     float foot = ground(s.meters, layer) - 0.4 - (layer == VALLEY ? 9.0 : layer >= MEADOWS ? 1.3 : 0.5) * hash(s.seed + 5);
-    trait = vec4(shrub ? -1.0 : pointed, hash(s.seed + 4) * 50.0, foot, 0.0);
+    trait = vec4(shrub ? -1.0 : pointed, hash(s.seed + 4) * 50.0, 0.0, 0.0);
     quad(vec2(s.center, height_on_screen(foot + 0.5 * tall, layer)), vec2(wide, 0.5 * tall) * screen_per_meter(layer), layer);
 }
 
@@ -81,7 +81,7 @@ void house(int i, int layer) {
     if (layer < SLOPES || layer > FIELDS) return;
     House h = house_at(i, layer);
     if (!h.exists) return;
-    trait = vec4(h.lit ? 1.0 : 0.0, hash(h.slot.seed + 6), h.foot, hash(h.slot.seed + 7));
+    trait = vec4(h.lit ? 1.0 : 0.0, hash(h.slot.seed + 6), hash(h.slot.seed + 7), 0.0);
     quad(vec2(h.slot.center, height_on_screen(h.foot + 0.5 * h.height, layer)), 0.5 * vec2(h.width, h.height) * screen_per_meter(layer), layer);
 }
 
@@ -116,7 +116,6 @@ float from_train(float place) {
 void church(int i, int layer) {
     if (layer != VALLEY) return;
     float foot = ground(CHURCH[i], layer) - 5.0;
-    trait.z = foot;
     quad(vec2(from_train(CHURCH[i]) * screen_per_meter(layer), height_on_screen(foot + 17.0, layer)), vec2(13.0, 17.0) * screen_per_meter(layer), layer);
 }
 
@@ -129,7 +128,6 @@ void bridge(int layer) {
 void lonely_lamp(int i, int layer) {
     if (layer != MEADOWS) return;
     float foot = ground(LONELY_LAMP[i], layer), k = screen_per_meter(layer);
-    trait.z = foot;
     quad(vec2(from_train(LONELY_LAMP[i]) * k, height_on_screen(foot + LAMP_POST - 1.0, layer)), vec2(14.0, LAMP_POST + 1.0) * k, layer);
 }
 

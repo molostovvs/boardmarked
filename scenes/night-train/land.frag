@@ -123,17 +123,14 @@ vec4 tree(int layer) {
     return vec4(color, 1.0) * cover;
 }
 
-vec3 lamp_light() { return param_lamps; }
-
 vec4 glowing(vec4 below_it, float amount) {
-    vec3 light = lamp_light();
-    return mix(vec4(below_it.rgb + light * amount, below_it.a), mix(below_it, vec4(light, 1.0), clamp(0.80 * amount, 0.0, 1.0)), iLight);
+    return mix(vec4(below_it.rgb + param_lamps * amount, below_it.a), mix(below_it, vec4(param_lamps, 1.0), clamp(0.80 * amount, 0.0, 1.0)), iLight);
 }
 
 vec4 house(int layer) {
     float half_width = 0.88 * size.z, high = 2.0 * size.w, y = place.y + size.w, soft = edge_softness(layer);
     float eaves = 0.52 * high, rise = high - eaves, from_edge = half_width - abs(place.x);
-    float roof = trait.w > 0.55 ? eaves + rise * from_edge / half_width : eaves + min(0.78 * rise, 1.5 * from_edge);
+    float roof = trait.z > 0.55 ? eaves + rise * from_edge / half_width : eaves + min(0.78 * rise, 1.5 * from_edge);
     float walls = within(place.x, 0.92 * half_width, soft) * below(eaves + 0.1, y, soft);
     float cover = max(walls, below(roof, y, soft) * within(place.x, half_width, soft) * smoothstep(-soft, soft, y - eaves + 0.3));
     float chimney = within(place.x - 0.4 * half_width, 0.4, soft) * below(high + 0.1, y, soft) * smoothstep(0.0, 0.5, y - eaves);
