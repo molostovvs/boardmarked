@@ -89,18 +89,22 @@ vec2 to_clip(vec2 world) {
     vec2 p = (world - VIEW_CENTER) * param_size + VIEW_CENTER;
     return vec2(p.x * iResolution.y / iResolution.x, p.y);
 }
+vec4 on_screen(vec2 world) { return vec4(to_clip(world), 0.0, 1.0); }
 vec2 to_world(vec2 p) { return (p - VIEW_CENTER) / param_size + VIEW_CENTER; }
 
-float hash(float n) {
-    uint q = uint(int(n)) * 1597334673u;
+vec2 hash_of_cell_and_next(float cell) {
+    const uint STEP = 1597334673u;
+    uint first = uint(int(cell)) * STEP;
+    uvec2 q = uvec2(first, first + STEP);
     q = (q ^ (q >> 15)) * 2246822519u;
     q ^= q >> 13;
-    return float(q >> 8) / 16777216.0;
+    return vec2(q >> 8) / 16777216.0;
 }
 
 float smooth_noise(float x) {
     float cell = floor(x), f = x - cell;
-    return mix(hash(cell), hash(cell + 1.0), f * f * (3.0 - 2.0 * f));
+    vec2 ends = hash_of_cell_and_next(cell);
+    return mix(ends.x, ends.y, f * f * (3.0 - 2.0 * f));
 }
 
 float grain(vec2 pixel) {
@@ -114,20 +118,22 @@ vec3 lamp() {
     return vec3(0.1 + 1.9 * sin(90.0 * t + 0.6), 0.75 + 0.75 * cos(144.0 * t), 1.0);
 }
 
-float glint(vec2 p, vec2 along, vec3 light, float sharpness) {
-    vec3 half_way = normalize(light - vec3(p, 0.0)) + vec3(0.0, 0.0, 1.0);
-    float with_grain = dot(half_way.xy, along), across = dot(half_way.xy, vec2(-along.y, along.x));
-    return exp(-(with_grain * with_grain * sharpness + across * across * 2.0) / (half_way.z * half_way.z));
+vec2 lean_to(vec3 light, vec2 p) {
+    vec3 ray = light - vec3(p, 0.0);
+    return ray.xy / (ray.z + length(ray));
 }
 
-float glint_of_lamp(vec2 p, vec2 along) { return glint(p, along, lamp(), 42.0); }
+float glint(vec2 lean, vec2 along, float sharpness) {
+    float with_grain = dot(lean, along);
+    return exp(-(with_grain * with_grain * (sharpness - 2.0) + dot(lean, lean) * 2.0));
+}
+
+float glint_of_lamp(vec3 lamp, vec2 p, vec2 along) { return glint(lean_to(lamp, p), along, 42.0); }
 
 float glint_of_window(vec2 p, vec2 along) {
     const vec3 WINDOW = vec3(-1.6, 2.4, 1.6);
-    return 0.30 * glint(p, along, WINDOW, 12.0);
+    return 0.30 * glint(lean_to(WINDOW, p), along, 12.0);
 }
-
-float brushed(vec2 p, vec2 along) { return glint_of_lamp(p, along) + glint_of_window(p, along); }
 
 vec2 around(vec2 from_center) { return vec2(-from_center.y, from_center.x) / max(length(from_center), 1e-4); }
 
@@ -147,10 +153,6 @@ float dash_dot(float along) {
 
 const vec3 PAPER = vec3(0.957, 0.945, 0.918);
 
-const int ESCAPE_WHEEL_PART = 0, LEVER_PART = 1, BARREL_PART = 8, CENTER_PINION_PART = 9, BALANCE_PART = 10, PARTS = 11;
-const int ARBOR_OF_PART[PARTS] = int[](ESCAPE, -1, FOURTH, ESCAPE, THIRD, FOURTH, CENTER, THIRD, BARREL, CENTER, -1);
 const int MOMENTS = 6;
-
-bool is_pinion(int part) { return part >= 3 && (part & 1) == 1 && part <= CENTER_PINION_PART; }
 
 const float FRAMES_IN_A_BLUR = 1.6, FRAMES_IN_THE_BLUR_OF_THE_BALANCE = 2.4;

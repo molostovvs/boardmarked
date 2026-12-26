@@ -2,9 +2,8 @@
 const vec3 STEEL = vec3(0.62, 0.67, 0.74);
 
 vec3 metal_plate(vec2 p, Polish polish) {
-    float sunk = inside(recess(p), world_pixel());
-    float glint = mix(glint_of_lamp(p, polish.around_spot), glint_of_lamp(p, GROOVES_OF_RECESS), sunk);
-    return STEEL * (polish.steady_light + polish.lamplight * glint) * param_contrast;
+    float shine = glint(lean_to(lamp(), p), polish.along_grooves, 42.0);
+    return STEEL * (polish.steady_light + polish.lamplight * shine) * param_contrast;
 }
 
 vec3 drawing_paper(vec2 p) {

@@ -34,5 +34,5 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     vec2 from_spot = p - last_spot_ground_at(p);
     vec2 light = mix(perlage(p, from_spot), floor_of_recess(p), sunk) * (1.0 - 0.45 * sunk * exp(min(d, 0.0) / 0.06));
     float rim = 0.10 * exp(-abs(d) / (1.5 * pixel));
-    fragColor = packed(Polish(around(from_spot), light.x, light.y + rim));
+    fragColor = packed(Polish(sunk > 0.5 ? GROOVES_OF_RECESS : around(from_spot), light.x, light.y + rim));
 }

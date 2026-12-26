@@ -44,11 +44,26 @@ frag = "plate.frag"
 channels = [{ source = "a", filter = "nearest" }]
 
 [[pass]]
-vert = "parts.vert"
-frag = "parts.frag"
+vert = "escapement.vert"
+frag = "escapement.frag"
+topology = "triangles"
+vertices = 12
+instances = 2
+blend = "over"
+
+[[pass]]
+vert = "wheels.vert"
+frag = "wheels.frag"
+topology = "triangles"
+vertices = 180
+instances = 24
+blend = "over"
+
+[[pass]]
+vert = "balance.vert"
+frag = "balance.frag"
 topology = "triangle-strip"
 vertices = 4
-instances = 11
 blend = "over"
 
 [[pass]]

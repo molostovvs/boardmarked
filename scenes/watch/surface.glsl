@@ -1,4 +1,5 @@
 layout(location = 0) in vec2 place;
+layout(location = 1) flat in vec3 lamp_now;
 layout(location = 0) out vec4 color;
 
 const vec3 STEEL = vec3(0.66, 0.71, 0.78);
@@ -20,16 +21,23 @@ float rounded_max(float a, float b, float radius) {
 
 float rounded_min(float a, float b, float radius) { return -rounded_max(-a, -b, radius); }
 
+float spokes(float r, float beside, float hub, float rim, float half_width) {
+    float arm = beside - half_width * (1.25 - 0.45 * (r - hub) / (rim - hub));
+    return -rounded_max(rounded_max(r - rim, hub - r, 0.0), -arm, 0.045);
+}
+
 vec2 slope(float d) {
     vec2 g = vec2(dFdx(d) * sign(dFdx(place.x)), dFdy(d) * sign(dFdy(place.y)));
     return g / max(length(g), 1e-6);
 }
 
+float brushed(vec2 p, vec2 along) { return glint_of_lamp(lamp_now, p, along) + glint_of_window(p, along); }
+
 vec3 lit_metal(vec3 metal, float d, vec2 outward, float reflection) {
-    vec2 to_lamp = normalize(lamp().xy - place);
-    float facing = dot(outward, to_lamp);
     float edge = inside(-d - bevel, 1.5 * pixel);
     float surface = SURFACE_IN_THE_DARK + SURFACE_IN_THE_LIGHT * reflection;
+    if (edge == 0.0) return metal * surface * param_contrast;
+    float facing = dot(outward, normalize(lamp_now.xy - place));
     float chamfer = 0.10 + 0.80 * pow(max(facing, 0.0), 2.0) + 0.08 * max(-facing, 0.0);
     return metal * mix(surface, chamfer, edge) * param_contrast;
 }
@@ -52,11 +60,17 @@ Layer painted_with(Look look, float d, vec2 outward, float reflection) {
     return Layer(result, inside(d, 1.3 * pixel) * mix(1.0, OPACITY_OF_WASH, iLight));
 }
 
+const Look STEEL_LOOK = Look(STEEL, STEEL_WASH);
+
 Layer painted(Look look, float d, vec2 along, float grooves) {
     vec2 outward = slope(d);
     if (is_outside(d)) return Layer(vec3(0.0), 0.0);
     return painted_with(look, d, outward, brushed(place, along) * grooves);
 }
+
+bool hides_a_shadow(float d) { return d < -0.65 * pixel; }
+
+vec4 alone(Layer layer) { return vec4(layer.color, 1.0) * layer.cover; }
 
 void put(inout vec4 below, Layer layer) { below = vec4(layer.color, 1.0) * layer.cover + below * (1.0 - layer.cover); }
 
@@ -67,8 +81,7 @@ vec4 shadow(float d, float softness, float strength) {
 
 float circular_grooves(float r) { return 0.70 + 0.60 * smooth_noise(r * 460.0); }
 
-vec2 shadow_offset(float height) { return height * (place - lamp().xy) * 0.6; }
-
+vec2 shadow_offset(float height) { return height * (place - lamp_now.xy) * 0.6; }
 
 void put_pitch_circle(inout vec4 below, vec2 from_center, float radius) {
     float line = ink_line(length(from_center) - radius, 0.9);

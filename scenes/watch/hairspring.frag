@@ -1,7 +1,7 @@
 #include "surface.glsl"
-layout(location = 1) in float pixels_across;
-layout(location = 2) flat in float half_width_pixels;
-layout(location = 3) in float share_of_time;
+layout(location = 2) in float pixels_across;
+layout(location = 3) flat in float half_width_pixels;
+layout(location = 4) in float share_of_time;
 
 const vec3 BLUED_STEEL = vec3(0.56, 0.66, 0.84);
 

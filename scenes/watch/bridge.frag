@@ -37,7 +37,7 @@ void put_jewel(inout vec4 below, vec2 center) {
     float r = length(p);
     if (r > 0.12) return;
     put(below, painted(Look(param_color, BRASS_WASH), r - 0.100, around(p), 1.0));
-    vec3 deep = param_jewels * (0.22 + 0.9 * smoothstep(0.075, 0.0, length(p - 0.040 * normalize(center - lamp().xy))));
+    vec3 deep = param_jewels * (0.22 + 0.9 * smoothstep(0.075, 0.0, length(p - 0.040 * normalize(center - lamp_now.xy))));
     put(below, Layer(mix(deep, mix(PAPER, param_jewels, 0.6), iLight), inside(r - 0.070, pixel)));
     put(below, painted(Look(STEEL, PAPER), r - 0.020, around(p), 1.0));
 }
@@ -45,9 +45,9 @@ void put_jewel(inout vec4 below, vec2 center) {
 void main() {
     pixel = world_pixel();
     float d = bridge_edge(place);
-    color = shadow(bridge_edge(place - shadow_offset(0.10)), 0.07, 0.75);
+    color = hides_a_shadow(d) ? vec4(0.0) : shadow(bridge_edge(place - shadow_offset(0.10)), 0.07, 0.75);
     if (d < pixel) {
-        Layer plate = painted(Look(STEEL, STEEL_WASH), d, ALONG_STRIPES, 0.0);
+        Layer plate = painted(STEEL_LOOK, d, ALONG_STRIPES, 0.0);
         float surface = inside(d + BEVEL, pixel);
         plate.color = mix(plate.color, param_color, 0.42 * iLight * surface * hatching(place));
         plate.color += (1.0 - iLight) * surface * STEEL * 0.42 * striped(place) * param_contrast;

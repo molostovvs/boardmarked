@@ -52,7 +52,7 @@ void draw(vec2 from, vec2 to, float width_pixels, int kind) {
     pixels_along_across = vec2(mix(-1.0, size / pixel + 1.0, corner.x), (corner.y * 2.0 - 1.0) * reach);
     length_width_kind = vec3(size / pixel, width_pixels * unit, float(kind));
     vec2 place = from + (along * pixels_along_across.x + vec2(-along.y, along.x) * pixels_along_across.y) * pixel;
-    gl_Position = vec4(to_clip(place), 0.0, 1.0);
+    gl_Position = on_screen(place);
 }
 
 void draw_letter_stroke(int stroke) {

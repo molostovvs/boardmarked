@@ -1,7 +1,8 @@
 layout(location = 0) out vec2 place;
-layout(location = 1) out float pixels_across;
-layout(location = 2) flat out float half_width_pixels;
-layout(location = 3) out float share_of_time;
+layout(location = 1) flat out vec3 lamp_now;
+layout(location = 2) out float pixels_across;
+layout(location = 3) flat out float half_width_pixels;
+layout(location = 4) out float share_of_time;
 
 const int PIECES = 899;
 const float BAND_PIXELS = 1.7;
@@ -37,5 +38,6 @@ void main() {
     pixels_across = side * (half_width_pixels + 1.0);
     vec2 outward = vec2(cos(coil.direction), sin(coil.direction));
     place = to_place(coil) + outward * (0.5 * moved + pixels_across * pixel);
-    gl_Position = vec4(to_clip(place), 0.0, 1.0);
+    lamp_now = lamp();
+    gl_Position = on_screen(place);
 }
