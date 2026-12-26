@@ -29,6 +29,7 @@ label = "Height of the clouds"
 [[pass]]
 target = "d"
 scale = 0.4
+still = true
 frag = "ground.frag"
 
 [[pass]]
