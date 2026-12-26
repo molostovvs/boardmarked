@@ -1,6 +1,6 @@
 const float TAU = 6.2831853, LOOP_SECONDS = 1800.0;
 const float HORIZON = -0.50, FOCAL_LENGTH = 1.6, EYE_HEIGHT = 1.7;
-const float BREATHS = 40.0, BREATH_METERS = 2.6;
+const float BREATHS = 40.0, BREATH_METERS = 1.4;
 const float CLEARING = 0.45;
 const vec2 WINDOW = vec2(0.485, -0.492);
 

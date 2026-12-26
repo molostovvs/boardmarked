@@ -10,5 +10,6 @@ void main() {
     float softness = mix(0.42, 0.22, shape.y);
     float clumps = 0.72 + 0.28 * sin(4.0 * p.x * cos(shape.x) + 4.0 * p.y * sin(shape.x) + 9.0 * shape.z) * cos(5.0 * p.y * cos(shape.x) - 5.0 * p.x * sin(shape.x));
     float inside = smoothstep(outline + softness, outline - softness, radius) * mix(clumps, 0.82 + 0.18 * radius, shape.y);
-    color = light * inside * step(radius, 1.0);
+    float streak = 1.0 - (1.0 - 1.0 / shape.w) * corner.y * corner.y;
+    color = light * inside * streak * step(radius, 1.0);
 }
