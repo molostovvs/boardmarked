@@ -90,9 +90,7 @@ class Scenes(unittest.TestCase):
             (IMAGE + IMAGE, "2: duplicate key"),
             ("fps = 1000\n" + IMAGE, "1: fps must be a number from 0 to 240"),
             ("scale = 0\n" + IMAGE, "1: scale must be a number from 0.1 to 1"),
-            ('engine = "warp"\n', '1: engine must be one of "terrain"'),
-            ('engine = "terrain"\n' + IMAGE, "2: a scene with an engine has no shaders"),
-            ('name = "x"\n', "1: the scene has no frag, no [[pass]] and no engine"),
+            ('name = "x"\n', "1: the scene has no frag and no [[pass]]"),
             ('frag = "gone.frag"\n', '1: there is no file "gone.frag"'),
             ('frag = "../test/image.frag"\n', '1: "../test/image.frag" must be a file inside of the scene directory'),
             ('frag = "/etc/passwd"\n', '1: "/etc/passwd" must be a file inside of the scene directory'),
@@ -109,6 +107,8 @@ class Scenes(unittest.TestCase):
             (one + 'channels = ["", "", "", "", ""]\n', "3: channels must be a list of at most 4"),
             (one + 'channels = [{ source = "", filter = "soft" }]\n', '3: filter must be one of "linear", "nearest", "mipmap"'),
             (one + "vertices = 3\n", "3: vertices needs a pass with vert"),
+            (one + 'cull = "back"\n', "3: cull needs a pass with vert"),
+            (shapes + 'vertices = 4\ncull = "all"\n', '5: cull must be one of "none", "back", "front"'),
             (one + 'target = "a"\n' + one + one + 'target = "a"\n', "6: passes with the same target must follow each other"),
             (one + 'target = "a"\n' + one + 'target = "a"\nscale = 0.5\n' + one, "4: passes with the same target must have the same format and scale"),
             (shapes, "1: a pass with vert needs vertices"),
@@ -220,6 +220,20 @@ class Scenes(unittest.TestCase):
                 change()
                 self.pixels()
                 self.assertEqual(self.glslc_starts_since_last_call(), expected)
+
+    def test_at_most_four_compilers_run_at_once(self):
+        self.need_gpu()
+        shaders = 9
+        files = {f"p{i}_frag": GRAY + f"// {i}\n" for i in range(shaders)}
+        self.scene("".join(f'[[pass]]\nfrag = "p{i}.frag"\nblend = "add"\n' for i in range(shaders)), **files)
+        self.fake_glslc('sleep 0.1; "%s" "$@"; result=$?; echo end >> "%s/starts"; exit $result' % (GLSLC, self.dir))
+        self.pixels()
+        running, most = 0, 0
+        with open(f"{self.dir}/starts") as f:
+            for line in f:
+                running += 1 if line == "start\n" else -1
+                most = max(most, running)
+        self.assertEqual((running, most), (0, 4))
 
     def test_cache_ignores_a_damaged_file(self):
         self.need_gpu()
@@ -430,7 +444,7 @@ void main() {
 
     def bars(self, blend, target=""):
         return (f'[[pass]]\n{target}vert = "bar.vert"\nfrag = "bar.frag"\nvertices = 4\ninstances = "count"\nblend = "{blend}"\n'
-                + ('[[pass]]\nfrag = "image.frag"\nchannels = ["a"]\n' if target else ""))
+                + ('[[pass]]\nfrag = "image.frag"\nchannels = ["a"]\n' if "target" in target else ""))
 
     def test_geometry(self):
         for target in ("", 'target = "a"\n'):
@@ -440,6 +454,16 @@ void main() {
                     at = self.pixels()
                     self.assertLessEqual(abs(at(2, 1)[0] - tone), 1)
                     self.assertEqual([at(2, 1)[1], at(2, 6), at(12, 1)], [0, (0, 0, 0), (0, 0, 0)])
+
+    def test_cull_back_keeps_the_triangles_that_go_counterclockwise_on_the_screen(self):
+        counterclockwise = self.BAR_AT_THE_TOP_LEFT
+        clockwise = counterclockwise.replace("gl_VertexIndex & 1, gl_VertexIndex >> 1", "gl_VertexIndex >> 1, gl_VertexIndex & 1")
+        for target in ("", 'target = "a"\n'):
+            for vert, cull, tone in ((counterclockwise, "back", 20), (counterclockwise, "front", 0), (clockwise, "back", 0), (clockwise, "front", 20),
+                                     (clockwise, "none", 20)):
+                with self.subTest(target=target, clockwise=vert == clockwise, cull=cull):
+                    self.scene(self.bars("none", f'{target}cull = "{cull}"\n') + self.PARAMS, bar_vert=vert, bar_frag=self.TONE, image_frag=self.SHOW)
+                    self.assertLessEqual(abs(self.pixels()(2, 1)[0] - tone), 1)
 
     def test_passes_add_up_on_the_screen(self):
         self.scene('[[pass]]\nfrag = "image.frag"\n' + self.bars("add") + self.PARAMS, bar_vert=self.BAR_AT_THE_TOP_LEFT, bar_frag=self.TONE,

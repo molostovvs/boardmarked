@@ -95,6 +95,8 @@ void vk_open(struct wl_display *display) {
     VkPhysicalDeviceProperties p;
     vkGetPhysicalDeviceProperties(gpu, &p);
     ns_per_tick = p.limits.timestampPeriod;
+    memcpy(vk.device_name, p.deviceName, sizeof vk.device_name);
+    vk.draws_in_software = p.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU;
 
     float priority = 1;
     VkDeviceQueueCreateInfo qi = {VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueFamilyIndex = family, .queueCount = 1, .pQueuePriorities = &priority};
@@ -152,24 +154,16 @@ static void create_view(struct image *im) {
     VK(vkCreateImageView(vk.dev, &ci, NULL, &im->view));
 }
 
-enough_memory vk_try_allocate(struct image *images, int n, VkBuffer buffer, VkDeviceMemory *memory) {
-    VkDeviceSize offset[n + 1], end = 0;
+enough_memory vk_try_allocate(struct image *images, int n, VkDeviceMemory *memory) {
+    VkDeviceSize offset[n], end = 0;
     VkMemoryRequirements r;
     uint32_t types = ~0u;
-    for (int i = 0; i <= n; i++) {
-        if (i < n) {
-            struct image *im = &images[i];
-            VkImageCreateInfo ci = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = im->format,
-                                    .extent = {im->w, im->h, 1}, .mipLevels = im->levels, .arrayLayers = 1, .samples = 1, .usage = im->usage};
-            VK(vkCreateImage(vk.dev, &ci, NULL, &im->image));
-            vkGetImageMemoryRequirements(vk.dev, im->image, &r);
-        } else {
-            if (!buffer) break;
-            VkPhysicalDeviceProperties p;
-            vkGetPhysicalDeviceProperties(gpu, &p);
-            vkGetBufferMemoryRequirements(vk.dev, buffer, &r);
-            if (r.alignment < p.limits.bufferImageGranularity) r.alignment = p.limits.bufferImageGranularity;
-        }
+    for (int i = 0; i < n; i++) {
+        struct image *im = &images[i];
+        VkImageCreateInfo ci = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = im->format,
+                                .extent = {im->w, im->h, 1}, .mipLevels = im->levels, .arrayLayers = 1, .samples = 1, .usage = im->usage};
+        VK(vkCreateImage(vk.dev, &ci, NULL, &im->image));
+        vkGetImageMemoryRequirements(vk.dev, im->image, &r);
         offset[i] = (end + r.alignment - 1) / r.alignment * r.alignment;
         end = offset[i] + r.size;
         types &= r.memoryTypeBits;
@@ -188,13 +182,12 @@ enough_memory vk_try_allocate(struct image *images, int n, VkBuffer buffer, VkDe
         VK(vkBindImageMemory(vk.dev, images[i].image, *memory, offset[i]));
         create_view(&images[i]);
     }
-    if (buffer) VK(vkBindBufferMemory(vk.dev, buffer, *memory, offset[n]));
     return true;
 }
 
-VkDeviceMemory vk_allocate(struct image *images, int n, VkBuffer buffer) {
+VkDeviceMemory vk_allocate(struct image *images, int n) {
     VkDeviceMemory memory;
-    if (!vk_try_allocate(images, n, buffer, &memory)) die("not enough GPU memory");
+    if (!vk_try_allocate(images, n, &memory)) die("not enough GPU memory");
     return memory;
 }
 
@@ -261,7 +254,7 @@ enough_memory vk_open_output(struct output *o, uint32_t w, uint32_t h) {
     } else {
         o->count = 1;
         o->image[0] = (struct image){VK_FORMAT_B8G8R8A8_UNORM, w, h, 1, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, NULL, NULL};
-        o->memory = vk_allocate(o->image, 1, NULL);
+        o->memory = vk_allocate(o->image, 1);
     }
     VkQueryPoolCreateInfo qp = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = 2};
     VK(vkCreateQueryPool(vk.dev, &qp, NULL, &o->start_and_end));
@@ -306,15 +299,12 @@ static VkShaderModule shader(const uint32_t *code, size_t size) {
 
 VkPipeline vk_pipeline(const struct pipeline *p) {
     VkPipelineShaderStageCreateInfo stages[] = {
-        {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_VERTEX_BIT, .module = shader(p->vert, p->vert_size), .pName = "main",
-         .pSpecializationInfo = &p->constants},
-        {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_FRAGMENT_BIT, .module = shader(p->frag, p->frag_size), .pName = "main",
-         .pSpecializationInfo = &p->constants}};
+        {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_VERTEX_BIT, .module = shader(p->vert, p->vert_size), .pName = "main"},
+        {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_FRAGMENT_BIT, .module = shader(p->frag, p->frag_size), .pName = "main"}};
     VkPipelineVertexInputStateCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
-    VkPipelineInputAssemblyStateCreateInfo ia = {VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO, .topology = p->topology,
-                                                 .primitiveRestartEnable = p->topology == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP};
+    VkPipelineInputAssemblyStateCreateInfo ia = {VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO, .topology = p->topology};
     VkPipelineViewportStateCreateInfo vp = {VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, .viewportCount = 1, .scissorCount = 1};
-    VkPipelineRasterizationStateCreateInfo rs = {VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO, .lineWidth = 1};
+    VkPipelineRasterizationStateCreateInfo rs = {VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO, .cullMode = p->cull, .frontFace = p->front, .lineWidth = 1};
     VkPipelineMultisampleStateCreateInfo ms = {VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, .rasterizationSamples = 1};
     VkPipelineColorBlendAttachmentState write = {p->blend_new || p->blend_old, p->blend_new, p->blend_old, VK_BLEND_OP_ADD,
                                                  VK_BLEND_FACTOR_ONE, p->blend_old, VK_BLEND_OP_ADD, .colorWriteMask = 15};
@@ -398,9 +388,9 @@ void vk_barrier(VkCommandBuffer c, VkImage image, VkImageLayout from, VkImageLay
     vkCmdPipelineBarrier2(c, &d);
 }
 
-void vk_begin_rendering(VkCommandBuffer c, const struct image *target, VkAttachmentLoadOp load) {
+void vk_begin_rendering_on_black(VkCommandBuffer c, const struct image *target) {
     VkRenderingAttachmentInfo a = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = target->view,
-                                   .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, .loadOp = load, .storeOp = VK_ATTACHMENT_STORE_OP_STORE};
+                                   .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, .storeOp = VK_ATTACHMENT_STORE_OP_STORE};
     VkRect2D area = {{0, 0}, {target->w, target->h}};
     VkViewport vp = {0, 0, target->w, target->h, 0, 1};
     VkRenderingInfo ri = {VK_STRUCTURE_TYPE_RENDERING_INFO, .renderArea = area, .layerCount = 1, .colorAttachmentCount = 1, .pColorAttachments = &a};

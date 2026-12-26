@@ -63,8 +63,8 @@ static void precedence(void) {
 static void write_scene(const char *id, const char *text) {
     char path[512];
     snprintf(path, sizeof path, "%s/boardmarked/scenes/%s", getenv("XDG_DATA_HOME"), id);
-    char command[600];
-    snprintf(command, sizeof command, "mkdir -p '%s'", path);
+    char command[1100];
+    snprintf(command, sizeof command, "mkdir -p '%s' && touch '%s/image.frag'", path, path);
     CHECK(!system(command));
     strcat(path, "/scene.toml");
     FILE *f = fopen(path, "w");
@@ -73,11 +73,11 @@ static void write_scene(const char *id, const char *text) {
 }
 
 static void params(void) {
-    write_scene("orbits", "engine = \"terrain\"\nscale = 0.7\n"
+    write_scene("orbits", "frag = \"image.frag\"\nscale = 0.7\n"
                 "[params.color]\ntype = \"color\"\ndefault = \"#000000\"\n[params.count]\ntype = \"int\"\ndefault = 12\nmin = 1\nmax = 64\n"
                 "[params.size]\ntype = \"float\"\ndefault = 1\nmin = 0.5\nmax = 2\n[params.on]\ntype = \"bool\"\ndefault = false\n"
                 "[params.inexact]\ntype = \"float\"\ndefault = 0.3\nmin = 0.1\nmax = 0.7\n");
-    write_scene("broken", "engine = ");
+    write_scene("broken", "frag = ");
     struct config c = parse("[scenes.orbits]\nscale = 0.5\n[scenes.orbits.params]\ncolor = \"#ff0080\"\ncount = 64\nsize = 2\non = true\n"
                             "[scenes.broken.params]\nx = 1\n[scenes.deleted.params]\nx = 1\n");
     struct scene_info info;
@@ -156,8 +156,8 @@ static void values(void) {
 }
 
 static void all_names_every_scene_directory(void) {
-    write_scene("orbits", "engine = \"terrain\"\n");
-    write_scene("broken", "engine = ");
+    write_scene("orbits", "frag = \"image.frag\"\n");
+    write_scene("broken", "frag = ");
     struct config c = parse("scene = \"all\"");
     CHECK_STR(list(config_monitor(&c, "X")), "broken orbits ");
     config_free(&c);

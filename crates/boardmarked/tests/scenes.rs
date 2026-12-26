@@ -114,10 +114,6 @@ fn a_new_scene_can_start_as_a_copy_of_another() {
     assert_eq!(home.read("user/my-orbits/scene.toml"), original.replace("\"Orbits\"", "\"My orbits\""));
     assert_eq!(home.read("user/my-orbits/parts/noise.glsl"), "deep");
     assert!(!copy.dir.join("shaders.bin").exists());
-
-    let terrain = scenes::find(&home.dirs, "terrain").unwrap();
-    assert!(scenes::create(&home.dirs, "hills", Some(&terrain)).unwrap_err().to_string().contains("written in C"));
-    assert!(!home.root.join("user/hills").exists());
 }
 
 #[test]

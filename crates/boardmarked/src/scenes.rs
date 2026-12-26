@@ -151,9 +151,6 @@ fn copy(dirs: &Dirs, id: &str, name: &str, from: &Scene) -> Result<Scene> {
     let toml_file = from.dir.join("scene.toml");
     let text = files::read_text(&toml_file).map_err(|_| read_scene(&toml_file))?;
     let mut document: DocumentMut = text.parse().map_err(|_| read_scene(&toml_file))?;
-    if document.contains_key("engine") {
-        return err!("{:?} is written in C and has no shaders to start from", from.id);
-    }
     match document.get_mut("name").and_then(|old| old.as_value_mut()) {
         Some(old) => {
             let spaces_and_comment = old.decor().clone();

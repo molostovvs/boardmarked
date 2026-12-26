@@ -35,22 +35,20 @@ static bool find(const char *name) {
     return scene_find(strchr(name, '/') && realpath(name, path) ? path : name, &info, error, sizeof error);
 }
 
-static bool is_made_of_shaders(void) { return strcmp(info.engine, "terrain"); }
-
 static bool open_scene(void) {
-    scene = (is_made_of_shaders() ? &shader_scene : &terrain_scene)->open(&info, error, sizeof error);
+    scene = scene_open(&info, error, sizeof error);
     return scene;
 }
 
 static void start(int w, int h) {
     vk_open_output(&out, w, h);
-    scene->type->start(scene, &out);
+    scene_start(scene, &out);
     if (scene->out_of_memory) die("not enough GPU memory for the images of this scene");
 }
 
 static void stop(void) {
     vk_close_output(&out);
-    scene->type->stop(scene);
+    scene_stop(scene);
 }
 
 static double frames_per_second(void) { return info.fps ? info.fps : 30; }
@@ -58,7 +56,7 @@ static double frames_per_second(void) { return info.fps ? info.fps : 30; }
 static double draw_gpu_ms(int64_t frame, double seconds) {
     double fps = frames_per_second();
     int image = vk_acquire(&out);
-    scene->type->frame(scene, image, &(struct moment){seconds, 1 / fps, fps, frame});
+    scene_draw(scene, image, &(struct moment){seconds, 1 / fps, fps, frame});
     vk_submit(&out, image);
     return vk_wait_for_gpu_ms(&out, image);
 }
@@ -158,7 +156,7 @@ static int render(int w, int h, const char *prefix, char **times, int count) {
     alarm(PICTURE_SECONDS);
     vk_open(NULL);
     if (!open_scene()) die(error);
-    if (is_made_of_shaders()) refuse_before_a_draw_that_stops_the_desktop(w, h, atof(*times));
+    refuse_before_a_draw_that_stops_the_desktop(w, h, atof(*times));
     start(w, h);
     struct reader r = open_reader();
     double fps = frames_per_second();
@@ -363,31 +361,8 @@ static double gpu_ms_at(int w, int h, double at, double seconds) {
     return ms;
 }
 
-static VkPhysicalDeviceProperties first_device_that_draws(void) {
-    VkApplicationInfo app = {VK_STRUCTURE_TYPE_APPLICATION_INFO, .apiVersion = VK_API_VERSION_1_3};
-    VkInstanceCreateInfo ci = {VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo = &app};
-    VkInstance instance;
-    VkPhysicalDevice devices[16];
-    VkPhysicalDeviceProperties p = {.deviceName = "unknown"};
-    uint32_t n = 16;
-    if (vkCreateInstance(&ci, NULL, &instance) != VK_SUCCESS) return p;
-    if (vkEnumeratePhysicalDevices(instance, &n, devices) < 0) n = 0;
-    for (uint32_t i = 0; i < n; i++) {
-        VkQueueFamilyProperties families[16];
-        uint32_t count = 16;
-        bool draws = false;
-        vkGetPhysicalDeviceProperties(devices[i], &p);
-        vkGetPhysicalDeviceQueueFamilyProperties(devices[i], &count, families);
-        for (uint32_t k = 0; k < count; k++) draws |= !!(families[k].queueFlags & VK_QUEUE_GRAPHICS_BIT);
-        if (draws && p.apiVersion >= VK_API_VERSION_1_3) break;
-    }
-    vkDestroyInstance(instance, NULL);
-    return p;
-}
-
 static int measure_scene(FILE *to, int full_w, int full_h, double at) {
     vk_open(NULL);
-    VkPhysicalDeviceProperties device = first_device_that_draws();
     double begun = now();
     info.mark_loops = true;
     if (!open_scene()) return failed(to, error);
@@ -395,12 +370,11 @@ static int measure_scene(FILE *to, int full_w, int full_h, double at) {
     char *text = NULL;
     size_t length;
     FILE *warnings = open_memstream(&text, &length);
-    bool scales = is_made_of_shaders();
     int w, h, sw, sh;
-    size_at(scales ? info.scale : 1, full_w, full_h, &w, &h);
+    size_at(info.scale, full_w, full_h, &w, &h);
     vk_open_output(&out, w, h);
     uint64_t before = vk.bytes_allocated_since_start;
-    scene->type->start(scene, &out);
+    scene_start(scene, &out);
     double vram_mb = (vk.bytes_allocated_since_start - before) / 1048576.0;
     stop();
 
@@ -416,7 +390,7 @@ static int measure_scene(FILE *to, int full_w, int full_h, double at) {
     double ms = expected_ms(last, (double)w * h);
 
     double scale = 1, there = expected_ms(last, (double)full_w * full_h);
-    while (scales && there > BUDGET_MS && scale > LOWEST_SCALE) {
+    while (there > BUDGET_MS && scale > LOWEST_SCALE) {
         scale = fmax(LOWEST_SCALE, fmin(scale - 0.05, floor(scale * sqrt(BUDGET_MS / there) * 20 + 0.01) / 20));
         size_at(scale, full_w, full_h, &sw, &sh);
         there = gpu_ms_at(sw, sh, at, 0.2);
@@ -433,7 +407,7 @@ static int measure_scene(FILE *to, int full_w, int full_h, double at) {
         start(sw, sh);
         look = warn_about_picture(warnings, sw, sh, at);
         stop();
-        if (scales && info.fps && look.endless_share == 0) {
+        if (info.fps && look.endless_share == 0) {
             start(small_w, small_h);
             warn_about_jumps(warnings, small_w, small_h);
             stop();
@@ -444,20 +418,20 @@ static int measure_scene(FILE *to, int full_w, int full_h, double at) {
         snprintf(message, sizeof message, "a loop does not end in %.1f %% of the pixels", endless_per_mille / 10.0);
         return failed(to, message);
     }
-    if (scales && there > BUDGET_MS * 2) {
+    if (there > BUDGET_MS * 2) {
         snprintf(message, sizeof message, "too slow: a frame at %dx%d would take about %.0f ms, and one at scale %.1f takes %.0f ms", w, h, ms, scale, there);
         return failed(to, message);
     }
-    scene->type->close(scene);
-    if (ms > EXPENSIVE_MS && device.deviceType != VK_PHYSICAL_DEVICE_TYPE_CPU) {
+    scene_close(scene);
+    if (ms > EXPENSIVE_MS && !vk.draws_in_software) {
         fprintf(warnings, "a frame takes %.1f ms at %dx%d, and a wallpaper should stay below %.0f ms: the guide has a table of cheaper techniques", ms, w, h, EXPENSIVE_MS);
-        if (scales && scale < info.scale) fprintf(warnings, ". With `scale = %.2f` in scene.toml it takes less than %.0f ms", scale, BUDGET_MS);
+        if (scale < info.scale) fprintf(warnings, ". With `scale = %.2f` in scene.toml it takes less than %.0f ms", scale, BUDGET_MS);
         fputc('\n', warnings);
     }
     if (!measured) fprintf(warnings, "gpu_ms is an estimate from a smaller size\n");
     fclose(warnings);
     fprintf(to, "{\"ok\": true, \"width\": %d, \"height\": %d, \"device\": ", w, h);
-    print_string(to, device.deviceName, strlen(device.deviceName));
+    print_string(to, vk.device_name, strlen(vk.device_name));
     fprintf(to, ", \"at\": %.10g, \"gpu_ms\": %.3f, \"vram_mb\": %.1f, \"compile_ms\": %.0f, \"scale\": %.2f, ", at, ms, vram_mb, compile_ms, scale);
     if (can_look) fprintf(to, "\"mean\": %.1f, \"peak\": %.0f, \"dark\": %.3f, ", look.mean, look.peak, look.dark_share);
     fputs("\"errors\": [], \"warnings\": [", to);
@@ -534,7 +508,7 @@ int offscreen(int argc, char **argv) {
         die(error);
     }
     if (rendering) {
-        if (strcmp(info.engine, "terrain")) size_at(info.scale, w, h, &w, &h);
+        size_at(info.scale, w, h, &w, &h);
         return render(w, h, words[1], words + 2, count - 2);
     }
     if (checking) return check(w, h, at);

@@ -164,10 +164,11 @@ static bool read_instances(struct reader *r, toml_datum_t v, struct pass *p) {
 }
 
 static bool read_pass(struct reader *r, toml_datum_t table, struct passes *all) {
-    static const char *const keys[] = {"target", "vert", "frag", "format", "scale", "topology", "vertices", "instances", "blend", "channels", NULL};
+    static const char *const keys[] = {"target", "vert", "frag", "format", "scale", "topology", "vertices", "instances", "blend", "cull", "channels", NULL};
     static const char *const targets[] = {"a", "b", "c", "d", NULL}, *const formats[] = {"rgba16f", "rgba32f", "rgba8", NULL};
     static const char *const topologies[] = {"triangle-strip", "triangles", "lines", "points", NULL}, *const blends[] = {"none", "add", "alpha", NULL};
-    static const char *const geometry[] = {"topology", "vertices", "instances", NULL};
+    static const char *const culls[] = {"none", "back", "front", NULL};
+    static const char *const geometry[] = {"topology", "vertices", "instances", "cull", NULL};
     if (table.type != TOML_TABLE) return fail(r, table.lineno, "pass must be a [[pass]] table");
     if (all->count == MAX_PASSES) return fail(r, table.lineno, "more than %d passes", MAX_PASSES);
     struct pass *p = &all->pass[all->count], *before = all->count ? p - 1 : NULL;
@@ -180,10 +181,10 @@ static bool read_pass(struct reader *r, toml_datum_t table, struct passes *all) 
     for (int i = 0; i < all->count && !follows; i++)
         if (all->pass[i].target == p->target) return fail(r, table.lineno, "passes with the same target must follow each other");
 
-    int format = p->format, topology = p->topology, blend = p->blend;
+    int format = p->format, topology = p->topology, blend = p->blend, cull = p->cull;
     double scale = p->scale;
     if (!override_choice(r, table, "format", formats, &format) || !override_choice(r, table, "topology", topologies, &topology) ||
-        !override_choice(r, table, "blend", blends, &blend) || !override_number(r, table, "scale", 0.01, 1, &scale)) return false;
+        !override_choice(r, table, "blend", blends, &blend) || !override_choice(r, table, "cull", culls, &cull) || !override_number(r, table, "scale", 0.01, 1, &scale)) return false;
     toml_datum_t t;
     if (p->target == SCREEN && ((t = toml_get(table, "format")).type || (t = toml_get(table, "scale")).type))
         return fail(r, t.lineno, "format and scale of a pass are for buffers; the scale of the whole scene is a key at the top");
@@ -193,6 +194,7 @@ static bool read_pass(struct reader *r, toml_datum_t table, struct passes *all) 
     p->scale = scale;
     p->topology = topology;
     p->blend = blend;
+    p->cull = cull;
 
     if (*p->vert_file) {
         t = toml_get(table, "vertices");
@@ -223,7 +225,7 @@ static bool read_passes(struct reader *r, toml_datum_t top, struct passes *all) 
         *p = (struct pass){.target = SCREEN, .scale = 1, .instances = 1, .instances_param = NO_PARAM};
         return override_file(r, top, "frag", p->frag_file, sizeof p->frag_file) && (*p->frag_file || fail(r, frag.lineno, "frag is empty"));
     }
-    if (!list.type) return fail(r, 1, "the scene has no frag, no [[pass]] and no engine");
+    if (!list.type) return fail(r, 1, "the scene has no frag and no [[pass]]");
     if (list.type != TOML_ARRAY) return fail(r, list.lineno, "pass must be a [[pass]] table");
     for (int i = 0; i < list.u.arr.size; i++)
         if (!read_pass(r, list.u.arr.elem[i], all)) return false;
@@ -242,12 +244,11 @@ static bool read_passes(struct reader *r, toml_datum_t top, struct passes *all) 
 
 static bool read_info(struct reader *r, toml_datum_t top, struct scene_info *info, struct passes *passes) {
     static const char *const keys[] = {"name", "description", "author", "license", "source", "tags", "fps", "scale", "loop",
-                                       "engine", "common", "frag", "params", "pass", NULL};
-    static const char *const engines[] = {"terrain", NULL};
+                                       "common", "frag", "params", "pass", NULL};
     if (!only_keys(r, top, keys)) return false;
     for (int i = 0; i < 5; i++)
         if (!override_string(r, top, keys[i], NULL, 0)) return false;
-    toml_datum_t tags = toml_get(top, "tags"), params = toml_get(top, "params"), t;
+    toml_datum_t tags = toml_get(top, "tags"), params = toml_get(top, "params");
     if (tags.type && tags.type != TOML_ARRAY) return fail(r, tags.lineno, "tags must be a list of strings");
     for (int i = 0; tags.type && i < tags.u.arr.size; i++)
         if (tags.u.arr.elem[i].type != TOML_STRING) return fail(r, tags.lineno, "tags must be a list of strings");
@@ -265,14 +266,7 @@ static bool read_info(struct reader *r, toml_datum_t top, struct scene_info *inf
         memset(p, 0, sizeof *p);
         if (!read_param(r, params.u.tab.key[i], params.u.tab.value[i], p)) return false;
     }
-
-    int engine = -1;
-    if (!override_choice(r, top, "engine", engines, &engine)) return false;
-    strcpy(info->engine, engine < 0 ? "shader" : engines[engine]);
-    if (engine < 0) return read_passes(r, top, passes);
-    if ((t = toml_get(top, "frag")).type || (t = toml_get(top, "pass")).type || (t = toml_get(top, "common")).type)
-        return fail(r, t.lineno, "a scene with an engine has no shaders");
-    return true;
+    return read_passes(r, top, passes);
 }
 
 static bool read_scene(struct scene_info *info, struct passes *passes, char *error, size_t size) {

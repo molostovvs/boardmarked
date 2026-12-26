@@ -15,7 +15,7 @@ impl Home {
         let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(test);
         let _ = fs::remove_dir_all(&root);
         let home = Home(root);
-        home.write("system/scenes/terrain/scene.toml", "name = \"Terrain\"\nengine = \"terrain\"\n");
+        home.write("system/scenes/terrain/scene.toml", "name = \"Terrain\"\nfrag = \"image.frag\"\n");
         fs::create_dir_all(home.0.join("run")).unwrap();
         fs::create_dir_all(home.0.join("bin")).unwrap();
         home

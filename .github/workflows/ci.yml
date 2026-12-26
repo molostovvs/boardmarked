@@ -15,7 +15,7 @@ concurrency:
 env:
   SOFTWARE_VULKAN: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
   PACKAGES: >-
-    cargo clippy gcc glslc libasan libubsan mesa-vulkan-drivers meson python3-pygments python3-scipy rustfmt tar
+    cargo clippy gcc glslc libasan libubsan mesa-vulkan-drivers meson python3-pygments rustfmt tar
     vulkan-loader-devel wayland-devel wayland-protocols-devel zstd
 
 jobs:

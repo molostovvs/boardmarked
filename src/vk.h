@@ -22,8 +22,9 @@ struct image {
 struct pipeline {
     const uint32_t *vert, *frag;
     size_t vert_size, frag_size;
-    VkSpecializationInfo constants;
     VkPrimitiveTopology topology;
+    VkCullModeFlags cull;
+    VkFrontFace front;
     VkBlendFactor blend_new, blend_old;
     VkFormat format;
     VkPipelineLayout layout;
@@ -32,6 +33,8 @@ struct pipeline {
 extern struct vk {
     dev_t preferred_device;
     VkDevice dev;
+    char device_name[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE];
+    bool draws_in_software;
     _Atomic uint64_t bytes_allocated_since_start;
 } vk;
 
@@ -66,8 +69,8 @@ enough_memory vk_open_output(struct output *o, uint32_t w, uint32_t h);
 void vk_close_output(struct output *o);
 
 VkBuffer vk_buffer(VkDeviceSize size, VkBufferUsageFlags usage);
-VkDeviceMemory vk_allocate(struct image *images, int n, VkBuffer buffer_or_null);
-enough_memory vk_try_allocate(struct image *images, int n, VkBuffer buffer_or_null, VkDeviceMemory *memory);
+VkDeviceMemory vk_allocate(struct image *images, int n);
+enough_memory vk_try_allocate(struct image *images, int n, VkDeviceMemory *memory);
 void vk_destroy_images(struct image *images, int n);
 VkDeviceMemory vk_map(VkBuffer buffer, void **data);
 VkPipeline vk_pipeline(const struct pipeline *p);
@@ -78,7 +81,7 @@ VkCommandBuffer vk_begin(struct output *o, uint32_t image);
 void vk_end(struct output *o, uint32_t image);
 void vk_label(VkCommandBuffer c, const char *name_or_null_to_end);
 void vk_barrier(VkCommandBuffer c, VkImage image, VkImageLayout from, VkImageLayout to);
-void vk_begin_rendering(VkCommandBuffer c, const struct image *target, VkAttachmentLoadOp load);
+void vk_begin_rendering_on_black(VkCommandBuffer c, const struct image *target);
 
 int vk_acquire(struct output *o);
 void vk_submit(struct output *o, uint32_t image);

@@ -15,7 +15,7 @@ depends=(
   vulkan-icd-loader
   wayland
 )
-makedepends=(cargo meson python-scipy shaderc vulkan-headers wayland-protocols)
+makedepends=(cargo meson shaderc vulkan-headers wayland-protocols)
 optdepends=(
   'shaderc: use your own scenes'
   'xdg-utils: open links and directories from boardmarked-gui'

@@ -17,7 +17,7 @@ struct param {
 };
 
 struct scene_info {
-    char id[64], dir[PATH_MAX], engine[16];
+    char id[64], dir[PATH_MAX];
     double fps, scale, loop;
     int param_count;
     struct param params[MAX_PARAMS];
@@ -29,7 +29,6 @@ char **scene_list(void);
 bool scene_is_shipped(const struct scene_info *info);
 
 struct scene {
-    const struct scene_type *type;
     bool needs_previous_frames;
     bool out_of_memory;
 };
@@ -40,14 +39,9 @@ struct moment {
     int64_t frame;
 };
 
-struct scene_type {
-    const char *engine;
-    struct scene *(*open)(const struct scene_info *info, char *error, size_t size);
-    void (*configure)(struct scene *s, const struct scene_info *info);
-    void (*start)(struct scene *s, struct output *o);
-    void (*stop)(struct scene *s);
-    void (*frame)(struct scene *s, uint32_t image, const struct moment *m);
-    void (*close)(struct scene *s);
-};
-
-extern const struct scene_type terrain_scene, shader_scene;
+struct scene *scene_open(const struct scene_info *info, char *error, size_t size);
+void scene_configure(struct scene *s, const struct scene_info *info);
+void scene_start(struct scene *s, struct output *o);
+void scene_stop(struct scene *s);
+void scene_draw(struct scene *s, uint32_t image, const struct moment *m);
+void scene_close(struct scene *s);

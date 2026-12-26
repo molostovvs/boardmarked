@@ -47,6 +47,5 @@ with tempfile.TemporaryDirectory(prefix="boardmarked-test-") as directory:
     first, second, later, last = (pixels(f"{directory}/f-{t}.ppm") for t in times)
 faults = [f"the first picture {fault}" for fault in faults_of_picture(first)]
 faults += [f"the later picture {fault}" for fault in faults_of_picture(later)]
-if "engine" not in declared:
-    faults += faults_of_motion(first, second, later, last)
+faults += faults_of_motion(first, second, later, last)
 sys.exit("\n".join(faults) or 0)

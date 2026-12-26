@@ -51,8 +51,8 @@ so this is where to look when something seems pointless. Each entry starts with 
   of linux-dmabuf says which one the compositor uses. When it does not say it, the integrated one is the usual one.
 - `vk_try_allocate` puts everything in one block, because the NVIDIA driver rounds every block up to 2 MiB.
 - `vk_pipeline` returns NULL: a driver may refuse a shader that is correct SPIR-V.
-- `open` in `struct scene_type` runs on a thread of its own while another scene draws. Two threads must not use the same
-  queue or command pool of Vulkan, so `open` records and submits nothing.
+- `scene_open` runs on a thread of its own while another scene draws. Two threads must not use the same
+  queue or command pool of Vulkan, so `scene_open` records and submits nothing.
 - `vk_close_output`: the compositor goes on showing the last frame of a closed swapchain.
 - `LONG_ENOUGH_TO_SEE_RETURNED_IMAGES_NS`: without explicit sync, the NVIDIA driver does not look for images that the
   compositor gave back when the timeout is below 1 us, and the wallpaper stands still after two frames.
@@ -62,6 +62,18 @@ so this is where to look when something seems pointless. Each entry starts with 
 - `VK_IMAGE_LAYOUT_PRESENT_SRC_KHR` needs no stage in `vk_barrier`, because the semaphore for presenting covers it.
 
 ## Terrain
+
+- `ROWS`, `COLUMNS`: a GPU takes in only so many triangles per clock, however small they are. Nearly all the time of this
+  scene goes there, and hardly any into its pixels, so a finer mesh costs time even where nobody sees it.
+- `cull = "back"` in `scene.toml` saves a tenth of the GPU time and changes no pixel: the rows go from far to near, so the
+  near side of a hill covers its far side anyway.
+- `line_spacing` comes from the slope of the ground, not from `fwidth`: a GPU takes derivatives from blocks of 2 x 2 pixels,
+  and at the edge of a hill such a block sees two hills. That draws dotted edges that flicker.
+- `EDGE_ON_SPACING`, `FACING_THAT_COVERS`: the buffer for the glow takes one sample for 4 x 4 pixels of the screen, without
+  antialiasing. A bright slope that comes out from behind a hill switched on whole rows of samples at once, and the glow
+  jumped. So slopes give less light when they are seen edge-on, and the edge of a hill is transparent in that buffer. A
+  wider blur did not help, and mipmaps cost 0.1 ms.
+- `whole_turns`: a wave fits into the loop only when it turns a whole number of times.
 
 ## Shader engine
 

@@ -1,3 +1,6 @@
-fs.copyfile('scene.toml', install: true, install_dir: data_dir / 'scenes/terrain')
-custom_target('terrain.bin', input: '../../tools/terrain-bake.py', output: 'terrain.bin', build_by_default: true,
-  command: [python, '@INPUT@', '21', '@OUTPUT@'], install: true, install_dir: data_dir / 'scenes/terrain')
+copies = []
+foreach f : ['scene.toml', 'terrain.glsl', 'terrain.vert', 'terrain.frag', 'glow.vert', 'glow.frag', 'blur.frag']
+  copies += fs.copyfile(f, install: true, install_dir: data_dir / 'scenes/terrain')
+endforeach
+custom_target('terrain shaders', input: copies, output: 'shaders.bin', command: [boardmarkedd, 'compile', '@OUTDIR@', '@OUTPUT@'],
+  build_by_default: true, install: true, install_dir: data_dir / 'scenes/terrain')

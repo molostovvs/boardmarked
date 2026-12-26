@@ -9,11 +9,8 @@ foreach xml : [meson.project_source_root() / 'protocol/wlr-layer-shell-unstable-
     command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
 endforeach
 
-shaders = []
-foreach s : ['terrain.vert', 'terrain.frag', 'terrain_small.frag', 'terrain_post.frag', 'full.vert']
-  shaders += custom_target(s, input: 'shaders' / s, output: s + '.inc', depfile: s + '.d',
-    command: [glslc, '-O', '--target-env=vulkan1.3', '-mfmt=num', '-MD', '-MF', '@DEPFILE@', '-o', '@OUTPUT@', '@INPUT@'])
-endforeach
+full_vert = custom_target('full.vert', input: 'shaders/full.vert', output: 'full.vert.inc',
+  command: [glslc, '-O', '--target-env=vulkan1.3', '-mfmt=num', '-o', '@OUTPUT@', '@INPUT@'])
 
 tomlc17 = static_library('tomlc17', '../third_party/tomlc17/tomlc17.c', c_args: '-w')
 stb = include_directories('../third_party/stb', is_system: true)
@@ -21,7 +18,7 @@ stb_image = static_library('stb_image', '../third_party/stb/stb_image.c', includ
 toml = declare_dependency(link_with: tomlc17, include_directories: include_directories('../third_party/tomlc17'))
 
 boardmarkedd = executable('boardmarkedd', 'main.c', 'compile.c', 'config.c', 'crash.c', 'gpu.c', 'hyprland.c', 'ipc.c', 'library.c', 'monitor.c',
-  'offscreen.c', 'playlist.c', 'shader.c', 'spirv.c', 'status.c', 'terrain.c', 'vk.c', 'watch.c', protocol_sources, shaders,
+  'offscreen.c', 'playlist.c', 'shader.c', 'spirv.c', 'status.c', 'vk.c', 'watch.c', protocol_sources, full_vert,
   c_args: ['-DDATA_DIR="@0@"'.format(data_dir), '-DVERSION="@0@"'.format(meson.project_version())],
   include_directories: stb, link_with: stb_image,
   dependencies: [toml, dependency('wayland-client'), dependency('vulkan'), dependency('threads'), cc.find_library('m')],
