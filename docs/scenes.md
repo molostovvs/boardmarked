@@ -144,6 +144,13 @@ GLSL 4.60 for Vulkan. A fragment shader has either `mainImage`, or its own `main
 
 `fragCoord` starts at the bottom left, as on Shadertoy. Animation time stands still while the wallpaper is hidden.
 
+The user can set the speed up to 16. Then one frame at 30 fps is half a second of `iTime`, and `iTimeDelta` is as large. A
+simulation in a buffer has to stand that: limit its step, `min(iTimeDelta, 0.05)`, or compute the state from `iTime`.
+
+`iTimeDelta` is the speed divided by `iFrameRate` in every frame, also in the first one and in one that a stopped wallpaper
+draws for a new setting. Only a scene that needs the previous frame gets 0 in frames where `iTime` stands still, so that the
+sum of all steps is the time. `iFrameRate` is 30 for a still picture (`fps = 0`).
+
 A shader with `mainImage` follows the rules of Shadertoy: variables without a value are 0, alpha is ignored, NaN is
 black, and names such as `sample`, `buffer` or `texture2D` are free to use. A channel is an image or a buffer: a shader
 that reads a cube map or a 3D texture does not compile, and neither does one that needs an optional feature of graphics
@@ -180,7 +187,9 @@ boardmarkedd check orbits --size 3440x1440 --param count=64 --at 330
 boardmarkedd render orbits /tmp/orbits --size 1720x720 --param count=20 0 2.5 60   # /tmp/orbits-0.ppm and so on
 ```
 
-Both draw the dark theme; `--theme light` draws the other one, and `--param` then sets the value for it.
+Both draw the dark theme; `--theme light` draws the other one, and `--param` then sets the value for it. `--speed 16` gives the
+frames the `iTimeDelta` that they have on the desktop at this speed, 0 to 16, with the `fps` of `scene.toml`. `check` then also
+looks for jumps in steps of that size: something that appears in less than one frame is a jump at this speed.
 
 `check` prints one JSON object:
 

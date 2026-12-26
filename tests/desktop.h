@@ -47,6 +47,10 @@ extern struct desktop {
     bool answers_nonsense;
     void (*after_answer)(void);
 
+    int color_scheme;
+    bool portal_is_old, portal_is_silent;
+    int bus_connections, questions_to_portal;
+
     pid_t daemon;
     bool daemon_ended, end_expected;
     int wait_status;
@@ -72,6 +76,11 @@ const struct frame *latest(const struct screen *s);
 void hyprland_open(void);
 void hyprland_event(const char *event);
 void hyprland_drop_event_streams(void);
+void bus_open(void);
+void bus_close(void);
+bool bus_is_connected(void);
+void set_color_scheme(int scheme);
+void portal_restart(void);
 void set_windows(struct screen *s, int n);
 void round_trip(void);
 void round_trips_for(double seconds);

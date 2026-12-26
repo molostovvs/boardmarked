@@ -65,10 +65,10 @@ class Scenes(unittest.TestCase):
                 frames.append(lambda x, y_from_top, d=f.read(), w=w: tuple(d[(y_from_top * w + x) * 3:][:3]))
         return frames if len(times) > 1 else frames[0]
 
-    def draw(self, body, toml=IMAGE, **more):
+    def draw(self, body, toml=IMAGE, args=(), **more):
         files = {k: more.pop(k) for k in list(more) if "_" in k}
         self.scene(toml, image_frag="void mainImage(out vec4 o, in vec2 f) { %s }" % body, **files)
-        return self.pixels(**more)
+        return self.pixels(*args, **more)
 
     def test_example_of_the_document_is_valid(self):
         with open(f"{ROOT}/docs/scenes.md") as f:
@@ -440,6 +440,21 @@ class Scenes(unittest.TestCase):
         at = self.draw("o = vec4(iTime, iTimeDelta * 10.0, iFrameRate, 255) / 255.0;", toml="fps = 5\nloop = 10\n" + IMAGE, times=("23",))
         self.assertEqual(at(0, 0), (3, 2, 5))
         self.assertEqual(self.draw("o = iMouse + vec4(0, 1, 0, 1);")(0, 0), (0, 255, 0))
+
+    def test_speed(self):
+        show = "o = vec4(iTime * 10.0, iTimeDelta * 10.0, 0, 255) / 255.0;"
+        self.assertEqual([self.draw(show, toml="fps = 5\n" + IMAGE, args=("--speed", speed), times=("8",))(0, 0) for speed in ("16", "0")], [(80, 32, 0), (80, 0, 0)])
+        self.scene(self.COUNTER % "rgba32f", a_frag=self.ADD, image_frag=self.SHOW)
+        self.assertEqual([self.pixels("--speed", speed, times=("4",))(3, 3)[0] for speed in ("1", "2", "16")], [41, 21, 4])
+        self.assertEqual(self.run_daemon("render", "test", f"{self.dir}/x", "--speed", "17", "0").stderr, "--speed goes from 0 to 16\n")
+
+    def test_check_finds_what_appears_within_a_frame_at_a_high_speed(self):
+        self.need_gpu()
+        self.scene(IMAGE, image_frag="void mainImage(out vec4 o, in vec2 f) { %s if (inside) o += 0.3 * smoothstep(7200.0, 7200.4, iTime) * smoothstep(7300.0, 7250.0, iTime); }" % self.SMALL_PART)
+        self.assertEqual(self.check("--size", "64x64")["warnings"], [])
+        warnings = self.check("--size", "64x64", "--speed", "16")["warnings"]
+        self.assertEqual(len(warnings), 1)
+        self.assertRegex(warnings[0], "^the picture jumps between two frames, at iTime = 720[01]")
 
     def test_neighbours_agree_about_the_noise_of_a_shared_cell(self):
         for name, hash in (("sine", "return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);"),

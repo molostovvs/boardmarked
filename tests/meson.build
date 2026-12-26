@@ -60,6 +60,7 @@ cases = [
   'wrong_setting_of_a_scene_changes_nothing_else',
   'broken_shader_keeps_the_picture',
   'scene_that_is_too_slow_keeps_the_picture',
+  'scene_that_is_too_slow_in_the_other_theme_is_not_shown',
   'scene_that_becomes_too_slow_is_taken_away',
   'edited_scene_goes_on_at_the_same_time',
   'missing_scene_keeps_the_picture_until_it_appears',
@@ -91,6 +92,20 @@ cases = [
   'window_shows_what_render_writes',
   'without_a_config_the_window_shows_terrain_as_render_does',
   'buffer_of_a_scene_outlives_the_covered_time',
+  'first_frame_has_the_theme_of_the_desktop',
+  'visible_wallpaper_changes_the_theme_softly',
+  'covered_wallpaper_changes_the_theme_in_one_frame',
+  'wallpaper_that_is_covered_on_the_way_gets_the_whole_theme',
+  'still_wallpaper_changes_the_theme_in_one_frame',
+  'slow_wallpaper_shows_the_new_theme_soon',
+  'theme_of_the_config_needs_no_bus',
+  'portal_that_never_answers_delays_nothing',
+  'old_portal_is_asked_in_the_old_way',
+  'portal_that_starts_again_is_asked_again',
+  'bus_that_goes_away_changes_nothing',
+  'each_theme_has_its_own_settings',
+  'every_frame_has_the_step_of_a_moving_wallpaper',
+  'highest_speed_works_with_a_buffer_across_the_end_of_the_loop',
 ]
 defined = []
 foreach name : cases

@@ -1,0 +1,89 @@
+name = "Koi"
+description = "Pale carp glide under dark water; in the light theme they are painted with ink on paper"
+author = "boardmarked"
+license = "AGPL-3.0-or-later"
+tags = ["water", "animals", "calm"]
+fps = 30
+loop = 1200
+common = "common.glsl"
+
+[params.color]
+type = "color"
+default = "#b4502f"
+light = "#ad3b2a"
+label = "Color of the patches"
+
+[params.fish]
+type = "int"
+default = 11
+min = 5
+max = 24
+label = "Number of fish"
+
+[params.size]
+type = "float"
+default = 1.0
+min = 0.6
+max = 1.6
+label = "Size of the fish"
+
+[params.clearness]
+type = "float"
+default = 1.0
+min = 0.5
+max = 1.6
+label = "Clearness of the water"
+
+[[pass]]
+target = "a"
+scale = 0.4
+vert = "waves.vert"
+frag = "waves.frag"
+topology = "triangle-strip"
+vertices = 130
+instances = 5
+blend = "add"
+
+[[pass]]
+target = "b"
+scale = 0.35
+frag = "bottom.frag"
+
+[[pass]]
+target = "b"
+scale = 0.35
+vert = "shadows.vert"
+frag = "shadows.frag"
+topology = "triangle-strip"
+vertices = 30
+instances = "fish"
+blend = "over"
+
+[[pass]]
+frag = "pond.frag"
+channels = ["a", "b"]
+
+[[pass]]
+vert = "fish.vert"
+frag = "fish.frag"
+topology = "triangle-strip"
+vertices = 748
+instances = "fish"
+blend = "over"
+channels = ["a"]
+
+[[pass]]
+vert = "strokes.vert"
+frag = "strokes.frag"
+topology = "triangle-strip"
+vertices = 396
+instances = 5
+blend = "over"
+
+[[pass]]
+vert = "floating.vert"
+frag = "floating.frag"
+topology = "triangle-strip"
+vertices = 4
+instances = 11
+blend = "over"

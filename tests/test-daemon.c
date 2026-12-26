@@ -2,7 +2,8 @@
 #include <signal.h>
 
 enum { W = 64, H = 32 };
-enum { ID, MILLISECONDS, FRAME, TONE };
+enum { ID, MILLISECONDS, FRAME, TONE, LIGHT, SHADE, STEP };
+enum { NO_PREFERENCE, PREFERS_DARK, PREFERS_LIGHT, FULLY_LIGHT = 1000 };
 
 static const char probe_shader[] =
     "vec4 number(int n) { return vec4(n & 255, n >> 8 & 255, n >> 16 & 255, 255) / 255.0; }\n"
@@ -14,6 +15,9 @@ static const char probe_shader[] =
     "    if (x == 1) o = number(int(round(iTime * 1000.0)));\n"
     "    if (x == 2) o = number(iFrame);\n"
     "    if (x == 3) o = number(param_tone);\n"
+    "    if (x == 4) o = number(int(round(iLight * 1000.0)));\n"
+    "    if (x == 5) o = number(param_shade);\n"
+    "    if (x == 6) o = number(int(round(iTimeDelta * 1000.0)));\n"
     "}\n";
 
 static int number_in(const struct frame *f, int cell) {
@@ -26,8 +30,9 @@ static int shown(const struct screen *s, int cell) { return number_in(latest(s),
 static void write_shader(const char *id, const char *text) { put_file(text, "data/boardmarked/scenes/%s/image.frag", id); }
 
 static void write_probe(const char *id, int number) {
-    char toml[256];
-    snprintf(toml, sizeof toml, "frag = \"image.frag\"\n[params.id]\ntype = \"int\"\ndefault = %d\n[params.tone]\ntype = \"int\"\ndefault = 0\n", number);
+    char toml[512];
+    snprintf(toml, sizeof toml, "frag = \"image.frag\"\n[params.id]\ntype = \"int\"\ndefault = %d\n[params.tone]\ntype = \"int\"\ndefault = 0\n"
+             "[params.shade]\ntype = \"int\"\ndefault = 100\nlight = 200\nmin = 0\nmax = 300\n", number);
     write_shader(id, probe_shader);
     put_file(toml, "data/boardmarked/scenes/%s/scene.toml", id);
 }
@@ -376,6 +381,17 @@ static void scene_that_is_too_slow_keeps_the_picture(void) {
     WAIT(shown(s, ID) == 2);
 }
 
+static void scene_that_is_too_slow_in_the_other_theme_is_not_shown(void) {
+    write_probe("slow", 4);
+    write_shader("slow", "void mainImage(out vec4 o, in vec2 f) { float x = f.x; if (iLight > 0.5) for (int i = 0; i < 60000; i++) x += sin(x + f.y); o = vec4(x); }\n");
+    prepare("scene = [\"slow\", \"two\"]\nevery = \"0\"\nfps = 240\n");
+    struct screen *s = plug("DP-1", 344, 144);
+    start_daemon();
+    WAIT(s->frames > 0);
+    CHECK(shown(s, ID) == 2);
+    CHECK(strstr(field("DP-1", "error"), "slow: too slow: a frame at 344x144 would take about ") != NULL);
+}
+
 static void scene_that_becomes_too_slow_is_taken_away(void) {
     write_probe("later", 4);
     write_shader("later", "void mainImage(out vec4 o, in vec2 f) { float x = f.x; if (iTime > 0.5) for (int i = 0; i < 30000; i++) x += sin(x + f.y); o = vec4(4, 0, 0, 255) / 255.0 + x * 1e-30; }\n");
@@ -418,7 +434,7 @@ static void next_and_previous_answer_with_the_scene_on_the_screen(void) {
     static const struct { const char *request; int id; } steps[] =
         {{"next", 2}, {"next DP-1", 3}, {"next", 1}, {"previous", 3}, {"previous DP-1", 2}};
     for (size_t i = 0; i < sizeof steps / sizeof *steps; i++) {
-        CHECK(strstr(request(steps[i].request), "\"error\": null, \"outputs\"") != NULL);
+        CHECK(strstr(request(steps[i].request), "\"error\": null, \"theme\"") != NULL);
         CHECK(shown(s, ID) == steps[i].id);
     }
     CHECK_STR(request("next DP-7"), "{\"error\": \"no such output: DP-7\"}\n");
@@ -740,6 +756,206 @@ static void buffer_of_a_scene_outlives_the_covered_time(void) {
     set_windows(s, 0);
     wait_for_frames(s, 5);
     for (int i = 0; i < s->frames; i++) CHECK(number_in(&s->frame[i], 0) == i + 1);
+}
+
+static struct screen *start_with_portal(const char *config, int scheme) {
+    desktop.color_scheme = scheme;
+    bus_open();
+    return start(config);
+}
+
+static void check_theme(const struct screen *s, bool light) {
+    CHECK(shown(s, LIGHT) == (light ? FULLY_LIGHT : 0));
+    CHECK(shown(s, SHADE) == (light ? 200 : 100));
+    CHECK_STR(field(NULL, "theme"), light ? "light" : "dark");
+}
+
+static void first_frame_has_the_theme_of_the_desktop(void) {
+    struct screen *s = start_with_portal("scene = \"one\"\nfps = 240\n", PREFERS_LIGHT);
+    CHECK(number_in(&s->frame[0], LIGHT) == FULLY_LIGHT);
+    wait_for_frames(s, 5);
+    check_theme(s, true);
+    CHECK(desktop.bus_connections == 1 && desktop.questions_to_portal == 1);
+}
+
+static void check_soft_way(const struct screen *s, int from, bool to_light) {
+    int between = 0;
+    for (int i = from; i < s->frames; i++) {
+        int before = number_in(&s->frame[i - 1], LIGHT), now = number_in(&s->frame[i], LIGHT);
+        CHECK(to_light ? now >= before : now <= before);
+        bool rounded_to_the_half = now == FULLY_LIGHT / 2;
+        CHECK(rounded_to_the_half || number_in(&s->frame[i], SHADE) == (now > FULLY_LIGHT / 2 ? 200 : 100));
+        between += now != 0 && now != FULLY_LIGHT;
+    }
+    CHECK(between > 3);
+}
+
+static void visible_wallpaper_changes_the_theme_softly(void) {
+    struct screen *s = start_with_portal("scene = \"one\"\nfps = 60\n[scenes.one]\nspeed = 0\n", PREFERS_DARK);
+    wait_for_frames(s, 5);
+    check_theme(s, false);
+    for (int light = 1; light >= 0; light--) {
+        int before = s->frames, there = light ? FULLY_LIGHT : 0;
+        double began = seconds_now();
+        set_color_scheme(light ? PREFERS_LIGHT : NO_PREFERENCE);
+        WAIT(shown(s, LIGHT) == there);
+        CHECK(latest(s)->arrived_seconds - began >= 0.95);
+        check_soft_way(s, before, light);
+        check_theme(s, light);
+    }
+    check_frames_follow_each_other(s, 0, 0);
+}
+
+static void covered_wallpaper_changes_the_theme_in_one_frame(void) {
+    struct screen *s = start_with_portal("scene = \"one\"\nfps = 240\n", PREFERS_DARK);
+    wait_for_frames(s, 5);
+    set_windows(s, 1);
+    WAIT(s->images == 0);
+    for (int light = 1; light >= 0; light--) {
+        int before = s->frames;
+        set_color_scheme(light ? PREFERS_LIGHT : PREFERS_DARK);
+        WAIT(s->frames > before);
+        WAIT(s->images == 0);
+        check_no_new_frames_for(s, 0.1);
+        CHECK(s->frames == before + 1);
+        check_theme(s, light);
+    }
+}
+
+static void wallpaper_that_is_covered_on_the_way_gets_the_whole_theme(void) {
+    struct screen *s = start_with_portal("scene = \"one\"\nfps = 240\n", PREFERS_DARK);
+    set_color_scheme(PREFERS_LIGHT);
+    WAIT(shown(s, LIGHT) > 0);
+    CHECK(shown(s, LIGHT) < FULLY_LIGHT);
+    set_windows(s, 1);
+    WAIT(s->images == 0);
+    check_theme(s, true);
+}
+
+static void still_wallpaper_changes_the_theme_in_one_frame(void) {
+    struct screen *s = start_with_portal("scene = \"one\"\nfps = 0\n", PREFERS_DARK);
+    set_color_scheme(PREFERS_LIGHT);
+    WAIT(s->frames == 2);
+    check_theme(s, true);
+    write_config("scene = \"one\"\nfps = 240\n");
+    wait_for_frames(s, 2);
+    request("pause");
+    int before = s->frames;
+    set_color_scheme(PREFERS_DARK);
+    WAIT(s->frames > before);
+    check_no_new_frames_for(s, 0.1);
+    CHECK(s->frames == before + 1);
+    check_theme(s, false);
+}
+
+static void slow_wallpaper_shows_the_new_theme_soon(void) {
+    struct screen *s = start_with_portal("scene = \"one\"\nfps = 0.01\n", PREFERS_DARK);
+    double began = seconds_now();
+    set_color_scheme(PREFERS_LIGHT);
+    WAIT(shown(s, LIGHT) == FULLY_LIGHT);
+    CHECK(seconds_now() - began < 50);
+    CHECK(shown(s, MILLISECONDS) == 0);
+}
+
+static void theme_of_the_config_needs_no_bus(void) {
+    struct screen *s = start_with_portal("scene = \"one\"\nfps = 240\ntheme = \"light\"\n", PREFERS_DARK);
+    wait_for_frames(s, 5);
+    check_theme(s, true);
+    CHECK(desktop.bus_connections == 0);
+    write_config("scene = \"one\"\nfps = 240\ntheme = \"dark\"\n");
+    WAIT(shown(s, LIGHT) == 0);
+    check_theme(s, false);
+    CHECK(desktop.bus_connections == 0);
+    desktop.color_scheme = PREFERS_LIGHT;
+    write_config("scene = \"one\"\nfps = 240\n");
+    WAIT(shown(s, LIGHT) == FULLY_LIGHT);
+    CHECK(bus_is_connected());
+    write_config("scene = \"one\"\nfps = 240\ntheme = \"light\"\n");
+    WAIT(!bus_is_connected());
+    check_theme(s, true);
+}
+
+static void portal_that_never_answers_delays_nothing(void) {
+    desktop.portal_is_silent = true;
+    struct screen *s = start_with_portal("scene = \"one\"\nfps = 240\n", PREFERS_LIGHT);
+    wait_for_frames(s, 5);
+    CHECK(desktop.questions_to_portal == 1);
+    check_theme(s, false);
+    set_color_scheme(PREFERS_LIGHT);
+    WAIT(shown(s, LIGHT) == FULLY_LIGHT);
+}
+
+static void old_portal_is_asked_in_the_old_way(void) {
+    desktop.portal_is_old = true;
+    struct screen *s = start_with_portal("scene = \"one\"\nfps = 240\n", PREFERS_LIGHT);
+    WAIT(shown(s, LIGHT) == FULLY_LIGHT);
+    CHECK(desktop.questions_to_portal == 2);
+}
+
+static void portal_that_starts_again_is_asked_again(void) {
+    struct screen *s = start_with_portal("scene = \"one\"\nfps = 240\n", PREFERS_DARK);
+    desktop.color_scheme = PREFERS_LIGHT;
+    portal_restart();
+    WAIT(shown(s, LIGHT) == FULLY_LIGHT);
+    CHECK(desktop.questions_to_portal == 2);
+}
+
+static void bus_that_goes_away_changes_nothing(void) {
+    struct screen *s = start_with_portal("scene = \"one\"\nfps = 240\n", PREFERS_LIGHT);
+    bus_close();
+    round_trips_for(0.1);
+    wait_for_frames(s, 5);
+    check_theme(s, true);
+    bus_open();
+    desktop.color_scheme = PREFERS_DARK;
+    write_config("scene = \"one\"\nfps = 120\n");
+    WAIT(shown(s, LIGHT) == 0);
+}
+
+static void each_theme_has_its_own_settings(void) {
+    struct screen *s = start_with_portal("scene = \"one\"\nfps = 0\n[scenes.one.params]\nshade = 7\ntone = 3\n[scenes.one.light_params]\nshade = 8\n", PREFERS_DARK);
+    CHECK(shown(s, SHADE) == 7 && shown(s, TONE) == 3);
+    set_color_scheme(PREFERS_LIGHT);
+    WAIT(s->frames == 2);
+    CHECK(shown(s, SHADE) == 8 && shown(s, TONE) == 3);
+    write_config("scene = \"one\"\nfps = 0\n[scenes.one.params]\nshade = 7\ntone = 4\n[scenes.one.light_params]\nshade = 301\n");
+    WAIT(s->frames == 3);
+    CHECK(shown(s, SHADE) == 200 && shown(s, TONE) == 4);
+    CHECK_STR(field("DP-1", "error"), "config.toml: line 7: shade must be a whole number from 0 to 300");
+}
+
+static void every_frame_has_the_step_of_a_moving_wallpaper(void) {
+    enum { STEP_MS = 160 };
+    struct screen *s = start_with_portal("scene = \"one\"\nfps = 100\n[scenes.one]\nspeed = 16\n", PREFERS_DARK);
+    wait_for_frames(s, 3);
+    set_windows(s, 1);
+    WAIT(s->images == 0);
+    set_color_scheme(PREFERS_LIGHT);
+    WAIT(shown(s, LIGHT) == FULLY_LIGHT);
+    for (int i = 0; i < s->frames; i++) CHECK(number_in(&s->frame[i], STEP) == STEP_MS);
+    CHECK(shown(s, MILLISECONDS) == number_in(&s->frame[s->frames - 2], MILLISECONDS));
+    write_config("scene = \"one\"\nfps = 100\n[scenes.one]\nspeed = 0\n[scenes.one.params]\ntone = 1\n");
+    WAIT(shown(s, TONE) == 1);
+    CHECK(shown(s, STEP) == 0);
+}
+
+static void highest_speed_works_with_a_buffer_across_the_end_of_the_loop(void) {
+    enum { STEP_MS = 533, LOOP_MS = 2000, STEPS = 12 };
+    put_file("loop = 2\nfps = 30\n[[pass]]\ntarget = \"a\"\nformat = \"rgba32f\"\nfrag = \"sum.frag\"\nchannels = [\"a\"]\n"
+             "[[pass]]\nfrag = \"image.frag\"\nchannels = [{ source = \"a\", filter = \"nearest\" }]\n", "data/boardmarked/scenes/fast/scene.toml");
+    put_file("void mainImage(out vec4 o, in vec2 f) { o = texelFetch(iChannel0, ivec2(f), 0) + vec4(iTimeDelta, 0, 0, 0); }\n",
+             "data/boardmarked/scenes/fast/sum.frag");
+    write_shader("fast", "vec4 number(float s) { int n = int(round(s * 1000.0)); return vec4(n & 255, n >> 8 & 255, n >> 16 & 255, 255) / 255.0; }\n"
+                         "void mainImage(out vec4 o, in vec2 f) { int x = int(f.x); o = number(x == 0 ? texelFetch(iChannel0, ivec2(f), 0).x : x == 1 ? iTime : iTimeDelta); }\n");
+    struct screen *s = start("scene = \"fast\"\n[scenes.fast]\nspeed = 16\n");
+    wait_for_frames(s, STEPS);
+    CHECK(number_in(&s->frame[0], 0) == 0 && number_in(&s->frame[0], 2) == 0);
+    for (int i = 1; i <= STEPS; i++) {
+        int time = i * 1600 / 3;
+        CHECK(number_in(&s->frame[i], 2) == STEP_MS);
+        CHECK(abs(number_in(&s->frame[i], 0) - time) <= 1);
+        CHECK(abs(number_in(&s->frame[i], MILLISECONDS) - time % LOOP_MS) <= 1);
+    }
 }
 
 static const struct test { const char *name; void (*run)(void); } tests[] = {
