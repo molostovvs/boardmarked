@@ -4,17 +4,19 @@ author = "boardmarked"
 license = "AGPL-3.0-or-later"
 tags = ["sky", "night", "calm"]
 fps = 20
-loop = 600
+loop = 300
 common = "common.glsl"
 
 [params.color]
 type = "color"
 default = "#5fc79a"
+light = "#74b3a0"
 label = "Color of the curtains"
 
 [params.crown]
 type = "color"
 default = "#6a62b0"
+light = "#98a2cc"
 label = "Color of their upper ends"
 
 [params.brightness]
