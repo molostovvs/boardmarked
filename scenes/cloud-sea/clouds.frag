@@ -1,5 +1,6 @@
 const float PIXELS_OF_AN_EDGE = 3.0;
 const int STEPS = 48;
+const float STEEPEST_CLOUD = 0.8;
 const vec2 TOWN = vec2(-0.9, 6.2);
 
 vec3 cloud(vec4 surface, vec2 place) {
@@ -22,8 +23,10 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     vec2 ray = vec2(p.x / FOCAL_LENGTH, 1.0);
     float left = 1.0, previous_z = (CAMERA_HEIGHT - HIGHEST) / down, previous_inside = 0.0;
     vec3 sum = vec3(0.0);
-    float step_height = (HIGHEST - LOWEST) / float(STEPS);
-    for (int i = 1; i <= STEPS; i++) {
+    float step_height = (HIGHEST - LOWEST) / float(STEPS), fastest_approach = step_height * (1.0 + STEEPEST_CLOUD / down);
+    int next;
+    for (int i = 1; i <= STEPS; i = next) {
+        next = i + 1;
         float y = HIGHEST - step_height * float(i), z = (CAMERA_HEIGHT - y) / down;
         float inside = texture(iChannel0, map_of_ground(ray * z)).x - y;
         if (inside > 0.0) {
@@ -41,7 +44,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
             sum += weight * mix(cloud(texture(iChannel0, map_of_ground(place)), place), far_color, haze(z));
             left *= stays;
             if (left < 0.01) break;
-        }
+        } else next = i + max(int(-inside / fastest_approach), 1);
         previous_inside = inside;
         previous_z = z;
     }

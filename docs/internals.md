@@ -126,6 +126,19 @@ so this is where to look when something seems pointless. Each entry starts with 
 - `spikelets` looks only at the grains on the side of the pixel, and `pitches_down_to_the_lowest_grain` is the most that a grain
   with its awn reaches up from its foot. Most of the time of a pixel goes there.
 
+## Cloud sea
+
+- `is_deep_in_clouds`: more than half of the mountains lie below the clouds, and shading them there took most of the time on
+  integrated graphics. A strip ends early only when both of its rows are deep, because the front slopes of far mountains are
+  steep, and the shore line lies in the middle of a strip there.
+- `OVERLAP`: only the crest of a strip fades out over a pixel. The others end where the next one begins, and without half a pixel
+  more there would be holes where a strip is twisted.
+- `veil`: the clouds between a mountain and the camera change slowly, so the vertex shader looks for them. It hands on the
+  logarithm of the mist, because the mist itself grows by a power of e in each `MIST_HEIGHT` and cannot be linear in between.
+- `PIXELS_OF_A_COLUMN`: triangles that are only some pixels wide cost integrated graphics more than their pixels.
+- `MASSIFS` as the end of the loop in `ridges.vert`: the driver of Intel unrolls a loop with a constant count. Another one reads
+  `FIRST_ROW` from memory in each pass.
+
 ## Shader engine
 
 - `bottom_row_first`, `top_row_first`: WebGL stores a buffer with its bottom row first and shaders from there count on

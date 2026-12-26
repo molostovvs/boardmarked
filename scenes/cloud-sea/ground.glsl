@@ -40,19 +40,6 @@ vec3 nearest_on_arete(vec2 place, Arete a) {
     return vec3(length(away - t * along), mix(a.from.z, a.to.z, t * mix(1.0, t * (3.0 - 2.0 * t), 0.35)) - VALLEY, t * length(along));
 }
 
-float broad_ground(vec2 place) {
-    float top = VALLEY;
-    for (int i = 0; i < MASSIFS; i++) {
-        Massif m = MASSIF[i];
-        if (place.x < m.area.x || place.x > m.area.y || place.y < m.area.z || place.y > m.area.w) continue;
-        for (int k = m.first; k < m.end; k++) {
-            vec3 near = nearest_on_arete(place, ARETE[k]);
-            top = max(top, below_arete(near.x, near.y, m.steepness));
-        }
-    }
-    return top;
-}
-
 vec2 seen_columns(Massif m) {
     float aspect = iResolution.x / iResolution.y;
     float left = min(m.area.x / m.area.z, m.area.x / m.area.w), right = max(m.area.y / m.area.z, m.area.y / m.area.w);

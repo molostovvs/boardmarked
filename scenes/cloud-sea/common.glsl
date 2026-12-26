@@ -13,6 +13,19 @@ float hash(ivec2 p) {
     return float(n * 2246822519u >> 8) / 16777216.0;
 }
 
+vec4 hash_of_products(uvec2 columns, uint row) {
+    uvec4 n = (columns.xyxy ^ uvec4(uvec2(row), uvec2(row + 3812015801u))) * 1597334673u;
+    n ^= n >> 15;
+    return vec4(n * 2246822519u >> 8) / 16777216.0;
+}
+
+vec4 hash_of_corners(ivec2 columns, int row) { return hash_of_products(uvec2(columns) * 1597334673u, uint(row) * 3812015801u); }
+
+vec4 hash_of_corners(ivec2 cell) {
+    uvec2 products = uvec2(cell) * uvec2(1597334673u, 3812015801u);
+    return hash_of_products(products.x + uvec2(0u, 1597334673u), products.y);
+}
+
 float smooth_noise(float x, int row) {
     float f = fract(x);
     int column = int(floor(x));
@@ -23,7 +36,9 @@ float smooth_noise(vec2 p) {
     ivec2 cell = ivec2(floor(p));
     vec2 f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(cell), hash(cell + ivec2(1, 0)), f.x), mix(hash(cell + ivec2(0, 1)), hash(cell + ivec2(1, 1)), f.x), f.y);
+    vec4 corners = hash_of_corners(cell);
+    vec2 across = mix(corners.xz, corners.yw, f.x);
+    return mix(across.x, across.y, f.y);
 }
 
 float distance_of_row(float row) {
@@ -37,9 +52,13 @@ vec2 ground_of_map(vec2 uv) {
     return vec2((uv.x * 2.0 - 1.0) * half_width_of_map() * z / FOCAL_LENGTH, z);
 }
 
-vec2 map_of_ground(vec2 place) {
+float row_of_thinned_out(float thinned_out) {
     float near = pow(NEAREST, -ROWS_THIN_OUT), far = pow(FARTHEST, -ROWS_THIN_OUT);
-    return vec2(place.x / place.y * FOCAL_LENGTH / half_width_of_map() * 0.5 + 0.5, (pow(place.y, -ROWS_THIN_OUT) - near) / (far - near));
+    return (thinned_out - near) / (far - near);
+}
+
+vec2 map_of_ground(vec2 place) {
+    return vec2(place.x / place.y * FOCAL_LENGTH / half_width_of_map() * 0.5 + 0.5, row_of_thinned_out(pow(place.y, -ROWS_THIN_OUT)));
 }
 
 float haze(float distance_) { return 1.0 - exp(-distance_ / 32.0); }

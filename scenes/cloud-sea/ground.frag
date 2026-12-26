@@ -41,8 +41,21 @@ vec2 ground_and_gully(vec2 place, Massif m) {
     return vec2(top - 0.10 * in_couloir + (crag - 0.4) * 0.28 * rough * m.roughness * smoothstep(-0.8, 0.1, top), 0.5 * (gully + crag));
 }
 
+float broad_ground(vec2 place) {
+    float top = VALLEY;
+    for (int i = 0; i < MASSIFS; i++) {
+        Massif m = MASSIF[i];
+        if (place.x < m.area.x || place.x > m.area.y || place.y < m.area.z || place.y > m.area.w) continue;
+        for (int k = m.first; k < m.end; k++) {
+            vec3 near = nearest_on_arete(place, ARETE[k]);
+            top = max(top, below_arete(near.x, near.y, m.steepness));
+        }
+    }
+    return top;
+}
+
 void mainImage(out vec4 ground, in vec2 fragCoord) {
     vec2 sheet = fragCoord / iResolution.xy * SHEETS;
     int massif = int(sheet.x) + SHEETS.x * int(sheet.y);
-    ground = vec4(ground_and_gully(place_on_sheet(massif, fract(sheet)), MASSIF[massif]), 0.0, 1.0);
+    ground = vec4(ground_and_gully(place_on_sheet(massif, fract(sheet)), MASSIF[massif]), broad_ground(ground_of_map(fragCoord / iResolution.xy)), 1.0);
 }

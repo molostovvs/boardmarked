@@ -2,16 +2,13 @@
 const vec2 WIND = vec2(-0.80, -0.60);
 const float WIND_SPEED = 0.028;
 const int OCTAVES = 8;
+const float LEAST_VISIBLE = 0.01;
 
 float flowing_noise(vec2 p, float period, float turn) {
-    vec2 cell = floor(p), f = p - cell;
-    vec4 corners;
-    for (int i = 0; i < 4; i++) {
-        vec2 corner = vec2(i & 1, i >> 1), id = cell + corner;
-        id.x -= period * floor(id.x / period + 0.5 / period);
-        float angle = TAU * hash(ivec2(id)) + turn;
-        corners[i] = dot(vec2(cos(angle), sin(angle)), f - corner);
-    }
+    vec2 cell = floor(p), f = p - cell, columns = vec2(cell.x, cell.x + 1.0);
+    columns -= period * floor(columns / period + 0.5 / period);
+    vec4 angles = TAU * hash_of_corners(ivec2(columns), int(cell.y)) + turn;
+    vec4 corners = cos(angles) * vec4(f.x, f.x - 1.0, f.x, f.x - 1.0) + sin(angles) * vec4(f.yy, f.yy - 1.0);
     vec2 s = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
     return mix(mix(corners.x, corners.y, s.x), mix(corners.z, corners.w, s.x), s.y);
 }
@@ -72,6 +69,8 @@ void mainImage(out vec4 height, in vec2 fragCoord) {
     float footprint = 1.8 / iResolution.y * pow(place.y, 1.0 + ROWS_THIN_OUT);
     float frequency = 0.30, strength = 0.30 * mix(0.8, 1.0, smoothstep(1.5, 6.0, place.y)), sum = 0.0, warp = 0.0;
     for (int i = 0; i < OCTAVES; i++) {
+        float visible = exp(-pow(footprint * frequency * 1.5, 2.0));
+        if (visible < LEAST_VISIBLE) break;
         float stretch = mix(1.0, 0.65, float(i) / float(OCTAVES - 1));
         float cells = round(WIND_SPEED * LOOP_SECONDS * frequency * stretch);
         vec2 q = vec2(flow.x * stretch, flow.y + warp) * frequency + float(i) * vec2(3.7, 11.3);
@@ -79,7 +78,6 @@ void mainImage(out vec4 height, in vec2 fragCoord) {
         float turns = round(5.0 * sqrt(frequency / 0.30));
         float n = flowing_noise(q, cells, turns * t * (i % 2 == 0 ? 1.0 : -1.0));
         n = mix(n, 2.2 * sqrt(n * n + 0.004) - 0.55, 0.45);
-        float visible = exp(-pow(footprint * frequency * 1.5, 2.0));
         sum += strength * visible * n;
         warp += 0.27 * n / frequency;
         frequency *= 2.03;
@@ -89,5 +87,5 @@ void mainImage(out vec4 height, in vec2 fragCoord) {
     float sea = 0.05 + 0.25 * param_level + breath + sum;
     float fall = fall_over_the_saddle(place, sum, 0.50 + 0.13 * sin(7.0 * t) + 0.10 * param_level), pours = smoothstep(0.0, 0.24, fall - sea);
     float veils = pours > 0.0 ? veils_of_the_fall(place, sum) : 0.0;
-    height = vec4(max(sea, fall + 0.10 * pours * veils), pours, broad_ground(place), veils);
+    height = vec4(max(sea, fall + 0.10 * pours * veils), pours, texelFetch(iChannel0, ivec2(fragCoord), 0).z, veils);
 }

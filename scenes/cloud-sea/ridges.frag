@@ -1,30 +1,23 @@
 layout(location = 0) in vec3 place;
 layout(location = 1) in float below_edge;
 layout(location = 2) in vec2 rock;
+layout(location = 3) in vec2 veil;
 layout(location = 0) out vec4 color;
 
-const int STEPS = 7;
-const float MIST = 3.2, MIST_HEIGHT = 0.05, SOFT_SHORE = 0.075;
+const float SOFT_SHORE = 0.075;
 
-float clear_view(vec3 place) {
-    float way_down = min(HIGHEST, CAMERA_HEIGHT - 0.01) - place.y;
-    if (way_down <= 0.0) return 1.0;
-    vec2 ray = place.xz / (CAMERA_HEIGHT - place.y);
-    float mist = 0.0, lowest_pass = SOFT_SHORE;
-    for (int i = 0; i < STEPS; i++) {
-        float way_back = float(i) / float(STEPS - 1), y = place.y + way_down * way_back * way_back;
-        float above_clouds = y - textureLod(iChannel0, map_of_ground(ray * (CAMERA_HEIGHT - y)), 0.0).x;
-        lowest_pass = min(lowest_pass, above_clouds);
-        mist += way_back * exp(-max(above_clouds, 0.0) / MIST_HEIGHT);
-    }
-    return smoothstep(0.0, SOFT_SHORE, lowest_pass) * exp(-MIST * mist * 2.0 * way_down / float(STEPS) * ray.y);
+float climb_of_noise(vec2 from, vec2 step_) {
+    vec2 middle = from + 0.5 * step_, f = fract(middle), s = f * f * (3.0 - 2.0 * f), slope = 6.0 * f * (1.0 - f);
+    ivec2 cell = ivec2(floor(middle));
+    vec4 n = hash_of_corners(cell);
+    return dot(step_ * slope, vec2(mix(n.y - n.x, n.w - n.z, s.y), mix(n.z - n.x, n.w - n.y, s.x)));
 }
 
 float fine_climb(vec3 place) {
     vec2 q = (place.xz + vec2(0.4, 0.9) * place.y) * 102.0 / place.z, lamp = TO_LIGHT * 0.35;
     float sum = 0.0;
     for (int i = 0; i < 3; i++) {
-        sum += smooth_noise(q + lamp) - smooth_noise(q);
+        sum += climb_of_noise(q, lamp);
         q = mat2(1.66, 1.18, -1.18, 1.66) * q;
     }
     return sum;
@@ -34,7 +27,7 @@ void main() {
     vec2 screen = vec2(gl_FragCoord.x, iResolution.y - gl_FragCoord.y) / iResolution.xy;
     vec2 p = (screen * 2.0 - 1.0) * vec2(iResolution.x / iResolution.y, 1.0);
     float edge = clamp(below_edge + 0.5, 0.0, 1.0);
-    float clear = clear_view(place);
+    float clear = smoothstep(0.0, SOFT_SHORE, veil.x) * exp(-exp(veil.y));
     if (edge * clear < 0.002) discard;
 
     float climb = rock.x + 1.1 * fine_climb(place);
