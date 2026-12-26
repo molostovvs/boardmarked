@@ -47,7 +47,8 @@ float moving_slower_than_frames(float cycles_per_second) { return 1.0 - smoothst
 float wind_at(vec2 ground, float seconds) {
     vec2 p = vec2(dot(ground, WIND_WAY), dot(ground, vec2(-WIND_WAY.y, WIND_WAY.x)));
     p.x += 1.6 * sin(0.45 * p.y) + 0.7 * sin(1.1 * p.y + 1.0);
-    float gust = smoothstep(0.38, 0.80, travelling_noise(p / vec2(7.0, 14.0) + 300.0, 720.0, seconds));
+    vec2 front = mix(vec2(0.0, 1.15), vec2(0.38, 0.80), moving_slower_than_frames(0.6));
+    float gust = smoothstep(front.x, front.y, travelling_noise(p / vec2(7.0, 14.0) + 300.0, 720.0, seconds));
     float waves = travelling_noise(p / vec2(2.3, 5.5) + 700.0, WAVES_PER_LOOP, seconds);
     waves = mix(0.5, waves, 0.2 + 0.8 * moving_slower_than_frames(0.5 * WAVES_PER_LOOP / LOOP_SECONDS));
     return param_wind * (0.10 + gust * (0.28 + 1.02 * waves) + 0.12 * waves);
@@ -82,7 +83,8 @@ vec3 firefly_place(int i, vec4 chance) {
 float firefly_pulse(vec4 chance) {
     float pulses = floor(LOOP_SECONDS / mix(4.8, 7.5, chance.w));
     float seconds = fract(iTime / LOOP_SECONDS * pulses + chance.y) * LOOP_SECONDS / pulses;
-    return smoothstep(0.0, 0.7, seconds) * exp(-max(seconds - 0.7, 0.0) * 0.85) * (1.0 - iLight);
+    float pulse = smoothstep(0.0, 0.7, seconds) * exp(-max(seconds - 0.7, 0.0) * 0.85);
+    return mix(0.35, pulse, moving_slower_than_frames(0.7)) * (1.0 - iLight);
 }
 
 float grain(vec2 pixel) {
