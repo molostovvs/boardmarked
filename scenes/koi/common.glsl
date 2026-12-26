@@ -121,10 +121,10 @@ vec2 clip_from(vec2 p) { return vec2(p.x * iResolution.y / iResolution.x, p.y); 
 const vec3 DEEP_WATER = vec3(0.012, 0.024, 0.030), HIGH_WATER = vec3(0.058, 0.096, 0.101);
 const vec3 PAPER = vec3(0.945, 0.925, 0.880), INK = vec3(0.090, 0.086, 0.088);
 
-vec3 paper(vec2 pixel) {
-    float grain = noise(pixel * vec2(0.55, 0.75)) - 0.5, fibre = noise(turned(pixel, 0.5) * vec2(0.035, 0.7)) - 0.5;
-    float other = noise(turned(pixel, -0.9) * vec2(0.03, 0.6)) - 0.5;
-    return PAPER * (1.0 + 0.022 * grain + 0.020 * fibre + 0.018 * other);
+const float MOST_ROUGHNESS = 0.06;
+
+vec3 paper(sampler2D roughness, vec2 fragCoord) {
+    return PAPER * (1.0 + MOST_ROUGHNESS * (texelFetch(roughness, ivec2(fragCoord), 0).r - 0.5));
 }
 
 const float RING_SPEED = 0.052;

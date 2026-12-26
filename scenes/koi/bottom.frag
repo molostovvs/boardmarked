@@ -24,7 +24,6 @@ Stones stones(vec2 p, float share, int layer) {
 }
 
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
-    if (iLight == 1.0) { fragColor = vec4(0.0); return; }
     vec2 p = (2.0 * fragCoord - iResolution.xy) / iResolution.y;
     Stones small = stones(turned(p, 0.4) / 0.105, 0.90, 1), large = stones(turned(p, 1.1) / 0.20, 0.40, 2);
     vec3 color = mix(MUD, small.color * 0.75, small.cover);

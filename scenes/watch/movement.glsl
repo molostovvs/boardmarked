@@ -120,10 +120,14 @@ float glint(vec2 p, vec2 along, vec3 light, float sharpness) {
     return exp(-(with_grain * with_grain * sharpness + across * across * 2.0) / (half_way.z * half_way.z));
 }
 
-float brushed(vec2 p, vec2 along) {
+float glint_of_lamp(vec2 p, vec2 along) { return glint(p, along, lamp(), 42.0); }
+
+float glint_of_window(vec2 p, vec2 along) {
     const vec3 WINDOW = vec3(-1.6, 2.4, 1.6);
-    return glint(p, along, lamp(), 42.0) + 0.30 * glint(p, along, WINDOW, 12.0);
+    return 0.30 * glint(p, along, WINDOW, 12.0);
 }
+
+float brushed(vec2 p, vec2 along) { return glint_of_lamp(p, along) + glint_of_window(p, along); }
 
 vec2 around(vec2 from_center) { return vec2(-from_center.y, from_center.x) / max(length(from_center), 1e-4); }
 

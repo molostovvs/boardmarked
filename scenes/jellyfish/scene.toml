@@ -83,5 +83,11 @@ frag = "blur.frag"
 channels = ["b"]
 
 [[pass]]
+target = "d"
+format = "rgba8"
+still = true
+frag = "paper.frag"
+
+[[pass]]
 frag = "water.frag"
-channels = ["a", "c"]
+channels = ["a", "c", { source = "d", filter = "nearest" }]

@@ -45,13 +45,16 @@ instances = 5
 blend = "add"
 
 [[pass]]
-target = "b"
+target = "c"
 scale = 0.35
+format = "rgba8"
+still = true
 frag = "bottom.frag"
 
 [[pass]]
 target = "b"
 scale = 0.35
+format = "rgba8"
 vert = "shadows.vert"
 frag = "shadows.frag"
 topology = "triangle-strip"
@@ -60,8 +63,14 @@ instances = "fish"
 blend = "over"
 
 [[pass]]
+target = "d"
+format = "rgba8"
+still = true
+frag = "paper.frag"
+
+[[pass]]
 frag = "pond.frag"
-channels = ["a", "b"]
+channels = ["a", "b", "c", { source = "d", filter = "nearest" }]
 
 [[pass]]
 vert = "fish.vert"
@@ -70,7 +79,7 @@ topology = "triangle-strip"
 vertices = 748
 instances = "fish"
 blend = "over"
-channels = ["a"]
+channels = ["a", { source = "d", filter = "nearest" }]
 
 [[pass]]
 vert = "strokes.vert"
@@ -87,3 +96,4 @@ topology = "triangle-strip"
 vertices = 4
 instances = 11
 blend = "over"
+channels = [{ source = "d", filter = "nearest" }]

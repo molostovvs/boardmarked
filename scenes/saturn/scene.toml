@@ -34,7 +34,14 @@ max = 1.4
 label = "Brightness in the dark theme"
 
 [[pass]]
+target = "a"
+format = "rgba8"
+still = true
 frag = "sky.frag"
+
+[[pass]]
+frag = "far-moons.frag"
+channels = [{ source = "a", filter = "nearest" }]
 
 [[pass]]
 vert = "rings.vert"
@@ -43,6 +50,7 @@ topology = "triangle-strip"
 vertices = 242
 instances = 140
 blend = "over"
+channels = [{ source = "a", filter = "nearest" }]
 
 [[pass]]
 vert = "pieces.vert"

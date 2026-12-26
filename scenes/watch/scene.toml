@@ -34,7 +34,14 @@ max = 1.5
 label = "Strength of the light, or of the ink"
 
 [[pass]]
+target = "a"
+format = "rgba8"
+still = true
+frag = "polish.frag"
+
+[[pass]]
 frag = "plate.frag"
+channels = [{ source = "a", filter = "nearest" }]
 
 [[pass]]
 vert = "parts.vert"

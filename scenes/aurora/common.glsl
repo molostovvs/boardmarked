@@ -1,5 +1,5 @@
 const float TAU = 6.2831853, LOOP_SECONDS = 300.0;
-const float HORIZON = -0.74, FOCAL_LENGTH = 1.3;
+const float HORIZON = -0.74, SHORE = HORIZON - 0.065, FOCAL_LENGTH = 1.3;
 const float THICKNESS = 0.045;
 const int CURTAINS = 3;
 
@@ -18,6 +18,12 @@ float hash(ivec2 p) {
     uint n = (q.x ^ q.y) * 1597334673u;
     n ^= n >> 15;
     return float(n * 2246822519u >> 8) / 16777216.0;
+}
+
+float smooth_noise(float x, int row) {
+    float f = fract(x);
+    int column = int(floor(x));
+    return mix(hash(ivec2(column, row)), hash(ivec2(column + 1, row)), f * f * (3.0 - 2.0 * f));
 }
 
 float changing_noise(float place, float seconds_per_change, int row_seed) {
@@ -65,6 +71,15 @@ Ray ray_at(int instance, int rays_per_curtain) {
     ray.light = c.light * streaks * (0.04 + patches) * (1.0 - 0.5 * edge_on);
     return ray;
 }
+
+float smooth_noise_2d(vec2 p, int layer) {
+    vec2 f = fract(p);
+    ivec2 cell = ivec2(floor(p)) + ivec2(0, layer);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(cell), hash(cell + ivec2(1, 0)), f.x), mix(hash(cell + ivec2(0, 1)), hash(cell + ivec2(1, 1)), f.x), f.y);
+}
+
+vec2 mirrored_in_lake(vec2 p) { return vec2(p.x, SHORE + 1.7 * (SHORE - p.y)); }
 
 vec2 leaning(vec2 p) { return vec2(p.x * (1.0 - 0.07 * (p.y - HORIZON)), p.y); }
 
