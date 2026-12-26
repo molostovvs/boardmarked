@@ -7,7 +7,7 @@ layout(location = 5) out vec3 haze;
 layout(location = 6) out vec3 from_eye;
 
 const float ROWS = 240.0, COLUMNS = 300.0, FARTHEST = 5000.0, ROWS_NARROW_TO_HORIZON = 1.35, UNDER_THE_EYE = 1.0;
-const float SIDE_MARGIN = 3.5;
+const float SIDE_MARGIN = 3.5, WAVES_LOOK_FLAT_BEYOND = 180.0;
 const int WAVES = 18, WAVES_THAT_LIFT_THE_VIEWER = 6;
 const vec2 VIEWER = vec2(0.0, 4.0);
 
@@ -51,6 +51,8 @@ void main() {
     lost_slope = lost;
     moon = moon_direction();
     gust = 1.0 + 0.13 * (sin(0.031 * place.x + 0.017 * place.y) + sin(0.047 * place.y - 0.021 * place.x + 1.0) + sin(0.013 * place.x - 0.071 * place.y + 2.0));
+    float far_away = depth / WAVES_LOOK_FLAT_BEYOND;
+    moved.z /= 1.0 + far_away * far_away;
     from_eye = vec3(place, moved.z - EYE_HEIGHT) - viewer_moved;
     haze = sky_light(vec3(normalize(from_eye.xy), 0.0), moon);
     vec2 screen = vec2(from_eye.x * FOCAL_LENGTH / aspect(), HORIZON * from_eye.y + from_eye.z * FOCAL_LENGTH);

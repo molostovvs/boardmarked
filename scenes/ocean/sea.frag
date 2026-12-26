@@ -11,7 +11,7 @@ const mat2 TURN_A = mat2(0.80, 0.60, -0.60, 0.80), TURN_B = mat2(0.92, -0.39, 0.
 
 float level(float tile, float across, float along) {
     float texels = float(textureSize(iChannel0, 0).y);
-    return log2(max(sqrt(across * along) * 1.5 * texels / tile, 1.0));
+    return log2(max(sqrt(across * along) * 2.1 * texels / tile, 1.0));
 }
 
 float kept(float texel_level) { return exp2(-0.5 * texel_level * texel_level * 0.35); }
@@ -24,7 +24,9 @@ float blur_by_motion(float wave_number) {
 void main() {
     float distance_ = length(from_eye);
     vec3 to_eye = -from_eye / distance_;
-    float across = 2.0 / (FOCAL_LENGTH * iResolution.y) * from_eye.y, along = across / max(dot(to_eye, normalize(vec3(-slope, 1.0))), 0.0015);
+    float across = 2.0 / (FOCAL_LENGTH * iResolution.y) * from_eye.y;
+    float seen_from_above = max(dot(to_eye, normalize(vec3(-slope, 1.0))), 0.0);
+    float along = across / max(seen_from_above, 0.0015);
 
     float level_a = level(19.0, across, along), level_b = level(4.1, across, along);
     vec2 ripples = 0.105 * textureLod(iChannel0, place / 19.0, level_a).rg;
