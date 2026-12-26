@@ -54,7 +54,7 @@ pub fn screen(dirs: &Dirs) -> (u32, u32) {
     first.map_or(SCREEN_WITHOUT_A_DAEMON, |output| (output.width, output.height))
 }
 
-pub fn theme_on_the_desktop(dirs: &Dirs) -> Theme {
+pub fn theme_of_the_wallpaper(dirs: &Dirs) -> Theme {
     ipc::request(dirs, "status").map(|status| status.theme).unwrap_or_default()
 }
 
@@ -74,7 +74,7 @@ pub fn check(
     theme: Option<Theme>,
 ) -> Result<CheckInTheme> {
     let params = with_params(scene, Vec::new(), params)?;
-    let theme = theme.unwrap_or_else(|| theme_on_the_desktop(dirs));
+    let theme = theme.unwrap_or_else(|| theme_of_the_wallpaper(dirs));
     let size = size.unwrap_or_else(|| screen(dirs));
     let result = render::check(scene, &Conditions { theme, size, seconds, params: &params })?;
     Ok(CheckInTheme { theme, result })

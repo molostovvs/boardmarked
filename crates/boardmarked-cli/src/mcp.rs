@@ -42,7 +42,7 @@ struct CheckScene {
     #[serde(default)]
     params: BTreeMap<String, Json>,
     #[schemars(
-        description = "Measure in this theme; default the one on the desktop. `theme` in the answer says which"
+        description = "Measure in this theme; default the one of the wallpaper. `theme` in the answer says which"
     )]
     theme: Option<Theme>,
 }
@@ -110,7 +110,7 @@ struct Preview {
     #[schemars(description = "Parameter values to try, without saving them, for example {\"color\": \"#ff0000\"}")]
     #[serde(default)]
     params: BTreeMap<String, Json>,
-    #[schemars(description = "Draw this theme; default the one on the desktop. The answer says which")]
+    #[schemars(description = "Draw this theme; default the one of the wallpaper. The answer says which")]
     theme: Option<Theme>,
 }
 
@@ -308,7 +308,7 @@ impl Server {
         if seconds.len() > 6 {
             return Err(failed(Error::new("use at most 6 times in one call")));
         }
-        let theme = request.theme.map_or_else(|| actions::theme_on_the_desktop(&self.dirs), Into::into);
+        let theme = request.theme.map_or_else(|| actions::theme_of_the_wallpaper(&self.dirs), Into::into);
         let picture = actions::preview(&self.dirs, &scenes, size, crop, seconds, &params, theme).map_err(failed)?;
         Ok(CallToolResult::success(vec![
             ContentBlock::image(base64(&picture), "image/png"),

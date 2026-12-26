@@ -164,7 +164,7 @@ fn run(dirs: &Dirs, command: Command) -> Result<ExitCode> {
             let size = size.unwrap_or_else(|| {
                 actions::size_of_each(actions::screen(dirs), scenes.len() * at.len(), crop.is_some())
             });
-            let theme = theme.theme.map_or_else(|| actions::theme_on_the_desktop(dirs), Theme::from);
+            let theme = theme.theme.map_or_else(|| actions::theme_of_the_wallpaper(dirs), Theme::from);
             let picture = actions::preview(dirs, &scenes, size, crop, &at, &values(param), theme)?;
             let output = output.unwrap_or_else(|| format!("{}.png", scene.id).into());
             files::write(&output, &picture)?;

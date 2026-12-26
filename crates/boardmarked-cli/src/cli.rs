@@ -135,7 +135,7 @@ pub enum Command {
 
 #[derive(Args)]
 pub struct InTheme {
-    #[arg(help = "Draw this theme [default: the one on the desktop, or dark while boardmarked does not run]")]
+    #[arg(help = "Draw this theme [default: the one of the wallpaper, or dark while boardmarked does not run]")]
     #[arg(long, hide_possible_values = true, value_name = "dark|light")]
     pub theme: Option<Theme>,
 }
