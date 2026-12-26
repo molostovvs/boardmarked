@@ -11,6 +11,8 @@ const Lamp LAMP[LAMPS] = Lamp[](
     Lamp(vec2(-0.46, 0.018), 0.22), Lamp(vec2(0.70, 0.026), 0.50), Lamp(vec2(0.98, 0.046), 1.00),
     Lamp(vec2(1.13, 0.024), 0.42), Lamp(vec2(2.02, 0.030), 0.60), Lamp(vec2(2.86, 0.022), 0.35));
 
+float exposure_beyond_normal() { return max(iTimeDelta - 1.0 / 30.0, 0.0); }
+
 float loop_angle() { return TAU * iTime / LOOP_SECONDS; }
 
 vec4 random(uvec2 seed) {
