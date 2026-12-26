@@ -30,8 +30,8 @@ label = "Amount of glitter"
 [params.moon]
 type = "float"
 default = 0.3
-min = -0.8
-max = 0.8
+min = -0.7
+max = 0.7
 label = "Place of the moon, from left to right"
 
 [[pass]]
