@@ -519,14 +519,16 @@ static void draw(struct monitor *m, double now, bool moving) {
     if (image == NO_IMAGE) return;
     if (m->may_become_too_slow) look_whether_scene_became_too_slow(m, now);
     bool frames_come_slowly = now - m->last_frame_at > SECONDS_BETWEEN_FRAMES_THAT_ARE_ALL_TIMED;
-    double step = moving && m->frames_of_scene && !m->next_frame_keeps_the_time ? m->speed / rate : 0;
+    double rate_for_shaders = rate > 0 ? rate : 30, usual_step = m->speed / rate_for_shaders;
+    double step = moving && m->frames_of_scene && !m->next_frame_keeps_the_time ? usual_step : 0;
+    double step_for_shaders = m->scene->needs_previous_frames ? step : usual_step;
     m->next_frame_keeps_the_time = false;
     m->animation_seconds += step;
     go_on_to_the_theme(m, now, moving);
     m->last_frame_at = now;
     m->frame_callback = wl_surface_frame(m->surface);
     wl_callback_add_listener(m->frame_callback, &shown_listener, m);
-    scene_draw(m->scene, image, &(struct moment){m->animation_seconds, step, rate > 0 ? rate : 30, m->frames_of_scene++, with_soft_start_and_end(m->way_to_light)});
+    scene_draw(m->scene, image, &(struct moment){m->animation_seconds, step_for_shaders, rate_for_shaders, m->frames_of_scene++, with_soft_start_and_end(m->way_to_light)});
     vk_submit(&m->out, image, frames_come_slowly);
     m->needs_a_frame = m->out.out_of_date;
     bool compositor_sets_the_pace = moving && m->refresh > 0 && rate >= m->refresh * 0.98;

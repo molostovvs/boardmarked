@@ -2,7 +2,7 @@
 #include <signal.h>
 
 enum { W = 64, H = 32 };
-enum { ID, MILLISECONDS, FRAME, TONE, LIGHT, SHADE };
+enum { ID, MILLISECONDS, FRAME, TONE, LIGHT, SHADE, STEP };
 enum { NO_PREFERENCE, PREFERS_DARK, PREFERS_LIGHT, FULLY_LIGHT = 1000 };
 
 static const char probe_shader[] =
@@ -17,6 +17,7 @@ static const char probe_shader[] =
     "    if (x == 3) o = number(param_tone);\n"
     "    if (x == 4) o = number(int(round(iLight * 1000.0)));\n"
     "    if (x == 5) o = number(param_shade);\n"
+    "    if (x == 6) o = number(int(round(iTimeDelta * 1000.0)));\n"
     "}\n";
 
 static int number_in(const struct frame *f, int cell) {
@@ -923,6 +924,21 @@ static void each_theme_has_its_own_settings(void) {
     CHECK_STR(field("DP-1", "error"), "config.toml: line 7: shade must be a whole number from 0 to 300");
 }
 
+static void every_frame_has_the_step_of_a_moving_wallpaper(void) {
+    enum { STEP_MS = 160 };
+    struct screen *s = start_with_portal("scene = \"one\"\nfps = 100\n[scenes.one]\nspeed = 16\n", PREFERS_DARK);
+    wait_for_frames(s, 3);
+    set_windows(s, 1);
+    WAIT(s->images == 0);
+    set_color_scheme(PREFERS_LIGHT);
+    WAIT(shown(s, LIGHT) == FULLY_LIGHT);
+    for (int i = 0; i < s->frames; i++) CHECK(number_in(&s->frame[i], STEP) == STEP_MS);
+    CHECK(shown(s, MILLISECONDS) == number_in(&s->frame[s->frames - 2], MILLISECONDS));
+    write_config("scene = \"one\"\nfps = 100\n[scenes.one]\nspeed = 0\n[scenes.one.params]\ntone = 1\n");
+    WAIT(shown(s, TONE) == 1);
+    CHECK(shown(s, STEP) == 0);
+}
+
 static void highest_speed_works_with_a_buffer_across_the_end_of_the_loop(void) {
     enum { STEP_MS = 533, LOOP_MS = 2000, STEPS = 12 };
     put_file("loop = 2\nfps = 30\n[[pass]]\ntarget = \"a\"\nformat = \"rgba32f\"\nfrag = \"sum.frag\"\nchannels = [\"a\"]\n"
@@ -933,6 +949,7 @@ static void highest_speed_works_with_a_buffer_across_the_end_of_the_loop(void) {
                          "void mainImage(out vec4 o, in vec2 f) { int x = int(f.x); o = number(x == 0 ? texelFetch(iChannel0, ivec2(f), 0).x : x == 1 ? iTime : iTimeDelta); }\n");
     struct screen *s = start("scene = \"fast\"\n[scenes.fast]\nspeed = 16\n");
     wait_for_frames(s, STEPS);
+    CHECK(number_in(&s->frame[0], 0) == 0 && number_in(&s->frame[0], 2) == 0);
     for (int i = 1; i <= STEPS; i++) {
         int time = i * 1600 / 3;
         CHECK(number_in(&s->frame[i], 2) == STEP_MS);

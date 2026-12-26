@@ -104,6 +104,7 @@ cases = [
   'portal_that_starts_again_is_asked_again',
   'bus_that_goes_away_changes_nothing',
   'each_theme_has_its_own_settings',
+  'every_frame_has_the_step_of_a_moving_wallpaper',
   'highest_speed_works_with_a_buffer_across_the_end_of_the_loop',
 ]
 defined = []

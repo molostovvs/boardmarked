@@ -16,7 +16,7 @@
 #include "vk.h"
 
 enum { HISTORY_SECONDS = 60 };
-enum { CHECK_SECONDS = 90, PICTURE_SECONDS = 25, MOST_SLOW_FRAMES = 20 };
+enum { CHECK_SECONDS = 90, PICTURE_SECONDS = 25, MOST_SLOW_FRAMES = 20, FRAMES_OF_MOTION = 300 };
 enum { SMALL_WIDTH = 720, FULL_BRIGHTNESS = 255 };
 static const double BUDGET_MS = 2, EXPENSIVE_MS = 1, LOWEST_SCALE = 0.1;
 static const double THE_COSTLIEST_MOMENT = -1, DEFAULT_MOMENT = 10, LATEST_MOMENT = 1e6, SHARE_OF_PEAK = 0.001, TOO_DARK_PEAK = 40, LEAST_DARK_SHARE = 0.5;
@@ -28,6 +28,7 @@ static struct output out;
 static struct scene *scene;
 static struct scene_info info;
 static bool light_theme;
+static double speed = 1;
 static char error[8192];
 
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
@@ -57,9 +58,10 @@ static void stop(void) {
 
 static double frames_per_second(void) { return info.fps ? info.fps : 30; }
 
+static double seconds_between_frames(void) { return speed / frames_per_second(); }
+
 static struct moment moment_at(int64_t frame, double seconds) {
-    double fps = frames_per_second();
-    return (struct moment){seconds, 1 / fps, fps, frame, light_theme};
+    return (struct moment){seconds, seconds_between_frames(), frames_per_second(), frame, light_theme};
 }
 
 static double draw(int64_t frame, double seconds) {
@@ -146,15 +148,15 @@ static int render(int w, int h, const char *prefix, char **times, int count) {
     if (!scene_is_shipped(&info) && stops_the_desktop(scene, w, h, &first, error, sizeof error)) die(error);
     start(w, h);
     struct reader r = open_reader();
-    double fps = frames_per_second();
+    const double step = seconds_between_frames(), most_frames_before = HISTORY_SECONDS * frames_per_second();
     int64_t frame = 0;
     int slow_frames = 0;
     for (double last = 0, t; count--; last = t, times++) {
         alarm(PICTURE_SECONDS);
         t = atof(*times);
-        int64_t frames_between = scene->needs_previous_frames ? lround(fmin(t > last ? t - last : t, HISTORY_SECONDS) * fps) - (frame && t > last) : 0;
+        int64_t frames_between = scene->needs_previous_frames ? lround(fmin((t > last ? t - last : t) / step, most_frames_before)) - (frame && t > last) : 0;
         for (; frames_between > 0; frames_between--) {
-            double ms = draw(frame++, t - frames_between / fps);
+            double ms = draw(frame++, t - frames_between * step);
             if (ms < SAFE_MS || ++slow_frames < MOST_SLOW_FRAMES) continue;
             snprintf(error, sizeof error, "too slow: a frame at %dx%d takes about %.0f ms, and this scene needs the frames before it", w, h, ms);
             die(error);
@@ -244,17 +246,19 @@ static double share_that_disturbs_text(const struct look *look, char *text, size
     return fmax(0, fmax(missing, too_much));
 }
 
+static double start_of_a_later_loop(void) { return info.loop * ceil(FRAMES_OF_MOTION * seconds_between_frames() / info.loop); }
+
 static struct look warn_about_picture(FILE *warnings, int w, int h, double at) {
-    enum { FRAMES = 300, SAME = 2, DARK = 8 };
+    enum { SAME = 2, DARK = 8 };
     double begun = now();
     struct reader r = open_reader();
     size_t n = (size_t)w * h * 4;
     uint8_t *early = malloc(n), *late = malloc(n), low[3] = {255, 255, 255}, high[3] = {0};
     int moved = 0;
-    for (int i = 0; i < FRAMES; i++) {
-        bool last = i == FRAMES - 1, first = !i;
+    for (int i = 0; i < FRAMES_OF_MOTION; i++) {
+        bool last = i == FRAMES_OF_MOTION - 1, first = !i;
         if (!first && !last && now() - begun > 1) continue;
-        draw(i, info.loop + at - (FRAMES - 1 - i) / frames_per_second());
+        draw(i, start_of_a_later_loop() + at - (FRAMES_OF_MOTION - 1 - i) * seconds_between_frames());
         if (!first && !last) continue;
         read_pixels(&r);
         memcpy(first ? early : late, r.pixels, n);
@@ -307,7 +311,7 @@ static struct look find_jump_around(double moment, const struct reader *r, int w
     float *change = malloc(STEPS * blocks * sizeof *change);
     const int frame_at_moment = STEPS / 2 + 1;
     for (int i = scene->needs_previous_frames ? -FRAMES_TO_SETTLE : 0; i <= STEPS; i++) {
-        draw(frame++, info.loop + moment + (i - frame_at_moment) / frames_per_second());
+        draw(frame++, start_of_a_later_loop() + moment + (i - frame_at_moment) * seconds_between_frames());
         if (i < 0) continue;
         read_pixels(r);
         uint8_t *oldest = before;
@@ -323,7 +327,7 @@ static struct look find_jump_around(double moment, const struct reader *r, int w
         found = true;
         if (change[i] <= worst->change) continue;
         int block = i % blocks;
-        worst->seconds = fmod(info.loop + moment + (i / blocks + 1 - frame_at_moment) / frames_per_second(), info.loop);
+        worst->seconds = fmod(start_of_a_later_loop() + moment + (i / blocks + 1 - frame_at_moment) * seconds_between_frames(), info.loop);
         worst->change = change[i];
         worst->x = fmin(1, (block % columns + 0.5) * BLOCK / w);
         worst->y = fmin(1, (block / columns + 0.5) * BLOCK / h);
@@ -508,8 +512,8 @@ static int check(int w, int h, double at) {
 }
 
 const char offscreen_usage[] =
-    "       boardmarkedd check SCENE [--size WxH] [--theme dark|light] [--param name=value]... [--at SECONDS]\n"
-    "       boardmarkedd render SCENE OUT_PREFIX [--size WxH] [--scale S] [--theme dark|light] [--param name=value]... SECONDS...\n"
+    "       boardmarkedd check SCENE [--size WxH] [--theme dark|light] [--speed S] [--param name=value]... [--at SECONDS]\n"
+    "       boardmarkedd render SCENE OUT_PREFIX [--size WxH] [--scale S] [--theme dark|light] [--speed S] [--param name=value]... SECONDS...\n"
     "       boardmarkedd compile SCENE FILE\n";
 
 _Noreturn static void die_with_usage(void) {
@@ -531,6 +535,10 @@ int offscreen(int argc, char **argv) {
         } else if (!strcmp(argv[i], "--theme") && more && (rendering || checking)) {
             light_theme = !strcmp(argv[++i], "light");
             if (!light_theme && strcmp(argv[i], "dark")) die("--theme is dark or light");
+        } else if (!strcmp(argv[i], "--speed") && more && (rendering || checking)) {
+            char *end;
+            speed = strtod(argv[++i], &end);
+            if (*end || !(speed >= 0 && speed <= 16)) die("--speed goes from 0 to 16");
         } else if (!strcmp(argv[i], "--param") && more && (rendering || checking)) params[param_count++] = argv[++i];
         else if (!strcmp(argv[i], "--at") && more && checking) {
             char *end;
