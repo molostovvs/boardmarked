@@ -1,5 +1,6 @@
 mod app;
 mod color;
+mod costs;
 mod crisp;
 mod daemon;
 mod desktop;
@@ -12,13 +13,10 @@ mod trash;
 mod view;
 
 use std::cell::RefCell;
-use std::collections::HashMap;
-use std::hash::{DefaultHasher, Hash, Hasher};
-use std::path::PathBuf;
 use std::process::{self, Command, Stdio};
 use std::sync::mpsc::{self, Sender};
 use std::time::{Duration, Instant};
-use std::{env, fs, thread};
+use std::{env, thread};
 
 use app::{App, Control, Effect, Message};
 use boardmarked::{Dirs, Theme, ipc};
@@ -47,7 +45,7 @@ fn main() -> iced::Result {
     let desk = Desk { dirs: dirs.clone(), sender, pictures };
     let theme_of_the_desktop = desk.follow_the_desktop();
     let mut app = App::new(dirs.clone(), Disk::read(&dirs), SIZE);
-    app.frame_gpu_ms = read_costs();
+    app.frame_gpu_ms = costs::read(&costs::file(), &costs::graphics_cards());
     if app.config.theme().is_none()
         && let Ok(theme) = theme_of_the_desktop.recv_timeout(LONGEST_WAIT_FOR_THE_THEME)
     {
@@ -191,7 +189,7 @@ impl Desk {
                 return size.map(|size| Message::Window(window::Event::Resized(size)));
             }
             Effect::Exit => {
-                write_costs(&app.frame_gpu_ms);
+                costs::write(&costs::file(), &costs::graphics_cards(), &app.frame_gpu_ms);
                 return iced::exit();
             }
         }
@@ -230,31 +228,6 @@ fn focus(app: &App, control: &Control) -> Task<Message> {
         })
     });
     Task::batch([operation::focus(view::id(control))].into_iter().chain(reveal))
-}
-
-fn costs_file() -> PathBuf {
-    pictures::cache_dir().join("gpu-ms")
-}
-
-fn graphics_cards() -> u64 {
-    let entries = fs::read_dir("/sys/class/drm").into_iter().flatten().flatten().map(|entry| entry.path());
-    let mut cards: Vec<_> = entries.filter_map(|entry| fs::read(entry.join("device/uevent")).ok()).collect();
-    cards.sort();
-    let mut hasher = DefaultHasher::new();
-    cards.hash(&mut hasher);
-    hasher.finish()
-}
-
-fn read_costs() -> HashMap<String, f64> {
-    let text = fs::read_to_string(costs_file()).unwrap_or_default();
-    let Some(text) = text.strip_prefix(&format!("{:x}\n", graphics_cards())) else { return HashMap::new() };
-    let line = |line: &str| line.split_once(' ').and_then(|(scene, ms)| Some((scene.to_owned(), ms.parse().ok()?)));
-    text.lines().filter_map(line).collect()
-}
-
-fn write_costs(costs: &HashMap<String, f64>) {
-    let text: String = costs.iter().map(|(scene, ms)| format!("{scene} {ms}\n")).collect();
-    pictures::try_to_cache(&costs_file(), format!("{:x}\n{text}", graphics_cards()).as_bytes());
 }
 
 struct OneThread(ThreadPool);
