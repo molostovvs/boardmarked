@@ -2,7 +2,7 @@ const float TAU = 6.2831853, LOOP_SECONDS = 1800.0;
 const float HORIZON = 0.30, FOCAL_LENGTH = 1.9, CAMERA_HEIGHT = 1.0;
 const float NEAREST = 0.8, FARTHEST = 90.0, ROWS_THIN_OUT = 0.6, MAP_MARGIN = 1.12;
 const vec2 TO_LIGHT = vec2(0.768, 0.640);
-const float HIGHEST = 0.62, LOWEST = -0.65, SOFTNESS = 0.035, DENSITY = 34.0;
+const float HIGHEST = 0.62, LOWEST = -0.65, SOFTNESS = 0.016, DENSITY = 90.0;
 const float LIGHT_CLIMB = 0.25, GRAZING_CLIMB = 0.13;
 float loop_angle() { return TAU * iTime / LOOP_SECONDS; }
 
@@ -46,7 +46,7 @@ float haze(float distance_) { return 1.0 - exp(-distance_ / 32.0); }
 
 vec3 sky(vec2 p) {
     float up = max(p.y - HORIZON, 0.0), toward_light = exp(-0.45 * max(2.2 - p.x, 0.0));
-    vec3 night = mix(vec3(0.017, 0.023, 0.037), param_color * vec3(0.17, 0.19, 0.22), exp(-2.3 * up) * (0.5 + 0.5 * toward_light));
+    vec3 night = mix(vec3(0.017, 0.023, 0.037), param_color * vec3(0.21, 0.24, 0.285), exp(-2.3 * up) * (0.5 + 0.5 * toward_light));
     vec3 morning = mix(mix(vec3(0.97), param_color, 0.42), vec3(0.965, 0.95, 0.925), exp(-2.2 * up));
     morning = mix(morning, param_warmth, 0.55 * exp(-3.2 * up) * toward_light);
     return mix(night, morning, iLight);

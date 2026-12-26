@@ -3,9 +3,9 @@ const vec2 TOWN = vec2(-0.9, 6.2);
 
 vec3 cloud(vec4 surface, vec2 place) {
     float light = surface.y, open = smoothstep(-0.09, 0.07, surface.z);
-    vec3 night = param_color * mix(vec3(0.030, 0.040, 0.060), vec3(0.085, 0.105, 0.135), open) + param_color * light * mix(0.12, 0.74, open * open);
-    vec2 to_town = (place - TOWN) / vec2(0.9, 1.1);
-    night += param_warmth * 0.45 * exp(-dot(to_town, to_town)) * (1.0 - 0.7 * open);
+    vec3 night = param_color * mix(vec3(0.036, 0.049, 0.074), vec3(0.105, 0.130, 0.165), open) + param_color * light * mix(0.12, 0.74, open * open);
+    float from_town = length((place - TOWN) / vec2(1.0, 1.3));
+    night += param_warmth * (0.14 * exp(-1.8 * from_town) + 0.34 * exp(-5.0 * from_town * from_town)) * (1.0 - 0.6 * open);
     vec3 morning = mix(mix(vec3(0.96), param_color, mix(0.62, 0.35, open)), mix(vec3(1.0, 0.985, 0.965), param_warmth, 0.12), light);
     return mix(night, morning, iLight);
 }

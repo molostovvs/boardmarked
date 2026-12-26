@@ -35,6 +35,7 @@ frag = "ground.frag"
 target = "a"
 scale = 0.4
 frag = "heights.frag"
+channels = ["d"]
 
 [[pass]]
 target = "b"

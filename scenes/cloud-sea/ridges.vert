@@ -5,11 +5,7 @@ layout(location = 2) out vec2 rock;
 
 const int COLUMNS = 460, ROWS = 140;
 
-vec2 ground_and_gully(int massif, vec2 on_sheet) {
-    vec2 half_texel = 0.5 * vec2(SHEETS) / iChannelResolution[1].xy;
-    vec2 sheet = vec2(massif % SHEETS.x, massif / SHEETS.x);
-    return textureLod(iChannel1, (sheet + clamp(on_sheet, half_texel, 1.0 - half_texel)) / vec2(SHEETS), 0.0).xy;
-}
+vec2 ground_and_gully(int massif, vec2 on_sheet) { return textureLod(iChannel1, texture_of_sheet(massif, on_sheet, iChannelResolution[1].xy), 0.0).xy; }
 
 float up_on_screen(int massif, vec2 on_sheet) {
     return HORIZON + (ground_and_gully(massif, on_sheet).x - CAMERA_HEIGHT) * FOCAL_LENGTH / place_on_sheet(massif, on_sheet).y;

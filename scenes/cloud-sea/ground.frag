@@ -19,20 +19,26 @@ float crags(vec2 p) {
     return sum;
 }
 
+float couloir_below_the_saddle(vec2 place) {
+    float aside = (place.x - SADDLE_DIRECTION * place.y) / 0.42;
+    return exp(-aside * aside) * smoothstep(4.2, 5.0, place.y) * smoothstep(8.0, 6.8, place.y);
+}
+
 vec2 ground_and_gully(vec2 place, Massif m) {
     vec2 q = place / m.roughness;
     vec2 bend = 0.35 * m.roughness * (vec2(smooth_noise(q * 0.9 + 5.0), smooth_noise(q * 0.9 + 47.0)) - 0.5);
+    float in_couloir = couloir_below_the_saddle(place), rough = 1.0 - 0.85 * in_couloir;
     float top = VALLEY;
     float gully = 0.0;
     for (int k = m.first; k < m.end; k++) {
         vec3 near = nearest_on_arete(place + bend, ARETE[k]);
         float spur = spurs(near, m.roughness, 10 * k);
-        float height = below_arete(near.x, near.y, m.steepness) + (spur - 0.45) * 0.9 * m.roughness * smoothstep(0.0, 0.7 * m.roughness, near.x) * smoothstep(0.0, 0.8, near.y);
+        float height = below_arete(near.x, near.y, m.steepness) + (spur - 0.45) * 0.9 * rough * m.roughness * smoothstep(0.0, 0.7 * m.roughness, near.x) * smoothstep(0.0, 0.8, near.y);
         if (height > top) gully = spur;
         top = max(top, height);
     }
     float crag = crags(q * 1.7);
-    return vec2(top + (crag - 0.4) * 0.28 * m.roughness, 0.5 * (gully + crag));
+    return vec2(top - 0.10 * in_couloir + (crag - 0.4) * 0.28 * rough * m.roughness, 0.5 * (gully + crag));
 }
 
 void mainImage(out vec4 ground, in vec2 fragCoord) {

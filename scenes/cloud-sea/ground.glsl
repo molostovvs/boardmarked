@@ -1,5 +1,5 @@
 const int MASSIFS = 8, ARETES = 24;
-const float VALLEY = -1.0;
+const float VALLEY = -1.0, SADDLE_DIRECTION = 0.52;
 const ivec2 SHEETS = ivec2(2, 4);
 
 struct Massif { vec4 area; float steepness, roughness; int first, end; };
@@ -25,8 +25,8 @@ const Arete ARETE[ARETES] = Arete[](
     Arete(vec3(1.2, 15.5, 0.5), vec3(3.4, 15.0, 1.35)), Arete(vec3(3.4, 15.0, 1.35), vec3(7.0, 15.6, 0.1)),
     Arete(vec3(-4.6, 9.4, 0.35), vec3(-2.7, 9.2, 1.15)), Arete(vec3(-2.7, 9.2, 1.15), vec3(-0.9, 9.8, 0.15)),
     Arete(vec3(-2.7, 9.2, 1.15), vec3(-2.3, 8.1, 0.0)),
-    Arete(vec3(0.9, 6.7, 0.10), vec3(2.1, 6.2, 1.20)), Arete(vec3(2.1, 6.2, 1.20), vec3(3.35, 6.4, 0.22)),
-    Arete(vec3(3.35, 6.4, 0.22), vec3(5.1, 6.1, 1.95)), Arete(vec3(5.1, 6.1, 1.95), vec3(8.8, 6.6, 1.1)),
+    Arete(vec3(0.9, 6.7, 0.10), vec3(2.1, 6.2, 1.20)), Arete(vec3(2.1, 6.2, 1.20), vec3(3.35, 6.4, -0.05)),
+    Arete(vec3(3.35, 6.4, -0.05), vec3(5.1, 6.1, 1.95)), Arete(vec3(5.1, 6.1, 1.95), vec3(8.8, 6.6, 1.1)),
     Arete(vec3(5.1, 6.1, 1.95), vec3(4.6, 4.7, 0.1)),
     Arete(vec3(-0.95, 4.3, 0.12), vec3(-0.45, 4.1, 0.24)),
     Arete(vec3(-6.0, 3.9, 1.7), vec3(-3.35, 3.3, 0.85)), Arete(vec3(-3.35, 3.3, 0.85), vec3(-1.9, 3.55, 0.05)),
@@ -68,4 +68,9 @@ vec2 place_on_sheet(int massif, vec2 on_sheet) {
 vec2 sheet_of_place(int massif, vec2 place) {
     vec2 columns = seen_columns(MASSIF[massif]), depth = MASSIF[massif].area.wz;
     return vec2((place.x / place.y - columns.x) / (columns.y - columns.x), (place.y - depth.x) / (depth.y - depth.x));
+}
+
+vec2 texture_of_sheet(int massif, vec2 on_sheet, vec2 resolution) {
+    vec2 half_texel = 0.5 * vec2(SHEETS) / resolution;
+    return (vec2(massif % SHEETS.x, massif / SHEETS.x) + clamp(on_sheet, half_texel, 1.0 - half_texel)) / vec2(SHEETS);
 }

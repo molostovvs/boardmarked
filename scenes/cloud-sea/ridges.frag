@@ -38,7 +38,7 @@ void main() {
 
     float climb = rock.x + 1.1 * fine_climb(place);
     float lit = smoothstep(0.7, -2.4, climb) * (0.55 + 0.9 * rock.y), snow = smoothstep(1.3, 0.3, abs(climb)) * smoothstep(0.62, 0.30, rock.y) * smoothstep(-0.1, 0.9, place.y);
-    vec3 night = param_color * mix(vec3(0.018, 0.022, 0.030), vec3(0.15), lit) + param_color * snow * (0.05 + 0.70 * lit);
+    vec3 night = param_color * mix(vec3(0.016, 0.022, 0.034), vec3(0.15, 0.165, 0.19), lit) + param_color * snow * (0.045 + 0.95 * lit);
     vec3 morning = param_color * mix(0.70, 1.05, lit);
     morning = mix(morning, mix(mix(vec3(0.96), param_color, 0.55), mix(vec3(1.0), param_warmth, 0.25), lit), 0.8 * snow);
     vec3 stone = mix(mix(night, morning, iLight), sky(vec2(p.x, HORIZON)), haze(place.z) * 0.9);

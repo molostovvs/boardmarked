@@ -3,16 +3,14 @@ const vec2 WIND = vec2(-0.80, -0.60);
 const float WIND_SPEED = 0.028;
 const int OCTAVES = 8;
 
-float flowing_noise(vec2 p, int period, float turn) {
+float flowing_noise(vec2 p, float period, float turn) {
     vec2 cell = floor(p), f = p - cell;
-    ivec2 c = ivec2(cell);
     vec4 corners;
     for (int i = 0; i < 4; i++) {
-        ivec2 corner = ivec2(i & 1, i >> 1);
-        ivec2 id = c + corner;
-        id.x = ((id.x % period) + period) % period;
-        float angle = TAU * hash(id) + turn;
-        corners[i] = dot(vec2(cos(angle), sin(angle)), f - vec2(corner));
+        vec2 corner = vec2(i & 1, i >> 1), id = cell + corner;
+        id.x -= period * floor(id.x / period + 0.5 / period);
+        float angle = TAU * hash(ivec2(id)) + turn;
+        corners[i] = dot(vec2(cos(angle), sin(angle)), f - corner);
     }
     vec2 s = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
     return mix(mix(corners.x, corners.y, s.x), mix(corners.z, corners.w, s.x), s.y);
@@ -34,30 +32,49 @@ vec2 around_the_peaks(vec2 place) {
     return flow;
 }
 
-float lake_behind_the_saddle(vec2 place) {
-    float shore = 6.25 + 0.10 * sin(1.9 * place.x);
-    return smoothstep(-0.85, 0.15, place.y - shore) * smoothstep(13.0, 8.0, place.y) * smoothstep(0.2, 1.6, place.x);
+const int MASSIF_WITH_SADDLE = 5, LEAPS = 4;
+const float SHORE = 6.45, DEPTH_OF_THE_FALL = 0.21, HALF_WIDTH_OF_THE_FALL = 0.085, LEAP = 0.11, STEEPEST_FALL = 0.7;
+
+float ground_of_the_saddle(vec2 place) { return texture(iChannel0, texture_of_sheet(MASSIF_WITH_SADDLE, sheet_of_place(MASSIF_WITH_SADDLE, place), iChannelResolution[0].xy)).x; }
+
+float sheet_over_the_rocks(vec2 place) {
+    float top = VALLEY;
+    for (int i = 0; i < LEAPS; i++) {
+        float upstream = LEAP * float(i);
+        top = max(top, ground_of_the_saddle(place + vec2(SADDLE_DIRECTION, 1.0) * upstream) - STEEPEST_FALL * upstream);
+    }
+    return top + DEPTH_OF_THE_FALL;
+}
+
+float fall_over_the_saddle(vec2 place, float swell, float level) {
+    float aside = abs(place.x / place.y - SADDLE_DIRECTION) / HALF_WIDTH_OF_THE_FALL;
+    if (aside > 2.0 || place.y > 11.0) return LOWEST;
+    float lake = level + 0.3 * swell - 0.5 * smoothstep(7.5, 11.0, place.y);
+    float sheet = place.y > SHORE ? lake : min(lake, sheet_over_the_rocks(place) + 0.6 * swell);
+    return sheet - DEPTH_OF_THE_FALL * aside * aside;
 }
 
 void mainImage(out vec4 height, in vec2 fragCoord) {
     vec2 place = ground_of_map(fragCoord / iResolution.xy), flow = around_the_peaks(place);
     float t = loop_angle();
     float footprint = 2.0 / 1440.0 * place.y * place.y / (FOCAL_LENGTH * CAMERA_HEIGHT);
-    float frequency = 0.30, strength = 0.30, sum = 0.0, warp = 0.0;
+    float frequency = 0.30, strength = 0.30 * mix(0.8, 1.0, smoothstep(1.5, 6.0, place.y)), sum = 0.0, warp = 0.0;
     for (int i = 0; i < OCTAVES; i++) {
         float stretch = mix(1.0, 0.65, float(i) / float(OCTAVES - 1));
-        int cells = int(round(WIND_SPEED * LOOP_SECONDS * frequency * stretch));
+        float cells = round(WIND_SPEED * LOOP_SECONDS * frequency * stretch);
         vec2 q = vec2(flow.x * stretch, flow.y + warp) * frequency + float(i) * vec2(3.7, 11.3);
-        q.x -= iTime / LOOP_SECONDS * float(cells);
-        float turns = round(3.0 * sqrt(frequency / 0.30)) * 4.0;
+        q.x -= iTime / LOOP_SECONDS * cells;
+        float turns = round(5.0 * sqrt(frequency / 0.30));
         float n = flowing_noise(q, cells, turns * t * (i % 2 == 0 ? 1.0 : -1.0));
         n = mix(n, 2.2 * sqrt(n * n + 0.004) - 0.55, 0.45);
         float visible = exp(-pow(footprint * frequency * 1.5, 2.0));
         sum += strength * visible * n;
-        warp += 0.35 * n / frequency;
+        warp += 0.27 * n / frequency;
         frequency *= 2.03;
         strength *= 0.55;
     }
     float breath = 0.06 * sin(5.0 * t) + 0.04 * sin(8.0 * t + 1.0);
-    height = vec4(0.05 + 0.25 * param_level + breath + sum + (0.30 + 0.10 * sin(7.0 * t)) * lake_behind_the_saddle(place), sum, broad_ground(place), 1.0);
+    float sea = 0.05 + 0.25 * param_level + breath + sum;
+    float fall = fall_over_the_saddle(place, sum, 0.56 + 0.12 * sin(7.0 * t) + 0.25 * param_level);
+    height = vec4(max(sea, fall), smoothstep(0.0, 0.25, fall - sea) * clamp(0.55 + 3.0 * sum, 0.2, 1.0), broad_ground(place), 1.0);
 }

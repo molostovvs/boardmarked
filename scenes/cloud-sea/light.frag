@@ -18,5 +18,6 @@ void mainImage(out vec4 surface, in vec2 fragCoord) {
     float around = 0.0, wide = 0.22 + 0.02 * place.y;
     for (int i = 0; i < 4; i++) around += 0.25 * texture(iChannel0, map_of_ground(place + wide * vec2(i / 2 * 2 - 1, i % 2 * 2 - 1))).x;
     float crest = here.x - around;
-    surface = vec4(here.x, light * (1.0 - smoothstep(0.0, 1.0, shadow)), crest, 1.0);
+    light *= 1.0 - smoothstep(0.0, 1.0, shadow);
+    surface = vec4(here.x, max(light, 0.7 * here.y), crest, 1.0);
 }
