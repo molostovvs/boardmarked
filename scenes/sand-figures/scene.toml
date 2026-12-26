@@ -1,0 +1,53 @@
+name = "Sand figures"
+description = "Sand on a sounding plate runs from one Chladni figure to the next"
+author = "boardmarked"
+license = "AGPL-3.0-or-later"
+tags = ["physics", "particles", "geometric"]
+fps = 30
+loop = 960
+common = "common.glsl"
+
+[params.sand]
+type = "color"
+default = "#d9c19a"
+light = "#8d7760"
+label = "Color of the sand"
+
+[params.count]
+type = "int"
+default = 200000
+min = 80000
+max = 240000
+label = "Number of grains"
+
+[params.grain]
+type = "float"
+default = 1.0
+min = 0.8
+max = 1.15
+label = "Size of a grain"
+
+[[pass]]
+target = "a"
+scale = 0.15
+frag = "vibration.frag"
+
+[[pass]]
+target = "b"
+format = "rgba32f"
+scale = 0.25
+frag = "grains-move.frag"
+channels = ["a", { source = "b", filter = "nearest" }]
+
+[[pass]]
+frag = "plate.frag"
+channels = ["a"]
+
+[[pass]]
+vert = "grains.vert"
+frag = "grains.frag"
+topology = "triangle-strip"
+vertices = 4
+instances = "count"
+blend = "over"
+channels = [{ source = "b", filter = "nearest" }]
