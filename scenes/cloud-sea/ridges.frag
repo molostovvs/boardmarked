@@ -1,0 +1,47 @@
+layout(location = 0) in vec3 place;
+layout(location = 1) in float below_edge;
+layout(location = 2) in vec2 rock;
+layout(location = 0) out vec4 color;
+
+const int STEPS = 8;
+const float MIST = 0.05, MIST_HEIGHT = 0.05;
+
+float clear_view(vec3 place) {
+    float from = min(HIGHEST, CAMERA_HEIGHT - 0.01), way_down = from - place.y;
+    if (way_down <= 0.0) return 1.0;
+    vec2 ray = place.xz / (CAMERA_HEIGHT - place.y);
+    float fog = 0.0;
+    for (int i = 0; i < STEPS; i++) {
+        float y = place.y + way_down * (float(i) + 0.5) / float(STEPS);
+        float inside = textureLod(iChannel0, map_of_ground(ray * (CAMERA_HEIGHT - y)), 0.0).x - y;
+        fog += clamp(inside / SOFTNESS, 0.0, 1.0) + MIST * exp(min(inside, 0.0) / MIST_HEIGHT);
+    }
+    return exp(-DENSITY * fog * way_down / float(STEPS) * ray.y);
+}
+
+float fine_climb(vec3 place) {
+    vec2 q = (place.xz + vec2(0.4, 0.9) * place.y) * 34.0 / place.z * 3.0, lamp = TO_LIGHT * 0.35;
+    float sum = 0.0;
+    for (int i = 0; i < 3; i++) {
+        sum += smooth_noise(q + lamp) - smooth_noise(q);
+        q = mat2(1.66, 1.18, -1.18, 1.66) * q;
+    }
+    return sum;
+}
+
+void main() {
+    vec2 screen = vec2(gl_FragCoord.x, iResolution.y - gl_FragCoord.y) / iResolution.xy;
+    vec2 p = (screen * 2.0 - 1.0) * vec2(iResolution.x / iResolution.y, 1.0);
+    float edge = clamp(below_edge + 0.5, 0.0, 1.0);
+    float clear = clear_view(place);
+    if (edge * clear < 0.002) discard;
+
+    float climb = rock.x + 1.1 * fine_climb(place);
+    float lit = smoothstep(0.7, -2.4, climb) * (0.55 + 0.9 * rock.y), snow = smoothstep(1.3, 0.3, abs(climb)) * smoothstep(0.62, 0.30, rock.y) * smoothstep(-0.1, 0.9, place.y);
+    vec3 night = param_color * mix(vec3(0.018, 0.022, 0.030), vec3(0.15), lit) + param_color * snow * (0.05 + 0.70 * lit);
+    vec3 morning = param_color * mix(0.70, 1.05, lit);
+    morning = mix(morning, mix(mix(vec3(0.96), param_color, 0.55), mix(vec3(1.0), param_warmth, 0.25), lit), 0.8 * snow);
+    vec3 stone = mix(mix(night, morning, iLight), sky(vec2(p.x, HORIZON)), haze(place.z) * 0.9);
+    stone = mix(textureLod(iChannel2, screen, 0.0).rgb, stone, clear);
+    color = vec4(stone + grain(gl_FragCoord.xy) * 1.5 / 255.0, 1.0) * edge;
+}

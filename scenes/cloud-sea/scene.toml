@@ -1,0 +1,63 @@
+name = "Cloud sea"
+description = "Mountain tops above a slow sea of clouds: in moonlight, or in the first sun"
+author = "boardmarked"
+license = "AGPL-3.0-or-later"
+tags = ["mountains", "clouds", "night", "calm"]
+fps = 30
+loop = 1800
+common = "common.glsl"
+
+[params.color]
+type = "color"
+default = "#b3c3d6"
+light = "#7e93aa"
+label = "Color of the moonlight, or of the shadows in the light theme"
+
+[params.warmth]
+type = "color"
+default = "#ffb066"
+light = "#ffc895"
+label = "Color of the town below the clouds, or of the sunrise"
+
+[params.level]
+type = "float"
+default = 0.0
+min = -1.0
+max = 1.0
+label = "Height of the clouds"
+
+[[pass]]
+target = "d"
+scale = 0.4
+frag = "ground.frag"
+
+[[pass]]
+target = "a"
+scale = 0.4
+frag = "heights.frag"
+
+[[pass]]
+target = "b"
+scale = 0.4
+frag = "light.frag"
+channels = ["a"]
+
+[[pass]]
+target = "c"
+scale = 0.5
+frag = "clouds.frag"
+channels = ["b"]
+
+[[pass]]
+frag = "view.frag"
+channels = ["c"]
+
+[[pass]]
+vert = "ridges.vert"
+frag = "ridges.frag"
+topology = "triangle-strip"
+vertices = 922
+instances = 1120
+blend = "over"
+cull = "back"
+channels = ["b", "d", "c"]
