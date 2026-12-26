@@ -6,7 +6,7 @@ enum target { BUFFER_A, BUFFER_B, BUFFER_C, BUFFER_D, SCREEN, BUFFERS = SCREEN }
 enum buffer_format { RGBA16F, RGBA32F, RGBA8 };
 enum topology { TRIANGLE_STRIP, TRIANGLES, LINES, POINTS };
 enum cull { CULL_NONE, CULL_BACK, CULL_FRONT };
-enum blend { BLEND_NONE, BLEND_ADD, BLEND_ALPHA };
+enum blend { BLEND_NONE, BLEND_ADD, BLEND_ALPHA, BLEND_OVER };
 enum filter { LINEAR, NEAREST, MIPMAP };
 enum wrap { CLAMP, REPEAT };
 enum channel_kind { NOTHING, BUFFER, PICTURE };

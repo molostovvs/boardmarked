@@ -12,7 +12,8 @@ enum param_type { PARAM_FLOAT, PARAM_INT, PARAM_BOOL, PARAM_COLOR };
 struct param {
     char name[32];
     enum param_type type;
-    float value[VALUES_OF_A_COLOR];
+    float value[VALUES_OF_A_COLOR], light_value[VALUES_OF_A_COLOR];
+    bool has_light_value;
     double min, max;
 };
 
@@ -28,6 +29,8 @@ bool scene_find(const char *id_or_absolute_path, struct scene_info *info, char *
 char **scene_list(void);
 bool scene_is_shipped(const struct scene_info *info);
 
+float *param_value_in_theme(struct param *p, bool light);
+
 struct scene {
     bool needs_previous_frames;
     bool out_of_memory;
@@ -37,6 +40,7 @@ struct moment {
     double seconds, step;
     double fps;
     int64_t frame;
+    double light;
 };
 
 struct scene *scene_open(const struct scene_info *info, char *error, size_t size);
