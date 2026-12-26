@@ -38,7 +38,7 @@ vec2 ground_and_gully(vec2 place, Massif m) {
         top = max(top, height);
     }
     float crag = crags(q * 1.7);
-    return vec2(top - 0.10 * in_couloir + (crag - 0.4) * 0.28 * rough * m.roughness, 0.5 * (gully + crag));
+    return vec2(top - 0.10 * in_couloir + (crag - 0.4) * 0.28 * rough * m.roughness * smoothstep(-0.8, 0.1, top), 0.5 * (gully + crag));
 }
 
 void mainImage(out vec4 ground, in vec2 fragCoord) {

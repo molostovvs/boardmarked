@@ -59,7 +59,7 @@ float fall_over_the_saddle(vec2 place, float swell, float level) {
     float aside = aside_of_the_fall(place);
     if (abs(aside) > 2.0 || place.y > 11.0) return LOWEST;
     float lake = level + 0.3 * swell - 0.5 * smoothstep(7.5, 11.0, place.y);
-    float sheet = place.y > SHORE ? lake : min(lake, sheet_over_the_rocks(place) + 0.3 * swell);
+    float sheet = min(lake, sheet_over_the_rocks(place) + 0.3 * swell + 1.2 * smoothstep(SHORE - 0.3, SHORE + 0.9, place.y));
     return sheet - DEPTH_OF_THE_FALL * aside * aside * mix(1.0, 0.45, smoothstep(SHORE, SHORE + 0.8, place.y)) - 2.0 * (1.0 - smoothstep(4.2, 5.2, place.y));
 }
 
@@ -84,7 +84,7 @@ void mainImage(out vec4 height, in vec2 fragCoord) {
     }
     float breath = 0.06 * sin(5.0 * t) + 0.04 * sin(8.0 * t + 1.0);
     float sea = 0.05 + 0.25 * param_level + breath + sum;
-    float fall = fall_over_the_saddle(place, sum, 0.56 + 0.12 * sin(7.0 * t) + 0.10 * param_level), pours = smoothstep(0.0, 0.07, fall - sea);
+    float fall = fall_over_the_saddle(place, sum, 0.56 + 0.12 * sin(7.0 * t) + 0.10 * param_level), pours = smoothstep(0.0, 0.12, fall - sea);
     float streaks = pours > 0.0 ? streaks_of_the_fall(place) : 0.0;
     height = vec4(max(sea, fall + 0.035 * pours * streaks), pours, broad_ground(place), streaks);
 }

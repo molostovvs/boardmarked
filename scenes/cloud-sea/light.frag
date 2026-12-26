@@ -1,5 +1,5 @@
 const float LIGHT_OF_THE_FALL = 0.36;
-const int STEPS = 12;
+const int STEPS = 16;
 
 void mainImage(out vec4 surface, in vec2 fragCoord) {
     vec2 uv = fragCoord / iResolution.xy, place = ground_of_map(uv);
@@ -8,9 +8,10 @@ void mainImage(out vec4 surface, in vec2 fragCoord) {
     for (int i = 0; i < STEPS; i++) {
         vec3 there = texture(iChannel0, map_of_ground(place + TO_LIGHT * reach)).xyz;
         thickness += max(there.x - here.x - GRAZING_CLIMB * reach + 0.01, 0.0) * (reach - before);
-        shadow = max(shadow, (there.z + 0.1 - here.x - LIGHT_CLIMB * reach) / (0.05 + 0.08 * reach));
+        float peak = there.z + 0.1, above_ray = peak - here.x - LIGHT_CLIMB * reach, above_clouds = 2.0 * (peak - there.x);
+        shadow = max(shadow, min(above_ray, above_clouds) / (0.05 + 0.08 * reach));
         before = reach;
-        reach *= 1.52;
+        reach *= 1.36;
     }
     float light = exp(-thickness * 60.0);
     float near_step = 0.012 * place.y;
