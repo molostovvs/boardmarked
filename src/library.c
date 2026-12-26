@@ -330,10 +330,24 @@ static bool is_dir(const char *path) {
     return !stat(path, &st) && S_ISDIR(st.st_mode);
 }
 
+static bool find_scenes_beside_the_program(char dir[PATH_MAX]) {
+    char program[PATH_MAX];
+    ssize_t n = readlink("/proc/self/exe", program, sizeof program - 1);
+    if (n <= 0) return false;
+    program[n] = 0;
+    for (int i = 0; i < 2; i++) {
+        char *slash = strrchr(program, '/');
+        if (!slash) return false;
+        *slash = 0;
+    }
+    return snprintf(dir, PATH_MAX, "%s/share/boardmarked/scenes", program) < PATH_MAX && is_dir(dir);
+}
+
 static void scene_dirs(char own[PATH_MAX], char shipped[PATH_MAX]) {
     const char *data = getenv("XDG_DATA_HOME"), *home = getenv("HOME"), *build = getenv("BOARDMARKED_DATA");
     if (data && *data) snprintf(own, PATH_MAX, "%s/boardmarked/scenes", data);
     else snprintf(own, PATH_MAX, "%s/.local/share/boardmarked/scenes", home ? home : "");
+    if (!build && find_scenes_beside_the_program(shipped)) return;
     snprintf(shipped, PATH_MAX, "%s/scenes", build ? build : DATA_DIR);
 }
 

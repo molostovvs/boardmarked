@@ -84,15 +84,29 @@ You need a Vulkan 1.3 driver and a compositor with `wlr-layer-shell`, which near
 Hyprland, KDE Plasma, niri and Sway.
 
 ```sh
+curl -fsSL https://github.com/molostovvs/boardmarked/releases/latest/download/install.sh | sh
+```
+
+This puts 7 MB into `~/.local` and starts the wallpaper. It needs no root and compiles nothing. It runs on x86_64 with glibc
+2.39 or later: Ubuntu 24.04, Debian 13, Fedora 40, Arch. The same command updates it, and `| sh -s -- --uninstall` at its end
+removes it. Your own scenes also need `glslc`, from the package `shaderc` or `glslc`.
+
+Or tell your coding agent:
+
+> Install https://github.com/molostovvs/boardmarked and show me its scenes.
+
+On KDE Plasma the wallpaper lies above the one of Plasma and its desktop icons. When you see the one of Plasma instead,
+`systemctl --user restart boardmarked` brings it back.
+
+### From source
+
+```sh
 git clone https://github.com/molostovvs/boardmarked && cd boardmarked
 meson setup build --buildtype=release
 meson install -C build
 systemctl --user daemon-reload
 systemctl --user enable --now boardmarked
 ```
-
-On KDE Plasma the wallpaper lies above the one of Plasma and its desktop icons. When you see the one of Plasma instead,
-`systemctl --user restart boardmarked` brings it back.
 
 To build: `meson`, `cargo`, `shaderc`, `vulkan-headers`, `wayland`, `wayland-protocols`, `libxkbcommon`. Keep `shaderc`: it
 compiles your own scenes.
@@ -134,7 +148,8 @@ it. By hand it is a directory with a `scene.toml` and GLSL files: [docs/scenes.m
 ## License
 
 Copyright 2026 boardmarked contributors. boardmarked is free software under the [GNU AGPL](LICENSE), version 3 or later: use,
-change and share it, but whoever passes on a changed version has to give its source under the same license.
+change and share it, but whoever passes it on, or lets others use a changed version over a network, has to give them its
+source under the same license.
 
 The scenes that come with it have the same license. A scene that you write yourself is yours, and a shader that you port keeps
 the license of its author.

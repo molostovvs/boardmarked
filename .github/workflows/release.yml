@@ -1,0 +1,58 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - name: Check out (actions/checkout v7.0.1)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update
+      - name: Install what the build needs
+        run: >-
+          sudo apt-get install -y --no-install-recommends glslc libvulkan-dev libwayland-dev libxkbcommon-dev meson
+          ninja-build wayland-protocols
+      - run: packaging/release.sh
+      - name: Install what a desktop has
+        run: sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers sway
+      - name: Install boardmarked in Sway, update it and remove it
+        env:
+          WLR_BACKENDS: headless
+          WLR_LIBINPUT_NO_DEVICES: 1
+          WLR_RENDERER: pixman
+        run: |
+          export HOME=$(mktemp -d) XDG_RUNTIME_DIR=$(mktemp -d) BOARDMARKED_RELEASES=file://$(mktemp -d)
+          unset DBUS_SESSION_BUS_ADDRESS XDG_CONFIG_HOME XDG_DATA_HOME
+          dist=$PWD/build-release/dist
+          ln -s "$dist" "${BOARDMARKED_RELEASES#file://}/v$(basename "$dist"/*.tar.gz | cut -d- -f2)"
+          echo 'output HEADLESS-1 resolution 1280x720' > "$HOME/sway"
+          sway -c "$HOME/sway" &
+          sleep 3
+          export WAYLAND_DISPLAY=$(basename "$XDG_RUNTIME_DIR"/wayland-?)
+          sh "$dist/install.sh"
+          "$HOME/.local/bin/boardmarked" use rain
+          sh "$dist/install.sh" | tee "$HOME/update"
+          grep -q 'rain  running' "$HOME/update"
+          test "$(pgrep -cx boardmarkedd)" = 1
+          sh "$dist/install.sh" --uninstall
+          test -z "$(find "$HOME/.local" -name '*boardmarked*' -not -path '*/share/boardmarked*')"
+          ! pgrep -x boardmarkedd
+      - name: Publish
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -f "build-release/dist/boardmarked-${GITHUB_REF_NAME#v}-x86_64-linux.tar.gz"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes build-release/dist/*
