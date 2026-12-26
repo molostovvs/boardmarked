@@ -24,6 +24,13 @@ min = 0.2
 max = 1.4
 label = "Height of the hills"
 
+[params.light]
+type = "float"
+default = 0.75
+min = 0
+max = 1
+label = "Soft patches of moonlight"
+
 [params.glow]
 type = "float"
 default = 1
@@ -33,13 +40,14 @@ label = "Glow"
 
 [[pass]]
 target = "a"
-scale = 0.125
+scale = 0.25
 vert = "glow.vert"
 frag = "glow.frag"
 topology = "triangle-strip"
 vertices = 228
 instances = 108
 cull = "back"
+blend = "alpha"
 
 [[pass]]
 target = "b"

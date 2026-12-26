@@ -12,6 +12,6 @@ void main() {
         sum += weight * texture(iChannel0, center + way * aspect).r;
         weights += weight;
     }
-    float light = sum / weights, glow = 13.0 * light * light;
+    float light = sum / weights, glow = 4.5 * light * sqrt(light);
     color = vec4(glow / (1.0 + SOFT_LIMIT * glow));
 }

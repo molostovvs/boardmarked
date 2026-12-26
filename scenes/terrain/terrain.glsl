@@ -10,6 +10,7 @@ const Swell LONG = Swell(6.6, 2.66, vec2(0.10, -0.42), 1.0);
 const Swell MIDDLE = Swell(3.3, 1.6, vec2(-0.16, -0.30), 2.0);
 const Swell SHORT = Swell(1.56, 0.85, vec2(0.14, -0.16), 3.0);
 const Swell CREASE = Swell(2.7, 1.0, vec2(-0.05, -0.36), 4.0);
+const Swell CLOUDS = Swell(2.2, 1.0, vec2(0.30, -0.12), 5.0);
 
 struct Ground { float height; vec2 slope; };
 
@@ -36,14 +37,7 @@ Ground ridges_where_zero(Ground g) {
     return Ground(HEIGHT_OF_RIDGES * rise * rise * rise, -1.5 * HEIGHT_OF_RIDGES * rise * rise * g.height / distance_ * g.slope);
 }
 
-float moonlight(vec2 p) {
-    float turn = iTime / LOOP_SECONDS * TAU;
-    vec2 q = p * vec2(0.23, 0.19) + 1.2 * sin(p.yx * vec2(0.17, 0.13) + turn * vec2(5.0, 7.0));
-    float pool = 0.5 + 0.25 * (sin(q.x + 21.0 * turn) + sin(q.y + 40.0 * turn));
-    return pool * pool * (3.0 - 2.0 * pool);
-}
-
-struct Point { vec2 screen; float line, line_spacing, line_light, ground_light, clearness; };
+struct Point { vec2 screen; float line, line_spacing, line_light, ground_light, clearness, facing; };
 
 Point point_of_terrain(float across, float row) {
     float near = pow(NEAREST, ROWS_WIDEN_WITH_DISTANCE), far = pow(FARTHEST, ROWS_WIDEN_WITH_DISTANCE);
@@ -73,8 +67,11 @@ Point point_of_terrain(float across, float row) {
 
     float lamp = max(dot(normalize(vec3(-slope, 1.0)), LAMP), 0.0);
     float open = clamp(0.5 + 0.03 * a.height + 0.06 * b.height + 0.22 * c.height + 0.3 * (d.height - 0.5), 0.0, 1.0);
-    float clearness = exp((8.0 - depth) / 55.0), pool = moonlight(p);
-    float line_light = 1.5 * smoothstep(0.02, 0.2, facing) * (0.22 + 0.78 * lamp * sqrt(lamp)) * (0.35 + 0.65 * open) * (0.25 + 0.75 * clearness) * (0.55 + 0.45 * open) * (0.7 + 1.1 * pool);
-    float ground_light = 0.10 * lamp * lamp * lamp * open * open * clearness * pool;
-    return Point(vec2(across, up), row / float(param_spacing), line_spacing, line_light, ground_light, clearness);
+    float clearness = exp((8.0 - depth) / 55.0), clouds = waves(p, CLOUDS).height;
+    float even = smoothstep(-2.0, 2.0, clouds), pool = smoothstep(-0.4, 1.4, clouds);
+    float moonlight = mix(0.7 + 1.1 * even, 0.55 + 2.2 * pool, param_light);
+    float hollow = mix(1.0, smoothstep(-0.1, 0.55, open), param_light), ambient = mix(0.22, 0.12, param_light);
+    float line_light = 1.5 * smoothstep(0.02, 0.2, facing) * mix(ambient, 1.0, lamp * sqrt(lamp)) * (0.35 + 0.65 * open) * (0.25 + 0.75 * clearness) * (0.55 + 0.45 * open) * hollow * moonlight;
+    float ground_light = lamp * lamp * open * clearness * mix(0.10 * lamp * open * even, 0.34 * pool * pool, param_light);
+    return Point(vec2(across, up), row / float(param_spacing), line_spacing, line_light, ground_light, clearness, facing);
 }

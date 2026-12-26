@@ -69,6 +69,10 @@ so this is where to look when something seems pointless. Each entry starts with 
   near side of a hill covers its far side anyway.
 - `line_spacing` comes from the slope of the ground, not from `fwidth`: a GPU takes derivatives from blocks of 2 x 2 pixels,
   and at the edge of a hill such a block sees two hills. That draws dotted edges that flicker.
+- `EDGE_ON_SPACING`, `FACING_THAT_COVERS`: the buffer for the glow takes one sample for 4 x 4 pixels of the screen, without
+  antialiasing. A bright slope that comes out from behind a hill switched on whole rows of samples at once, and the glow
+  jumped. So slopes give less light when they are seen edge-on, and the edge of a hill is transparent in that buffer. A
+  wider blur did not help, and mipmaps cost 0.1 ms.
 - `whole_turns`: a wave fits into the loop only when it turns a whole number of times.
 
 ## Shader engine
