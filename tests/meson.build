@@ -134,7 +134,7 @@ test_faults = executable('test-faults', 'test-faults.c', 'desktop.c', server_pro
   c_args: ['-DCASES=' + ' '.join(defined), '-DDAEMON="@0@"'.format(boardmarkedd.full_path()), '-DBUILD_ROOT="@0@"'.format(meson.project_build_root()),
     '-DCACHE="@0@"'.format(cache_dir), '-DSOFTWARE_VULKAN="@0@"'.format(software_vulkan), '-DASAN_OPTIONS="@0@:verify_asan_link_order=0"'.format(without_leaks_at_exit),
     '-DFAULTS="@0@"'.format(faults.full_path())], build_by_default: false)
-foreach name : fault_cases
+foreach name : can_draw ? fault_cases : []
   test(name, test_faults, args: name, env: software, suite: 'faults', depends: [boardmarkedd, faults], timeout: 120)
 endforeach
 
