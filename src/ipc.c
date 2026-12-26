@@ -61,7 +61,7 @@ double ipc_poll(const struct ipc *s, struct pollfd fds[IPC_FDS]) {
     return wake;
 }
 
-struct client *ipc_read(struct ipc *s, const struct pollfd *fds, double now) {
+struct client *ipc_read(struct ipc *s, struct pollfd *fds, double now) {
     for (int i = 0; i < IPC_CLIENTS; i++) {
         struct client *c = &s->client[i];
         if (c->fd == FREE && fds[0].revents) {
@@ -69,6 +69,7 @@ struct client *ipc_read(struct ipc *s, const struct pollfd *fds, double now) {
             if (fd >= 0) *c = (struct client){.fd = fd, .connected_at = now};
         }
         bool watcher_left = c->watching && fds[1 + i].revents;
+        fds[1 + i].revents = 0;
         if (watcher_left) drop(c);
         if (c->fd == FREE || c->asked) continue;
         ssize_t n = recv(c->fd, c->request + c->length, sizeof c->request - 1 - c->length, 0);

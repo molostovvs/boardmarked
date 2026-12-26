@@ -26,6 +26,6 @@ bool ipc_open(struct ipc *s, const char *runtime_dir, char *error, size_t size);
 void ipc_close(struct ipc *s);
 
 double ipc_poll(const struct ipc *s, struct pollfd fds[IPC_FDS]);
-struct client *ipc_read(struct ipc *s, const struct pollfd *fds, double now);
+struct client *ipc_read(struct ipc *s, struct pollfd *fds, double now);
 void ipc_answer(struct client *c, const char *text);
 void ipc_tell(struct client *watcher, const char *line);

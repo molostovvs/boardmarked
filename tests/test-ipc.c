@@ -140,6 +140,22 @@ static void a_watcher_stays_without_wakeups_until_it_leaves(void) {
     CHECK(!turn_of_the_daemon_loop() && c->fd < 0);
 }
 
+static void a_watcher_that_asks_some_time_after_it_connected_stays(void) {
+    int fd = dial();
+    CHECK(!turn_of_the_daemon_loop());
+    say(fd, "watch\n");
+    struct pollfd fds[IPC_FDS];
+    ipc_poll(&ipc, fds);
+    poll(fds, IPC_FDS, 0);
+    struct client *c = ipc_read(&ipc, fds, daemon_clock);
+    CHECK(c != NULL);
+    if (!c) return;
+    c->watching = true;
+    CHECK(!ipc_read(&ipc, fds, daemon_clock) && c->watching);
+    close(fd);
+    CHECK(!turn_of_the_daemon_loop());
+}
+
 static void a_watcher_that_does_not_read_is_dropped(void) {
     int fd = dial();
     say(fd, "watch\n");
@@ -189,6 +205,7 @@ int main(void) {
     silent_clients_make_room_after_5_seconds();
     clients_that_leave_early_do_no_harm();
     a_watcher_stays_without_wakeups_until_it_leaves();
+    a_watcher_that_asks_some_time_after_it_connected_stays();
     a_watcher_that_does_not_read_is_dropped();
     second_daemon_is_refused_and_the_first_keeps_its_socket();
     files_of_a_crashed_daemon_do_not_stop_the_next_one();
