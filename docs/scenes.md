@@ -194,19 +194,21 @@ Both draw the dark theme; `--theme light` draws the other one, and `--param` the
 | `vram_mb` | the memory of the buffers and images |
 | `compile_ms` | the time to open the scene |
 | `scale` | the largest drawing resolution that keeps a frame below about 2 ms |
-| `mean`, `peak` | brightness of the picture from 0 to 255; a thousandth of the pixels is brighter than `peak` |
-| `dark` | the share of the picture below a quarter of full brightness, 0 to 1 |
+| `mean`, `peak`, `darkest` | brightness of the picture from 0 to 255; a thousandth of the pixels is brighter than `peak`, and one is darker than `darkest` |
+| `dark`, `dim`, `bright` | the shares of the picture below a quarter, below half, and above three quarters of full brightness, 0 to 1 |
 | `errors` | a list of objects with `file`, `line` and `message` |
 | `warnings` | a list of texts |
 
-`mean`, `peak` and `dark` are missing when the graphics driver is too slow to look at a picture. A scene that is too slow
+The keys from `mean` to `bright` are missing when the graphics driver is too slow to look at a picture. A scene that is too slow
 even at the lowest scale is an error.
 
-A warning says that the picture is black, has one color or does not move; that it is too dark to see (`peak` below 40) or
-too bright behind text (`dark` below 0.5), and in the light theme that it is too dark behind text or has too little contrast; that a frame takes more than 1 ms; or that the picture jumps. For jumps,
+A warning says that the picture is black, has one color or does not move; that a frame takes more than 1 ms; or that the
+picture jumps. In the dark theme it also says that the picture is too dark to see (`peak` below 40) or too bright behind text
+(`dark` below 0.5). In the light theme it says that the picture is too pale to see (`peak` minus `darkest` below 40) or too dark
+behind text (`bright` below 0.5, or `dim` above 0.1, because black text needs a background above half brightness). For jumps,
 `check` compares neighbouring frames at the end of the loop, and at 15 moments spread over it, such as a half, a third and
 a quarter of it. So it finds a loop that does not close, but not every jump that happens once in the middle. At the same
-moments it looks for a frame that takes longer, and for a picture that is too bright behind text.
+moments it looks for a frame that takes longer, and for a picture that is too bright or too dark behind text.
 
 `render` with `--scale 0.5` writes pictures of half the size: the desktop does the enlarging. It stops with a message and
 exit code 1 when a frame of a scene that did not come with boardmarked would take more than 100 ms (500 ms with a software
