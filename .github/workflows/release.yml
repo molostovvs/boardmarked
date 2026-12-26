@@ -14,6 +14,8 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write
+    env:
+      CC: gcc-14
     steps:
       - name: Check out (actions/checkout v7.0.1)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -24,6 +26,7 @@ jobs:
         run: >-
           sudo apt-get install -y --no-install-recommends glslc libvulkan-dev libwayland-dev libxkbcommon-dev meson
           ninja-build wayland-protocols
+      - run: rustup update --no-self-update stable
       - run: packaging/release.sh
       - name: Install what a desktop has
         run: sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers sway

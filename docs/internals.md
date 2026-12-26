@@ -241,6 +241,8 @@ so this is where to look when something seems pointless. Each entry starts with 
 - `NoNewPrivileges` and the lines after it: only settings that need no user namespace, because the service would not start
   where the kernel does not allow one. `MemoryDenyWriteExecute` would break graphics drivers, which write code at run time.
 - `gnu2x` in `meson.build` is C23. Meson 1.3 and GCC 13 of Ubuntu 24.04 do not know the name `gnu23`.
+- `ubuntu-24.04` in `release.yml`: the glibc of the build decides on which systems the released program starts. `gcc-14` is the
+  newest compiler of that image.
 - `license` in `PKGBUILD`: HPND is for the layer shell protocol, OFL for the font of the window. The licenses of the crates
   are in `RUST-LICENSES`.
 - `libxkbcommon` in `PKGBUILD`: `boardmarked-gui` loads it at run time, so `ldd` and `namcap` do not see it.
