@@ -4,7 +4,6 @@ const float MOON_ALTITUDE = 0.42;
 const float LONG_TILE = 19.0, SHORT_TILE = 4.1;
 const vec2 WIND = vec2(0.42, -0.91);
 
-
 float aspect() { return iResolution.x / iResolution.y; }
 
 float turning(float wave_number) {
