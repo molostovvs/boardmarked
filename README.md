@@ -43,11 +43,12 @@ Animated wallpapers for all Wayland compositors except GNOME, so cheap that you 
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/sand-figures-light.webp"><img alt="sand-figures" src="docs/images/sand-figures-dark.webp"></picture><br>sand-figures</td>
 </tr>
 <tr>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/shoreline-light.webp"><img alt="shoreline" src="docs/images/shoreline-dark.webp"></picture><br>shoreline</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/snowfall-light.webp"><img alt="snowfall" src="docs/images/snowfall-dark.webp"></picture><br>snowfall</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/solar-system-light.webp"><img alt="solar-system" src="docs/images/solar-system-dark.webp"></picture><br>solar-system</td>
-<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/starlings-light.webp"><img alt="starlings" src="docs/images/starlings-dark.webp"></picture><br>starlings</td>
 </tr>
 <tr>
+<td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/starlings-light.webp"><img alt="starlings" src="docs/images/starlings-dark.webp"></picture><br>starlings</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/terrain-light.webp"><img alt="terrain" src="docs/images/terrain-dark.webp"></picture><br>terrain</td>
 <td align="center"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/watch-light.webp"><img alt="watch" src="docs/images/watch-dark.webp"></picture><br>watch</td>
 </tr>
