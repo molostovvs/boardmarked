@@ -144,6 +144,9 @@ GLSL 4.60 for Vulkan. A fragment shader has either `mainImage`, or its own `main
 
 `fragCoord` starts at the bottom left, as on Shadertoy. Animation time stands still while the wallpaper is hidden.
 
+The user can set the speed up to 16. Then one frame at 30 fps is half a second of `iTime`, and `iTimeDelta` is as large. A
+simulation in a buffer has to stand that: limit its step, `min(iTimeDelta, 0.05)`, or compute the state from `iTime`.
+
 A shader with `mainImage` follows the rules of Shadertoy: variables without a value are 0, alpha is ignored, NaN is
 black, and names such as `sample`, `buffer` or `texture2D` are free to use. A channel is an image or a buffer: a shader
 that reads a cube map or a 3D texture does not compile, and neither does one that needs an optional feature of graphics
