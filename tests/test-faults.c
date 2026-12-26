@@ -306,11 +306,11 @@ static void next_does_not_wait_while_the_monitor_is_off(void) {
 }
 
 static void slow_rate_shows_a_new_setting_soon(void) {
-    struct screen *s = start("scene = \"one\"\nfps = 0.05\npause = \"never\"\n");
+    struct screen *s = start("scene = \"one\"\nfps = 0.00001\npause = \"never\"\n");
     wait_for_no_error("DP-1");
     double began = seconds_now();
     int time = shown(s, MILLISECONDS);
-    write_config("scene = \"one\"\nfps = 0.05\npause = \"never\"\n[scenes.one.params]\ntone = 5\n");
+    write_config("scene = \"one\"\nfps = 0.00001\npause = \"never\"\n[scenes.one.params]\ntone = 5\n");
     WAIT(shown(s, TONE) == 5);
     CHECK(seconds_now() - began < 1);
     CHECK(shown(s, MILLISECONDS) == time);

@@ -1021,7 +1021,7 @@ static void still_wallpaper_changes_the_theme_in_one_frame(void) {
 }
 
 static void slow_wallpaper_shows_the_new_theme_soon(void) {
-    struct screen *s = start_with_portal("scene = \"one\"\nfps = 0.01\n", PREFERS_DARK);
+    struct screen *s = start_with_portal("scene = \"one\"\nfps = 0.00001\n", PREFERS_DARK);
     double began = seconds_now();
     set_color_scheme(PREFERS_LIGHT);
     WAIT(shown(s, LIGHT) == FULLY_LIGHT);
