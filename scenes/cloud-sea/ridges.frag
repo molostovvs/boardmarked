@@ -1,3 +1,4 @@
+#include "veil.glsl"
 layout(location = 0) in vec3 place;
 layout(location = 1) in float below_edge;
 layout(location = 2) in vec2 rock;
@@ -27,7 +28,8 @@ void main() {
     vec2 screen = vec2(gl_FragCoord.x, iResolution.y - gl_FragCoord.y) / iResolution.xy;
     vec2 p = (screen * 2.0 - 1.0) * vec2(iResolution.x / iResolution.y, 1.0);
     float edge = clamp(below_edge + 0.5, 0.0, 1.0);
-    float clear = smoothstep(0.0, SOFT_SHORE, veil.x) * exp(-exp(veil.y));
+    vec2 in_front = place.z < FARTHEST_WITH_NARROW_STRIPS ? veil : lowest_pass_and_logarithm_of_mist_on_the_way_to_the_camera(place);
+    float clear = smoothstep(0.0, SOFT_SHORE, in_front.x) * exp(-exp(in_front.y));
     if (edge * clear < 0.002) discard;
 
     float climb = rock.x + 1.1 * fine_climb(place);

@@ -135,6 +135,8 @@ so this is where to look when something seems pointless. Each entry starts with 
   more there would be holes where a strip is twisted.
 - `veil`: the clouds between a mountain and the camera change slowly, so the vertex shader looks for them. It hands on the
   logarithm of the mist, because the mist itself grows by a power of e in each `MIST_HEIGHT` and cannot be linear in between.
+- `FARTHEST_WITH_NARROW_STRIPS`: the front slopes of the mountains behind it are single strips, much too high for a value that is
+  linear in between, so the fragment shader looks for the clouds there. Few pixels are that far away.
 - `PIXELS_OF_A_COLUMN`: triangles that are only some pixels wide cost integrated graphics more than their pixels.
 - `MASSIFS` as the end of the loop in `ridges.vert`: the driver of Intel unrolls a loop with a constant count. Another one reads
   `FIRST_ROW` from memory in each pass.
