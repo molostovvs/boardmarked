@@ -1,0 +1,58 @@
+name = "Ocean"
+description = "A long swell and the path of the moon on the open sea"
+author = "boardmarked"
+license = "AGPL-3.0-or-later"
+tags = ["water", "sea", "calm"]
+fps = 30
+loop = 1200
+common = "common.glsl"
+
+[params.color]
+type = "color"
+default = "#e4e2d8"
+light = "#ffffff"
+label = "Color of the light"
+
+[params.swell]
+type = "float"
+default = 1.0
+min = 0.3
+max = 1.4
+label = "Height of the swell"
+
+[params.glitter]
+type = "float"
+default = 1.0
+min = 0.2
+max = 2.0
+label = "Amount of glitter"
+
+[params.moon]
+type = "float"
+default = 0.3
+min = -0.7
+max = 0.7
+label = "Place of the moon, from left to right"
+
+[[pass]]
+target = "a"
+scale = 0.15
+frag = "ripples.frag"
+
+[[pass]]
+target = "b"
+scale = 0.25
+frag = "clouds.frag"
+
+[[pass]]
+frag = "sky.frag"
+channels = ["b"]
+
+[[pass]]
+vert = "sea.vert"
+frag = "sea.frag"
+topology = "triangle-strip"
+vertices = 602
+instances = 240
+cull = "back"
+channels = [{ source = "a", filter = "mipmap", wrap = "repeat" }, "b"]
