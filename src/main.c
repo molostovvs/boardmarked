@@ -15,6 +15,7 @@
 #include "ipc.h"
 #include "monitor.h"
 #include "offscreen.h"
+#include "portal.h"
 #include "status.h"
 #include "linux-dmabuf-unstable-v1-client-protocol.h"
 #include "viewporter-client-protocol.h"
@@ -31,6 +32,7 @@ static char config_path[PATH_MAX], config_error[1024];
 static bool config_changed;
 static struct watcher watcher;
 static struct hypr hypr = {.events = -1};
+static struct portal portal = {.bus = NO_BUS};
 static bool warned_about_hyprland;
 static volatile sig_atomic_t quit;
 
@@ -82,20 +84,39 @@ static bool files_changed(void) {
     return changed;
 }
 
-static void reload(void) {
-    watch_files();
-    watch_read(&watcher);
-    for (const struct monitor *m = monitors; m; m = m->next_monitor)
-        if (m->scene_files_changed) crash_forgive();
-    config_changed = false;
+static void choose_theme(void) {
+    enum theme theme = config_theme(&desktop.config);
+    bool light = theme == THEME_LIGHT || (theme == THEME_AUTO && portal.prefers_light);
+    if (light == desktop.light_theme) return;
+    desktop.light_theme = light;
+    desktop.theme_changed_at = seconds_now();
+}
+
+static void read_config(void) {
+    char error_before[sizeof config_error];
+    strcpy(error_before, config_error);
     char *text = read_config_or_null_with_error();
     struct config new;
     if (text && config_parse(&new, text, config_error, sizeof config_error)) {
         config_free(&desktop.config);
         desktop.config = new;
         *config_error = 0;
-    } else fprintf(stderr, "%s: %s\n", config_path, config_error);
+    }
+    if (*config_error && strcmp(config_error, error_before)) fprintf(stderr, "%s: %s\n", config_path, config_error);
     free(text);
+    bool follows_the_desktop = config_theme(&desktop.config) == THEME_AUTO;
+    if (!follows_the_desktop) portal_close(&portal);
+    else if (portal.bus == NO_BUS) portal_open(&portal);
+    choose_theme();
+}
+
+static void reload(void) {
+    watch_files();
+    watch_read(&watcher);
+    for (const struct monitor *m = monitors; m; m = m->next_monitor)
+        if (m->scene_files_changed) crash_forgive();
+    config_changed = false;
+    read_config();
     for (struct monitor *m = monitors; m; m = m->next_monitor) monitor_apply(m);
     watch_files();
 }
@@ -275,18 +296,19 @@ static int run(void) {
     crash_open(runtime_dir);
     vk_before_the_driver_ends_the_program = blame_the_scenes;
 
+    find_config();
+    config_parse(&desktop.config, "", error, sizeof error);
+    read_config();
     connect_to_compositor();
     struct wl_display *wl = desktop.display;
     vk.preferred_device = gpu_of_compositor;
     vk_open(wl);
     desktop.event_scene_has_opened = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
     watch_open(&watcher);
-    find_config();
-    config_parse(&desktop.config, "", error, sizeof error);
     reload();
     find_hyprland();
 
-    enum { WAYLAND, HYPRLAND, FILES, LOADED, IPC, FDS = IPC + IPC_FDS };
+    enum { WAYLAND, HYPRLAND, PORTAL, FILES, LOADED, IPC, FDS = IPC + IPC_FDS };
     struct pollfd fds[FDS];
     double read_files_at = INFINITY, ask_hyprland_at = 0;
     while (!quit) {
@@ -326,6 +348,7 @@ static int run(void) {
         bool hyprland_can_wait_for_the_next_frame = !a_monitor_is_hidden && tick - now <= 0.1;
         fds[WAYLAND] = (struct pollfd){wl_display_get_fd(wl), compositor_can_wait_for_the_next_frame ? 0 : POLLIN, 0};
         fds[HYPRLAND] = (struct pollfd){hypr.events, hyprland_can_wait_for_the_next_frame ? 0 : POLLIN, 0};
+        fds[PORTAL] = (struct pollfd){portal.bus, POLLIN, 0};
         fds[FILES] = (struct pollfd){watcher.fd, POLLIN, 0};
         fds[LOADED] = (struct pollfd){desktop.event_scene_has_opened, POLLIN, 0};
         wake = fmin(fmin(wake, tick), ipc_poll(&ipc, fds + IPC));
@@ -338,6 +361,10 @@ static int run(void) {
             if (wl_display_read_events(wl) < 0) die("the connection to the compositor is lost");
         } else wl_display_cancel_read(wl);
         if (hypr_is_connected(&hypr) && (fds[HYPRLAND].revents || now >= tick) && hypr_read(&hypr)) ask_hyprland_at = now;
+        if (fds[PORTAL].revents) {
+            portal_read(&portal);
+            choose_theme();
+        }
         if (fds[FILES].revents) watch_read(&watcher);
         if (fds[LOADED].revents) {
             monitor_take_opened_scenes();

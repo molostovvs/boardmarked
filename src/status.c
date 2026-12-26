@@ -45,7 +45,7 @@ char *status_of_monitors(const char *config_path, const char *config_error, bool
     print_string(f, config_path);
     fputs(", \"error\": ", f);
     print_string(f, config_error);
-    fputs(", \"outputs\": [", f);
+    fprintf(f, ", \"theme\": \"%s\", \"outputs\": [", desktop.light_theme ? "light" : "dark");
     for (struct monitor *m = monitors; m; m = m->next_monitor) {
         double gpu_ms = monitor_gpu_ms(m);
         fputs(m == monitors ? "{\"name\": " : ", {\"name\": ", f);

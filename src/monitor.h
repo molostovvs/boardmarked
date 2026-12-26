@@ -13,6 +13,8 @@ extern struct desktop {
     struct wp_viewporter *viewporter_or_null;
     struct config config;
     bool paused_by_request;
+    bool light_theme;
+    double theme_changed_at;
     int event_scene_has_opened;
 } desktop;
 
@@ -41,6 +43,7 @@ struct monitor {
     struct output out;
     bool has_images, images_have_wrong_size, out_of_memory;
     double last_frame_at;
+    double way_to_light;
 
     struct scene *scene;
     struct scene_info declared, configured;

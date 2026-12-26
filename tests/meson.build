@@ -91,6 +91,19 @@ cases = [
   'window_shows_what_render_writes',
   'without_a_config_the_window_shows_terrain_as_render_does',
   'buffer_of_a_scene_outlives_the_covered_time',
+  'first_frame_has_the_theme_of_the_desktop',
+  'visible_wallpaper_changes_the_theme_softly',
+  'covered_wallpaper_changes_the_theme_in_one_frame',
+  'wallpaper_that_is_covered_on_the_way_gets_the_whole_theme',
+  'still_wallpaper_changes_the_theme_in_one_frame',
+  'slow_wallpaper_shows_the_new_theme_soon',
+  'theme_of_the_config_needs_no_bus',
+  'portal_that_never_answers_delays_nothing',
+  'old_portal_is_asked_in_the_old_way',
+  'portal_that_starts_again_is_asked_again',
+  'bus_that_goes_away_changes_nothing',
+  'each_theme_has_its_own_settings',
+  'highest_speed_works_with_a_buffer_across_the_end_of_the_loop',
 ]
 defined = []
 foreach name : cases
