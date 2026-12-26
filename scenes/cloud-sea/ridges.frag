@@ -4,7 +4,7 @@ layout(location = 2) in vec2 rock;
 layout(location = 0) out vec4 color;
 
 const int STEPS = 8;
-const float MIST = 0.05, MIST_HEIGHT = 0.05;
+const float MIST = 3.2, MIST_HEIGHT = 0.05;
 
 float clear_view(vec3 place) {
     float from = min(HIGHEST, CAMERA_HEIGHT - 0.01), way_down = from - place.y;
@@ -14,9 +14,9 @@ float clear_view(vec3 place) {
     for (int i = 0; i < STEPS; i++) {
         float y = place.y + way_down * (float(i) + 0.5) / float(STEPS);
         float inside = textureLod(iChannel0, map_of_ground(ray * (CAMERA_HEIGHT - y)), 0.0).x - y;
-        fog += clamp(inside / SOFTNESS, 0.0, 1.0) + MIST * exp(min(inside, 0.0) / MIST_HEIGHT);
+        fog += DENSITY * clamp(inside / SOFTNESS, 0.0, 1.0) + MIST * exp(min(inside, 0.0) / MIST_HEIGHT);
     }
-    return exp(-DENSITY * fog * way_down / float(STEPS) * ray.y);
+    return exp(-fog * way_down / float(STEPS) * ray.y);
 }
 
 float fine_climb(vec3 place) {
