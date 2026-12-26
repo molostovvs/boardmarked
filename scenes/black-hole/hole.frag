@@ -4,8 +4,8 @@ layout(location = 1) flat in vec3 axis;
 const float PHASE_SECONDS = 30.0, INNER_TURN_SECONDS = 20.0, SPIRAL = 6.5;
 const int PHASES = int(LOOP_SECONDS / PHASE_SECONDS);
 const int THREADS = 5;
-const float OUTWARD[THREADS] = float[](6.0, 15.0, 36.0, 80.0, 160.0), STRENGTH[THREADS] = float[](0.52, 0.52, 0.58, 0.62, 0.62);
-const int AROUND[THREADS] = int[](5, 11, 21, 38, 66);
+const float OUTWARD[THREADS] = float[](6.0, 16.0, 42.0, 100.0, 200.0), STRENGTH[THREADS] = float[](0.52, 0.52, 0.58, 0.62, 0.62);
+const int AROUND[THREADS] = int[](5, 9, 13, 17, 22);
 const float RING_IMPACT = CRITICAL_IMPACT + 0.03, RADIUS_OF_RING_LIGHT = 5.0;
 const vec3 NIGHT = vec3(0.017, 0.017, 0.019), NIGHT_CLOUDS = vec3(0.024, 0.022, 0.021);
 const vec3 PAPER = vec3(0.950, 0.930, 0.890), INK_BLACK = vec3(0.115, 0.095, 0.080);
@@ -24,7 +24,7 @@ float gas(Crossing c, vec2 across_x, vec2 across_y) {
         float pixel_turns = length(vec2(across_x.y + winding * across_x.x, across_y.y + winding * across_y.x)) / TAU + turned_in_frame;
         float wide = noise(outward * 2.2, turns, 3, seed);
         broad += presence * wide;
-        float wandering = outward + 0.09 * wide;
+        float wandering = outward + 0.035 * wide;
         for (int i = 0; i < THREADS; i++) {
             float waves_in_pixel = pixel_outward * OUTWARD[i] + pixel_turns * float(AROUND[i]);
             float strength = presence * STRENGTH[i] * smoothstep(0.85, 0.25, waves_in_pixel);
@@ -52,7 +52,9 @@ vec4 gas_layer(Crossing c, float share) {
     float amount = gas(c, across_x, across_y) * spread;
     float light = mix(2.2, 3.0, iLight) * heat(c) * amount;
     light /= 0.9 + light;
-    float opacity = 1.0 - exp(-1.6 * amount - mix(1.9 * spread, 5.0 * spread * spread * spread, iLight));
+    float see_through_light = exp(-1.6 * amount - 1.9 * spread);
+    float see_through_ink = exp(-4.0 * amount * amount - 5.0 * smoothstep(0.75, 0.95, spread + 0.25 * amount));
+    float opacity = 1.0 - mix(see_through_light, see_through_ink, iLight);
     return vec4(mix(glowing(light), mix(PAPER, param_color, light) * opacity, iLight), opacity);
 }
 
