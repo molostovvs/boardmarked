@@ -203,6 +203,10 @@ so this is where to look when something seems pointless. Each entry starts with 
   question first, although the frame was sent before it.
 - `release_callbacks`, `wl_buffer_send_release`: Mesa waits for a free buffer, so the fake compositor returns the old one with
   every new one.
+- `SMALLER_THAN_THE_GUARD_PAGE`: larger steps can jump over the page after the stack that nobody may write to. The next
+  memory then belongs to somebody else, and there is no signal.
+- `keep_faults_out_of_child_processes`: with sanitizers `libfaults.so` needs AddressSanitizer, which does not start under the
+  memory limit of `glslc`.
 - `put_lock_file_of_this_process`: the daemon finds Hyprland by the process that listens on the Wayland socket, which is the
   test itself. `INSTANCE` has the length of a real name, so that the paths are as close to the limit of a socket as there.
 - `spawn_daemon` unblocks all signals: `wl_event_loop_add_signal` blocks `SIGCHLD`, and a child inherits that.
@@ -215,7 +219,3 @@ so this is where to look when something seems pointless. Each entry starts with 
 - `without_leaks_at_exit`: `render` and `check` leave their memory to the end of the process.
 - `let_nsight_attach` in `trace.sh`: Nsight attaches with an implicit layer, and the daemon turns those off.
 - `SHOWS_A_LEAK` in `cover.py`: the NVIDIA driver fills its caches in the first part. A leak grows in every part.
-- `SMALLER_THAN_THE_GUARD_PAGE`: larger steps can jump over the page after the stack that nobody may write to. The next
-  memory then belongs to somebody else, and there is no signal.
-- `keep_faults_out_of_child_processes`: with sanitizers `libfaults.so` needs AddressSanitizer, which does not start under the
-  memory limit of `glslc`.

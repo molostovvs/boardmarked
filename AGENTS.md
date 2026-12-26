@@ -46,7 +46,8 @@ measurements. `meson setup build-asan -Db_sanitize=address,undefined` runs the s
   enum instead of a number, a small function, a type, a test whose name states the rule. A trap that comes from outside,
   such as a driver bug, goes to `docs/internals.md` under the name of the constant or function that handles it. Read that
   file before you simplify something that looks pointless. No substitutes: no text in unused strings, no `#if 0`.
-- A covered wallpaper submits no frames and frees its images. A visible one never wakes up more than once per frame.
+- A covered wallpaper submits no frames and frees its images, except buffers that hold the previous frame. A visible one
+  never wakes up more than once per frame.
 - Close a swapchain only after the frame callback of its last frame. Otherwise Hyprland can stop updating the surface.
 - Animation time comes from the frames drawn, not from the clock, so a hidden scene continues where it stopped.
 - `terrain` is the default scene and has an approved look. Show pictures from before and after to the user when you change it.
