@@ -83,8 +83,30 @@ static bool override_file(struct reader *r, toml_datum_t table, const char *key,
     return override_string(r, table, key, to, size) && (!*to || check_file(r, toml_get(table, key).lineno, to));
 }
 
+float *param_value_in_theme(struct param *p, bool light) { return light && p->has_light_value ? p->light_value : p->value; }
+
+static bool read_param_value(struct reader *r, const struct param *p, toml_datum_t table, const char *key, float to[VALUES_OF_A_COLOR]) {
+    toml_datum_t v = toml_get(table, key);
+    if (p->type == PARAM_BOOL) {
+        if (v.type != TOML_BOOLEAN) return fail(r, v.lineno, "%s must be true or false", key);
+        to[0] = v.u.boolean;
+        return true;
+    }
+    if (p->type == PARAM_COLOR) {
+        if (v.type != TOML_STRING || strlen(v.u.s) != 7 || *v.u.s != '#' || strspn(v.u.s + 1, "0123456789abcdefABCDEF") != 6)
+            return fail(r, v.lineno, "%s must be a color as \"#7aa2f7\"", key);
+        long rgb = strtol(v.u.s + 1, NULL, 16);
+        for (int i = 0; i < 3; i++) to[i] = (rgb >> (16 - 8 * i) & 255) / 255.0f;
+        return true;
+    }
+    double value = 0;
+    if (!override_number(r, table, key, p->min, p->max, &value)) return false;
+    to[0] = value;
+    return true;
+}
+
 static bool read_param(struct reader *r, const char *name, toml_datum_t table, struct param *p) {
-    static const char *const keys[] = {"type", "default", "label", "min", "max", NULL};
+    static const char *const keys[] = {"type", "default", "light", "label", "min", "max", NULL};
     static const char *const types[] = {"float", "int", "bool", "color", NULL};
     if (table.type != TOML_TABLE) return fail(r, table.lineno, "params.%s must be a table", name);
     size_t length = strlen(name);
@@ -95,34 +117,21 @@ static bool read_param(struct reader *r, const char *name, toml_datum_t table, s
     if (!only_keys(r, table, keys) || !override_choice(r, table, "type", types, &type) || !override_string(r, table, "label", NULL, 0)) return false;
     if (type < 0) return fail(r, table.lineno, "params.%s has no type", name);
     p->type = type;
-    toml_datum_t v = toml_get(table, "default"), min = toml_get(table, "min"), max = toml_get(table, "max");
+    toml_datum_t v = toml_get(table, "default"), light = toml_get(table, "light"), min = toml_get(table, "min"), max = toml_get(table, "max");
     if (v.type == TOML_UNKNOWN) return fail(r, table.lineno, "params.%s has no default", name);
     if (type == PARAM_BOOL || type == PARAM_COLOR) {
         toml_datum_t limit = min.type ? min : max;
         if (limit.type) return fail(r, limit.lineno, "a %s has no min and max", types[type]);
     }
-    if (type == PARAM_BOOL) {
-        if (v.type != TOML_BOOLEAN) return fail(r, v.lineno, "default must be true or false");
-        p->value[0] = v.u.boolean;
-        return true;
-    }
-    if (type == PARAM_COLOR) {
-        if (v.type != TOML_STRING || strlen(v.u.s) != 7 || *v.u.s != '#' || strspn(v.u.s + 1, "0123456789abcdefABCDEF") != 6)
-            return fail(r, v.lineno, "default must be a color as \"#7aa2f7\"");
-        long rgb = strtol(v.u.s + 1, NULL, 16);
-        for (int i = 0; i < 3; i++) p->value[i] = (rgb >> (16 - 8 * i) & 255) / 255.0f;
-        return true;
-    }
-    double limit = type == PARAM_INT ? LARGEST_INT_EXACT_IN_FLOAT : 1e30, low = -limit, high = limit, value = 0;
-    toml_datum_t all[] = {v, min, max};
-    for (int i = 0; type == PARAM_INT && i < 3; i++)
+    double limit = type == PARAM_INT ? LARGEST_INT_EXACT_IN_FLOAT : 1e30;
+    toml_datum_t all[] = {v, light, min, max};
+    for (int i = 0; type == PARAM_INT && i < 4; i++)
         if (all[i].type && all[i].type != TOML_INT64) return fail(r, all[i].lineno, "an int needs whole numbers");
-    if (!override_number(r, table, "min", -limit, limit, &low) || !override_number(r, table, "max", low, limit, &high) ||
-        !override_number(r, table, "default", low, high, &value)) return false;
-    p->min = low;
-    p->max = high;
-    p->value[0] = value;
-    return true;
+    p->min = -limit;
+    p->max = limit;
+    if (!override_number(r, table, "min", -limit, limit, &p->min) || !override_number(r, table, "max", p->min, limit, &p->max)) return false;
+    p->has_light_value = light.type;
+    return read_param_value(r, p, table, "default", p->value) && (!p->has_light_value || read_param_value(r, p, table, "light", p->light_value));
 }
 
 static bool read_channel(struct reader *r, toml_datum_t v, struct channel *c) {
@@ -166,7 +175,7 @@ static bool read_instances(struct reader *r, toml_datum_t v, struct pass *p) {
 static bool read_pass(struct reader *r, toml_datum_t table, struct passes *all) {
     static const char *const keys[] = {"target", "vert", "frag", "format", "scale", "topology", "vertices", "instances", "blend", "cull", "channels", NULL};
     static const char *const targets[] = {"a", "b", "c", "d", NULL}, *const formats[] = {"rgba16f", "rgba32f", "rgba8", NULL};
-    static const char *const topologies[] = {"triangle-strip", "triangles", "lines", "points", NULL}, *const blends[] = {"none", "add", "alpha", NULL};
+    static const char *const topologies[] = {"triangle-strip", "triangles", "lines", "points", NULL}, *const blends[] = {"none", "add", "alpha", "over", NULL};
     static const char *const culls[] = {"none", "back", "front", NULL};
     static const char *const geometry[] = {"topology", "vertices", "instances", "cull", NULL};
     if (table.type != TOML_TABLE) return fail(r, table.lineno, "pass must be a [[pass]] table");
