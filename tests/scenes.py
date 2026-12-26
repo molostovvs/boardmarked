@@ -162,6 +162,15 @@ class Scenes(unittest.TestCase):
         self.need_gpu()
         self.assertRegex(self.errors(IMAGE, image_frag="\nvoid mainImage(out vec4 o, in vec2 f) { o = vec4(1.0 \u2212 0.5); }\n")[0], "^test/image.frag:2: .*\ufffd")
 
+    def test_files_that_never_end_are_not_read(self):
+        self.need_gpu()
+        path = self.scene(IMAGE, image_frag='#include "part.glsl"\n' + GRAY)
+        os.mkfifo(f"{path}/part.glsl")
+        self.assertEqual(self.check()["errors"][0]["message"], "cannot read the file, or it is larger than 4 MiB")
+        os.remove(f"{path}/scene.toml")
+        os.mkfifo(f"{path}/scene.toml")
+        self.assertRegex(self.check()["errors"][0]["message"], "cannot read .*/scene.toml, or it is larger than 1 MiB$")
+
     def test_no_way_to_include_a_file_outside_of_the_scene(self):
         self.need_gpu()
         outside = f"{self.dir}/outside.glsl"

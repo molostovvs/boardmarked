@@ -30,10 +30,10 @@ static const char compiler_options_and_patch_version[] = "-O0 --target-env=vulka
 struct job { struct shader *shader; const char *file; char *text; size_t length; bool vertex, needs_glslc; pid_t pid; int64_t deadline; int in, out, err; };
 
 static char *read_file(const char *path, size_t *size) {
-    FILE *f = fopen(path, "rb");
     struct stat st;
     char *data = NULL;
-    if (f && !fstat(fileno(f), &st) && S_ISREG(st.st_mode) && st.st_size <= MAX_SOURCE && (data = malloc(st.st_size + 1))) {
+    FILE *f = !stat(path, &st) && S_ISREG(st.st_mode) && st.st_size <= MAX_SOURCE ? fopen(path, "rb") : NULL;
+    if (f && (data = malloc(st.st_size + 1))) {
         *size = fread(data, 1, st.st_size, f);
         data[*size] = 0;
     }

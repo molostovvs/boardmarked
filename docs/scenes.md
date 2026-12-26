@@ -91,6 +91,7 @@ key that is not in this document is an error.
 | a shader with all files that it includes | 4 MiB of text, and 8 files deep |
 | compiling a shader | 10 s and 512 MiB of memory for `glslc` |
 | an image file | 64 MiB, and 8192 pixels on a side |
+| `scene.toml` | 1 MiB |
 | all images of a scene, with 4 bytes for each pixel | 256 MiB, which is one image of 8192x8192 |
 | vertices of a pass | 16777216 |
 
