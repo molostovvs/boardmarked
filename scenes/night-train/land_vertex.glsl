@@ -8,6 +8,7 @@ layout(location = 4) out float wisps_here;
 layout(location = 5) flat out Air air;
 layout(location = 9) flat out float pixel_meters;
 layout(location = 10) out vec3 mist_here;
+layout(location = 11) flat out vec4 windows[WINDOWS];
 
 
 const float TREE_CELL[LAYERS] = float[](0.0, 0.0, 10.0, 6.0, 5.5, 6.0, 5.0, 4.4, 5.0, 6.0, 2.2);
@@ -145,6 +146,15 @@ void tree(int i, int layer, bool behind_houses) {
     draw_sprite(sprite, s.center, foot, mirrored * per_meter, layer);
 }
 
+Window window_of_house(int i, float half_width, float high, float kind) {
+    ivec2 seed = ivec2(int(kind * 8192.0), 3);
+    bool attic = i == WINDOWS - 1, gable_end = is_gable_end(kind);
+    float eaves = height_of_eaves(high, gable_end);
+    if (hash(seed + ivec2(0, i)) > (attic ? (gable_end ? 0.45 : 0.0) : 0.60)) return Window(vec2(0.0), 0.0, 0.0);
+    vec2 middle = attic ? vec2(0.0, eaves + 0.9) : vec2((float(i) - 1.0) * 0.58 * half_width + mix(-0.4, 0.4, hash(seed + ivec2(1, i))), 0.44 * eaves);
+    return Window(middle, attic ? 0.42 : mix(0.45, 0.80, hash(seed + ivec2(3, i))), mix(0.35, 1.0, hash(seed + ivec2(2, i))));
+}
+
 void house(int i, int layer) {
     if (layer != FIELDS) return;
     int in_a_row = HOUSES / 2, row = i / in_a_row;
@@ -155,6 +165,7 @@ void house(int i, int layer) {
     float half_width = mix(4.2, 8.0, hash(s.seed + 3)), high = mix(7.0, 9.8, hash(s.seed + 4)) + (row == 0 ? 1.8 : 0.0);
     float lit = hash(s.seed + 2) < 0.66 * param_villages ? 1.0 : 0.0;
     trait = vec4(half_width, high, lit, hash(s.seed + 6));
+    if (lit > 0.0) for (int w = 0; w < WINDOWS; w++) windows[w] = packed(window_of_house(w, half_width, high, trait.w));
     world = vec2(PLAIN - (row == 0 ? 0.0 : 0.9), 0.0);
     quad(s.center, vec2(-half_width - ROOM_FOR_GLOW, PLAIN - ROOM_FOR_GLOW), vec2(half_width + ROOM_FOR_GLOW, PLAIN + high + ROOM_FOR_GLOW), layer);
 }
@@ -234,6 +245,7 @@ void draw_instance(int instance) {
     nothing();
     place = world = vec2(0.0);
     trait = vec4(0.0);
+    for (int w = 0; w < WINDOWS; w++) windows[w] = vec4(0.0);
     int layer = instance / SLOTS, i = instance % SLOTS;
     what = ivec4(TERRAIN, layer, 0, 0);
     pixel_meters = 2.0 / iResolution.y / screen_per_meter(layer);

@@ -1,9 +1,11 @@
 #include "land.glsl"
 
+layout(location = 11) flat in vec4 windows[WINDOWS];
+
 vec4 house(int layer) {
     float half_width = trait.x, high = trait.y, soft = 1.1 * pixel_meters, y = place.y - world.x, x = place.x;
-    bool gable_end = trait.w > 0.58;
-    float eaves = (gable_end ? 0.50 : 0.46) * high, overhang = half_width + 0.45, from_edge = overhang - abs(x);
+    bool gable_end = is_gable_end(trait.w);
+    float eaves = height_of_eaves(high, gable_end), overhang = half_width + 0.45, from_edge = overhang - abs(x);
     float roof = gable_end ? eaves - 0.3 + (high - eaves) * from_edge / overhang : eaves - 0.2 + min(high - eaves, 1.15 * from_edge);
     float walls = within(x, half_width, soft) * below(eaves + 0.3, y, soft);
     float roofs = below(roof, y, soft) * smoothstep(-soft, soft, y - eaves + 0.35) * step(abs(x), overhang + 1.0);
@@ -12,19 +14,16 @@ vec4 house(int layer) {
     vec3 tiles = ink() * mix(1.9, 1.10, iLight);
     vec3 color = in_mist(mix(ink(), tiles, roofs * step(eaves - 0.2, y)), PLAIN + 1.5 + y);
     vec3 light = vec3(0.0);
-    ivec2 seed = ivec2(int(trait.w * 8192.0), 3);
-    for (int i = 0; i < 4; i++) {
-        bool attic = i == 3;
-        if (hash(seed + ivec2(0, i)) > (attic ? (gable_end ? 0.45 : 0.0) : 0.60) || trait.z == 0.0) continue;
-        vec2 middle = attic ? vec2(0.0, eaves + 0.9) : vec2((float(i) - 1.0) * 0.58 * half_width + mix(-0.4, 0.4, hash(seed + ivec2(1, i))), 0.44 * eaves);
-        vec2 d = vec2(x, y) - middle;
-        float strength = mix(0.35, 1.0, hash(seed + ivec2(2, i)));
-        float pane = within(d.x, attic ? 0.42 : mix(0.45, 0.80, hash(seed + ivec2(3, i))), 0.9 * soft) * within(d.y, attic ? 0.5 : 0.75, 0.9 * soft);
+    for (int i = 0; i < WINDOWS; i++) {
+        Window window = unpacked(windows[i]);
+        if (window.strength == 0.0) continue;
+        vec2 d = vec2(x, y) - window.middle;
+        float pane = within(d.x, window.half_width, 0.9 * soft) * within(d.y, i == WINDOWS - 1 ? 0.5 : 0.75, 0.9 * soft);
         float bars = 1.0 - 0.45 * within(d.x, 0.05, soft) - 0.25 * within(d.y - 0.2, 0.05, soft);
         float r2 = dot(d, d);
         float bloom = 0.42 * exp(-r2 / 1.8) + 0.18 * exp(-r2 / 9.0) + 0.055 * exp(-r2 / 40.0);
         float on_wet_ground = 0.30 * exp(-d.x * d.x / 1.6) * exp(-max(-y, 0.0) / 1.9) * smoothstep(0.3, -0.5, y);
-        light += strength * (lamp_light(0.25) * pane * bars + param_lamps * (bloom + on_wet_ground));
+        light += window.strength * (lamp_light(0.25) * pane * bars + param_lamps * (bloom + on_wet_ground));
     }
     float fading = smoothstep(ROOM_FOR_GLOW, 0.5 * ROOM_FOR_GLOW, max(abs(x) - half_width, max(y - high, -y)));
     return lit(vec4(color, 1.0) * cover, 0.95 * light * fading);

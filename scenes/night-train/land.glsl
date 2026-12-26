@@ -40,6 +40,7 @@ vec3 lamp_light(float whiter) { return mix(param_lamps, vec3(1.0, 0.93, 0.80), w
 vec4 glow() {
     float x = place.x / trait.x, y = (place.y - PLAIN) / trait.y;
     float shape = pow(max(1.0 - x * x, 0.0), 2.0) * (y > 0.0 ? exp(-3.2 * y) * smoothstep(1.0, 0.6, y) : smoothstep(-0.5, 0.0, y));
+    if (shape == 0.0) return vec4(0.0);
     return lit(vec4(0.0), param_lamps * 0.050 * trait.z * shape * min(param_villages, 1.2) * (0.5 + wisps(what.y, across)));
 }
 
