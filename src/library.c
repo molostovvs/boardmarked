@@ -311,6 +311,12 @@ static bool join(char to[PATH_MAX], const char *dir, const char *name) {
     return snprintf(to, PATH_MAX, "%s/%s", dir, name) < PATH_MAX;
 }
 
+bool scene_is_shipped(const struct scene_info *info) {
+    char own[PATH_MAX], shipped[PATH_MAX], path[PATH_MAX], real_dir[PATH_MAX], real_path[PATH_MAX];
+    scene_dirs(own, shipped);
+    return join(path, shipped, info->id) && realpath(info->dir, real_dir) && realpath(path, real_path) && !strcmp(real_dir, real_path);
+}
+
 static int by_id(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
 
 char **scene_list(void) {

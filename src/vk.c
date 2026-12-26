@@ -95,6 +95,8 @@ void vk_open(struct wl_display *display) {
     VkPhysicalDeviceProperties p;
     vkGetPhysicalDeviceProperties(gpu, &p);
     ns_per_tick = p.limits.timestampPeriod;
+    memcpy(vk.device_name, p.deviceName, sizeof vk.device_name);
+    vk.draws_in_software = p.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU;
 
     float priority = 1;
     VkDeviceQueueCreateInfo qi = {VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueFamilyIndex = family, .queueCount = 1, .pQueuePriorities = &priority};

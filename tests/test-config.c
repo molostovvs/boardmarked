@@ -75,7 +75,8 @@ static void write_scene(const char *id, const char *text) {
 static void params(void) {
     write_scene("orbits", "frag = \"image.frag\"\nscale = 0.7\n"
                 "[params.color]\ntype = \"color\"\ndefault = \"#000000\"\n[params.count]\ntype = \"int\"\ndefault = 12\nmin = 1\nmax = 64\n"
-                "[params.size]\ntype = \"float\"\ndefault = 1\nmin = 0.5\nmax = 2\n[params.on]\ntype = \"bool\"\ndefault = false\n");
+                "[params.size]\ntype = \"float\"\ndefault = 1\nmin = 0.5\nmax = 2\n[params.on]\ntype = \"bool\"\ndefault = false\n"
+                "[params.inexact]\ntype = \"float\"\ndefault = 0.3\nmin = 0.1\nmax = 0.7\n");
     write_scene("broken", "frag = ");
     struct config c = parse("[scenes.orbits]\nscale = 0.5\n[scenes.orbits.params]\ncolor = \"#ff0080\"\ncount = 64\nsize = 2\non = true\n"
                             "[scenes.broken.params]\nx = 1\n[scenes.deleted.params]\nx = 1\n");
@@ -86,6 +87,14 @@ static void params(void) {
     CHECK(info.params[0].value[0] == 1 && info.params[0].value[1] == 0 && fabsf(info.params[0].value[2] - 128 / 255.0f) < 1e-6);
     CHECK(info.params[1].value[0] == 64 && info.params[2].value[0] == 2 && info.params[3].value[0] == 1);
     config_free(&c);
+
+    for (int i = 0; i < 2; i++) {
+        c = parse(i ? "[scenes.orbits.params]\ninexact = 0.7\n" : "[scenes.orbits.params]\ninexact = 0.1\n");
+        CHECK(config_scene(&c, &info, error, sizeof error));
+        CHECK(info.params[4].value[0] == (i ? 0.7f : 0.1f));
+        config_free(&c);
+    }
+    fails("[scenes.orbits.params]\ninexact = 0.0999", "line 2: inexact must be a number from 0.1 to 0.7");
 
     fails("[scenes.orbits.params]\ncount = 65", "line 2: count must be a whole number from 1 to 64");
     fails("[scenes.orbits.params]\ncount = 2.5", "line 2: count must be a whole number from 1 to 64");

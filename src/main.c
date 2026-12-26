@@ -178,6 +178,7 @@ static double answer_clients(struct ipc *ipc, double now) {
     for (int i = 0; i < IPC_CLIENTS; i++) {
         struct client *c = &ipc->client[i];
         if (!c->asked || c->watching) continue;
+        if (files_changed() && !quit) continue;
         if (monitor_any_opens_a_scene() && now < c->answer_at_the_latest) { wake = fmin(wake, c->answer_at_the_latest); continue; }
         char *text = status_of_monitors(config_path, config_error, true);
         ipc_answer(c, text);

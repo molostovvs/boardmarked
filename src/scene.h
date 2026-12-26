@@ -12,7 +12,8 @@ enum param_type { PARAM_FLOAT, PARAM_INT, PARAM_BOOL, PARAM_COLOR };
 struct param {
     char name[32];
     enum param_type type;
-    float value[VALUES_OF_A_COLOR], min, max;
+    float value[VALUES_OF_A_COLOR];
+    double min, max;
 };
 
 struct scene_info {
@@ -25,6 +26,7 @@ struct scene_info {
 
 bool scene_find(const char *id_or_absolute_path, struct scene_info *info, char *error, size_t size);
 char **scene_list(void);
+bool scene_is_shipped(const struct scene_info *info);
 
 struct scene {
     bool needs_previous_frames;

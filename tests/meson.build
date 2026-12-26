@@ -65,6 +65,7 @@ cases = [
   'next_while_a_scene_opens_goes_to_the_one_after_it',
   'next_changes_only_the_named_monitor',
   'show_answers_with_the_named_scene_on_the_screen',
+  'status_knows_the_config_that_was_saved_before_it',
   'show_finds_a_scene_that_appeared_after_the_start',
   'reload_goes_on_with_a_scene_that_did_not_change',
   'reload_opens_a_scene_that_did_change',

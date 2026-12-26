@@ -16,7 +16,8 @@ answer is one line of JSON, then the daemon closes the connection. Settings are 
 
 Every request answers with the status after the request, or with `{"error": "unknown request: foo"}`. `next`,
 `previous`, `show` and `reload` answer when the new scene is on the screen or has failed, but after 4 seconds at the
-latest. A client has 5 seconds to send its request.
+latest. A client has 5 seconds to send its request. No `reload` is needed after a change of a file: every answer knows
+the files that were saved before its request.
 
 While a program watches, its window with the title `boardmarked` does not cover the wallpaper when it is alone on a
 workspace of Hyprland, so that the user sees what the settings do. That ends with the connection.
@@ -57,5 +58,5 @@ quarter, at most once in three seconds.
 ## After a crash
 
 When the daemon or the graphics driver crashes or fails, the scenes that were on the screen are not opened again until a
-file of the scene changes or a `reload` arrives, as after every change with the `boardmarked` command. `error` says so,
-and `terrain` takes their place.
+file of the scene changes or a `reload` arrives. The `boardmarked` command sends one when a change leaves the config as it
+is, so `boardmarked use SCENE` tries the scene again. `error` says so, and `terrain` takes their place.

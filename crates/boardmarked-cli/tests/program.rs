@@ -3,6 +3,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::mpsc::{self, Receiver};
 use std::{env, fs, thread};
 
 use serde_json::{Value, json};
@@ -33,7 +34,8 @@ impl Home {
     fn with_daemon_that_draws_one_red_pixel(self) -> Self {
         let script = r#"#!/bin/sh
 case $1 in
-check) echo '{"ok": true, "gpu_ms": 9.5, "vram_mb": 2.0, "compile_ms": 80, "scale": 0.5, "errors": [], "warnings": []}' ;;
+check) echo '{"ok": true, "width": 3440, "height": 1440, "device": "GPU '"$*"'", "gpu_ms": 9.5, "vram_mb": 2.0, "compile_ms": 80,
+    "scale": 0.5, "mean": 11.2, "peak": 64, "dark": 0.98, "errors": [], "warnings": []}' ;;
 render) for time; do :; done; printf 'P6\n1 1\n255\n\377\000\000' > "$3-$time.ppm" ;;
 esac
 "#;
@@ -94,20 +96,43 @@ fn a_relative_xdg_directory_is_ignored() {
 fn a_change_reports_what_the_daemon_says() {
     let home = Home::new("cli_daemon");
     let listener = UnixListener::bind(home.0.join("run/boardmarked.sock")).unwrap();
-    let daemon = thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        let mut request = String::new();
-        BufReader::new(&stream).read_line(&mut request).unwrap();
-        let output = json!({ "name": "DP-1", "width": 1920, "height": 1080, "refresh": 60.0, "scene": null,
-            "state": "running", "fps": null, "scale": null, "gpu_ms": null, "error": "terrain: no such file" });
-        let status = json!({ "version": "0", "pid": 1, "config": "", "error": null, "outputs": [output] });
-        writeln!(stream, "{status}").unwrap();
-        request
-    });
+    let requests = answer_always(listener, None, Some("terrain: no such file"));
     let (output, text) = home.run(&["use", "terrain"]);
     assert_eq!((output.status.code(), text.as_str()), (Some(1), "error: DP-1: terrain: no such file\n"));
-    assert_eq!(daemon.join().unwrap(), "reload\n");
     assert_eq!(home.config(), "scene = \"terrain\"\n");
+    assert_eq!(requests.recv().unwrap(), "status\n", "the daemon sees the new file by itself");
+
+    home.run(&["use", "terrain"]);
+    assert_eq!(requests.recv().unwrap(), "reload\n", "the same file again means: try again");
+}
+
+#[test]
+fn a_scene_by_path_is_on_the_screen_as_soon_as_the_daemon_says_so() {
+    let home = Home::new("cli_by_path");
+    home.write("work/pulse/scene.toml", "frag = \"image.frag\"\n");
+    let path = home.0.join("work/pulse").canonicalize().unwrap();
+    let listener = UnixListener::bind(home.0.join("run/boardmarked.sock")).unwrap();
+    let requests = answer_always(listener, path.to_str(), None);
+    let (output, text) = home.run(&["use", "./work/pulse"]);
+    assert!(output.status.success(), "{text}");
+    assert_eq!(requests.try_iter().collect::<Vec<_>>(), ["status\n"]);
+}
+
+fn answer_always(listener: UnixListener, scene: Option<&str>, error: Option<&str>) -> Receiver<String> {
+    let output = json!({ "name": "DP-1", "width": 1920, "height": 1080, "refresh": 60.0, "scene": scene,
+        "state": "covered", "fps": null, "scale": null, "gpu_ms": null, "error": error });
+    let status = json!({ "version": "0", "pid": 1, "config": "", "error": null, "outputs": [output] });
+    let (sender, requests) = mpsc::channel();
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut request = String::new();
+            BufReader::new(&stream).read_line(&mut request).unwrap();
+            let _ = sender.send(request);
+            writeln!(stream, "{status}").unwrap();
+        }
+    });
+    requests
 }
 
 fn mcp(home: &Home, requests: &[(&str, Value)]) -> Vec<Value> {
@@ -221,4 +246,51 @@ fn an_agent_changes_all_settings_or_none_and_only_scene_files() {
     }
     assert_eq!(home.config(), "");
     assert!(!home.0.join("data").exists());
+}
+
+#[test]
+fn a_negative_number_is_a_value() {
+    let home = Home::new("cli_negative");
+    home.write(
+        "data/boardmarked/scenes/tilted/scene.toml",
+        "frag = \"image.frag\"\n[params.tilt]\ntype = \"float\"\ndefault = 0.0\n",
+    );
+    let (output, text) = home.run(&["set", "scenes.tilted.params.tilt", "-0.5"]);
+    assert!(output.status.success(), "{text}");
+    assert_eq!(home.config(), "[scenes.tilted.params]\ntilt = -0.5\n");
+}
+
+#[test]
+fn a_check_says_what_it_measured() {
+    let home = Home::new("cli_check").with_daemon_that_draws_one_red_pixel();
+    home.write(
+        "data/boardmarked/scenes/many/scene.toml",
+        "frag = \"image.frag\"\nfps = 20\n[params.count]\ntype = \"int\"\ndefault = 3\nmax = 9\n",
+    );
+    let (output, text) = home.run(&["check", "many", "--param", "count=9", "--at", "7"]);
+    assert!(output.status.success(), "{text}");
+    assert!(text.contains("9.50 ms of GPU time per frame at 3440x1440 on GPU check"), "{text}");
+    assert!(text.contains("--at 7 --param count=9") && text.contains("19.0 % of the GPU at 20 fps"), "{text}");
+    assert!(text.contains("mean 11, peak 64 of 255, 98 % of the picture is below a quarter"), "{text}");
+    assert!(!text.contains("boardmarked set"), "{text}");
+    let (output, text) = home.run(&["check", "many", "--param", "count=10"]);
+    assert!(!output.status.success() && text.contains("to 9"), "{text}");
+    let (_, text) = home.run(&["check", "terrain"]);
+    assert!(text.contains("boardmarked set scenes.terrain.scale 0.5"), "{text}");
+}
+
+#[test]
+fn an_agent_sees_no_file_from_outside_of_the_scene() {
+    let home = Home::new("mcp_links");
+    let scene = home.0.join("data/boardmarked/scenes/unpacked");
+    home.write("secret", "key");
+    home.write("data/boardmarked/scenes/unpacked/scene.toml", "frag = \"parts/image.frag\"\n");
+    home.write("data/boardmarked/scenes/unpacked/parts/image.frag", "shader");
+    std::os::unix::fs::symlink(home.0.join("secret"), scene.join("notes.glsl")).unwrap();
+    std::os::unix::fs::symlink("parts/image.frag", scene.join("same.frag")).unwrap();
+    let answers = mcp(&home, &[call("show_scene", json!({ "scene": "unpacked", "files": true }))]);
+    let shown: Value = serde_json::from_str(answers[1]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(shown["files"]["notes.glsl"], Value::Null);
+    assert_eq!(shown["files"]["same.frag"], "shader");
+    assert_eq!(shown["files"]["parts/image.frag"], "shader");
 }

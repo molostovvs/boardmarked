@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::ErrorKind;
+use std::path::Path;
 
 use serde::Serialize;
 use toml_edit::{Array, Document, DocumentMut, Item, Key, Table, TableLike, Value};
@@ -15,6 +16,11 @@ pub struct Config {
     dirs: Dirs,
     saved: String,
     document: DocumentMut,
+}
+
+pub struct Change {
+    pub config: Config,
+    pub written: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -62,18 +68,26 @@ impl Config {
         Ok(Config { dirs: dirs.clone(), saved, document })
     }
 
-    pub fn save(&mut self) -> Result<()> {
+    pub fn change(dirs: &Dirs, change: impl FnOnce(&mut Config) -> Result<()>) -> Result<Change> {
+        let _until_the_end = lock_out_our_other_programs(dirs)?;
+        let mut config = Config::load(dirs)?;
+        change(&mut config)?;
+        let written = config.save()?;
+        Ok(Change { config, written })
+    }
+
+    fn save(&mut self) -> Result<bool> {
         let path = &self.dirs.config;
         let text = self.document.to_string();
         if text == self.saved {
-            return Ok(());
+            return Ok(false);
         }
-        if fs::read_to_string(path).unwrap_or_default() != self.saved {
-            return err!("{} was changed by another program at the same moment; try again", path.display());
-        }
-        files::write(path, text.as_bytes())?;
+        files::write_if(path, text.as_bytes(), || match fs::read_to_string(path).unwrap_or_default() == self.saved {
+            true => Ok(()),
+            false => err!("{} was changed by another program at the same moment; try again", path.display()),
+        })?;
         self.saved = text;
-        Ok(())
+        Ok(true)
     }
 
     pub fn text(&self) -> String {
@@ -94,7 +108,7 @@ impl Config {
         Ok(self.checked(&path, &rule).or_else(|| match (&rule, path.as_slice()) {
             (Rule::Param(param), _) => Some(param.default.clone().into()),
             (_, [top, id, setting]) if top == "scenes" => {
-                let scene = scenes::find(&self.dirs, id).ok()?;
+                let scene = self.find_scene(id).ok()?;
                 let settings = self.scene_settings(None, &scene);
                 Some(match setting.as_str() {
                     "fps" => integer_if_whole(settings.fps),
@@ -109,8 +123,14 @@ impl Config {
 
     pub fn set(&mut self, key: &str, value: impl Into<Value>) -> Result<()> {
         let path = split(key)?;
-        let mut value =
-            self.rule(&path)?.check(&self.dirs, value.into()).map_err(|error| Error::new(format!("{key}: {error}")))?;
+        let rule = self.rule(&path)?;
+        let mut value = rule
+            .check(value.into())
+            .and_then(|value| match rule {
+                Rule::Scene => self.with_scenes_that_exist(value),
+                _ => Ok(value),
+            })
+            .map_err(|error| Error::new(format!("{key}: {error}")))?;
         let (name, parents) = path.split_last().expect("a key has at least one part");
         let mut table: &mut dyn TableLike = self.document.as_table_mut();
         for parent in parents {
@@ -212,7 +232,45 @@ impl Config {
     }
 
     fn checked(&self, path: &[String], rule: &Rule) -> Option<Value> {
-        rule.check(&self.dirs, self.item(path)?.as_value()?.clone()).ok()
+        rule.check(self.item(path)?.as_value()?.clone()).ok()
+    }
+
+    fn scenes_named_in_the_file(&self) -> Vec<&str> {
+        let outputs = self.document.get("outputs").and_then(Item::as_table_like);
+        let own = outputs.into_iter().flat_map(TableLike::iter).filter_map(|(_, output)| output.get("scene"));
+        self.document
+            .get("scene")
+            .into_iter()
+            .chain(own)
+            .flat_map(|scene| match scene.as_array() {
+                Some(list) => list.iter().filter_map(Value::as_str).collect(),
+                None => scene.as_str().into_iter().collect::<Vec<_>>(),
+            })
+            .collect()
+    }
+
+    fn with_scenes_that_exist(&self, value: Value) -> Result<Value> {
+        let known = self.scenes_named_in_the_file();
+        match &value {
+            Value::Array(list) => {
+                let new = list.iter().filter_map(Value::as_str).filter(|id| !known.contains(id));
+                new.map(|id| scenes::find(&self.dirs, id)).collect::<Result<Vec<_>>>()?;
+            }
+            one => match one.as_str() {
+                None | Some("all") => {}
+                Some(name) => {
+                    scenes::find(&self.dirs, name)?;
+                }
+            },
+        }
+        Ok(value)
+    }
+
+    pub fn find_scene(&self, id: &str) -> Result<Scene> {
+        let is_its_directory =
+            |name: &&str| Path::new(name).is_absolute() && Path::new(name).file_name() == Some(id.as_ref());
+        let elsewhere = self.scenes_named_in_the_file().into_iter().find(is_its_directory);
+        scenes::find(&self.dirs, elsewhere.unwrap_or(id))
     }
 
     fn rule(&self, path: &[String]) -> Result<Rule> {
@@ -224,7 +282,7 @@ impl Config {
             ["scenes", _, "speed"] => Some(Rule::Number(0.0, 10.0)),
             ["scenes", _, "scale"] => Some(Rule::Number(0.1, 1.0)),
             ["scenes", id, "params", name] => {
-                let scene = scenes::find(&self.dirs, id)?;
+                let scene = self.find_scene(id)?;
                 let names: Vec<_> = scene.params.iter().map(|param| param.name.as_str()).collect();
                 match scene.params.iter().find(|param| param.name == *name) {
                     Some(param) => Some(Rule::Param(param.clone())),
@@ -235,7 +293,7 @@ impl Config {
             _ => None,
         };
         if let ["scenes", id, ..] = path.as_slice() {
-            scenes::find(&self.dirs, id)?;
+            self.find_scene(id)?;
         }
         known.ok_or_else(|| {
             Error::new(format!(
@@ -245,6 +303,14 @@ impl Config {
             ))
         })
     }
+}
+
+fn lock_out_our_other_programs(dirs: &Dirs) -> Result<Option<fs::File>> {
+    let Some(directory) = dirs.config.parent() else { return Ok(None) };
+    fs::create_dir_all(directory)
+        .and_then(|()| fs::File::open(directory))
+        .map(|lock| lock.lock().is_ok().then_some(lock))
+        .map_err(|error| Error::new(format!("cannot open {}: {error}", directory.display())))
 }
 
 enum Rule {
@@ -281,21 +347,22 @@ fn default(key: &str) -> Option<Value> {
 }
 
 impl Rule {
-    fn check(&self, dirs: &Dirs, value: Value) -> Result<Value> {
+    fn check(&self, value: Value) -> Result<Value> {
         let text = value.as_str().map(str::trim);
         match self {
             Rule::Scene => match (&value, text) {
                 (_, Some(list)) if list.starts_with('[') => match list.parse::<Value>() {
-                    Ok(list @ Value::Array(_)) => self.check(dirs, list),
+                    Ok(list @ Value::Array(_)) => self.check(list),
                     _ => err!("cannot read the list; write it as [\"one\", \"two\"]"),
                 },
                 (_, Some("all")) => Ok("all".into()),
-                (_, Some(id)) => scenes::find(dirs, id).map(|_| id.into()),
+                (_, Some(name)) if scenes::valid_id(name) || Path::new(name).is_absolute() => Ok(name.into()),
+                (_, Some(name)) => Err(scenes::not_an_id(name)),
                 (Value::Array(list), _) if !list.is_empty() => {
                     let mut ids = Array::new();
                     for id in list {
                         match id.as_str() {
-                            Some(id) if scenes::valid_id(id) => ids.push(scenes::find(dirs, id)?.id),
+                            Some(id) if scenes::valid_id(id) => ids.push(id),
                             _ => return err!("a list can only hold scene ids, not {}", id.to_string().trim()),
                         }
                     }

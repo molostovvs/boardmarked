@@ -33,6 +33,8 @@ struct pipeline {
 extern struct vk {
     dev_t preferred_device;
     VkDevice dev;
+    char device_name[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE];
+    bool draws_in_software;
     _Atomic uint64_t bytes_allocated_since_start;
 } vk;
 

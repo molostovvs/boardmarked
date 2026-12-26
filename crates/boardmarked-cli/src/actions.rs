@@ -1,26 +1,29 @@
 use std::thread;
 use std::time::{Duration, Instant};
 
-use boardmarked::image::Image;
+use boardmarked::config::{Change, Selection};
+use boardmarked::image::{Image, Part};
 use boardmarked::ipc::{self, Status};
-use boardmarked::render::{self, Check, Preview};
+use boardmarked::render::{self, Check, Conditions, Preview};
 use boardmarked::scenes::{Param, ParamValue};
 use boardmarked::{Config, Dirs, Error, Result, Scene};
 
 const SCENE_OPENING_TIMEOUT: Duration = Duration::from_secs(3);
+const DEFAULT_FPS: f64 = 30.0;
+const USUAL_SCREEN: (u32, u32) = (1920, 1080);
+const WIDTH_OF_ONE_AMONG_SEVERAL: u32 = 1280;
 
 pub fn change(dirs: &Dirs, change: impl FnOnce(&mut Config) -> Result<()>) -> Result<Option<Status>> {
-    let mut config = Config::load(dirs)?;
-    change(&mut config)?;
-    config.save()?;
+    let Change { config, written } = Config::change(dirs, change)?;
     let begun = Instant::now();
-    let mut status = match ipc::request(dirs, "reload") {
+    let request = if written { "status" } else { "reload" };
+    let mut status = match ipc::request(dirs, request) {
         Err(Error::NotRunning) => return Ok(None),
         answer => answer?,
     };
     while status.error.is_none()
         && begun.elapsed() < SCENE_OPENING_TIMEOUT
-        && visible_output_still_opens_its_scene(&config, &status)
+        && an_output_still_opens_its_scene(&config, &status)
     {
         thread::sleep(Duration::from_millis(50));
         status = ipc::request(dirs, "status")?;
@@ -28,13 +31,12 @@ pub fn change(dirs: &Dirs, change: impl FnOnce(&mut Config) -> Result<()>) -> Re
     Ok(Some(status))
 }
 
-fn visible_output_still_opens_its_scene(config: &Config, status: &Status) -> bool {
-    let mut visible = status.outputs.iter().filter(|output| ["running", "still"].contains(&output.state.as_str()));
-    visible.any(|output| {
+fn an_output_still_opens_its_scene(config: &Config, status: &Status) -> bool {
+    status.outputs.iter().any(|output| {
         let settings = config.output(&output.name);
-        let boardmarked::config::Selection::Scenes(wanted) = settings.scene else { return false };
-        let shown = |scene: &String| wanted.iter().any(|name| name.rsplit('/').next() == Some(scene));
-        settings.enabled && output.error.is_none() && !output.scene.as_ref().is_some_and(shown)
+        let Selection::Scenes(wanted) = settings.scene else { return false };
+        let shows_it = output.scene.as_ref().is_some_and(|scene| wanted.contains(scene));
+        settings.enabled && output.error.is_none() && !shows_it
     })
 }
 
@@ -50,14 +52,39 @@ pub fn first_screen(dirs: &Dirs) -> Option<(u32, u32)> {
     status.outputs.first().map(|output| (output.width, output.height))
 }
 
-pub fn check(dirs: &Dirs, scene: &Scene, size: Option<(u32, u32)>) -> Result<Check> {
-    render::check(scene, size.or_else(|| first_screen(dirs)))
+pub fn check(
+    dirs: &Dirs,
+    scene: &Scene,
+    size: Option<(u32, u32)>,
+    seconds: Option<f64>,
+    params: &[(String, boardmarked::Value)],
+) -> Result<Check> {
+    let params = with_params(scene, Vec::new(), params)?;
+    render::check(scene, &Conditions { size: size.or_else(|| first_screen(dirs)), seconds, params: &params })
+}
+
+pub fn fps(scene: &Scene) -> f64 {
+    scene.fps.unwrap_or(DEFAULT_FPS)
+}
+
+pub fn percent_of_gpu_time(scene: &Scene, check: &Check) -> f64 {
+    const MS_PER_PERCENT_OF_A_SECOND: f64 = 10.0;
+    check.gpu_ms.unwrap_or_default() * fps(scene) / MS_PER_PERCENT_OF_A_SECOND
+}
+
+pub fn size_of_each(screen: Option<(u32, u32)>, pictures: usize, cropped: bool) -> (u32, u32) {
+    let (width, height) = screen.unwrap_or(USUAL_SCREEN);
+    if pictures == 1 || cropped || width <= WIDTH_OF_ONE_AMONG_SEVERAL {
+        return (width, height);
+    }
+    (WIDTH_OF_ONE_AMONG_SEVERAL, (WIDTH_OF_ONE_AMONG_SEVERAL * height / width).max(1))
 }
 
 pub fn preview(
     dirs: &Dirs,
     columns: &[&Scene],
     size_of_each: (u32, u32),
+    crop: Option<Part>,
     rows_in_seconds: &[f64],
     params_of_first: &[(String, boardmarked::Value)],
 ) -> Result<Vec<u8>> {
@@ -75,7 +102,11 @@ pub fn preview(
     let mut pictures = Vec::new();
     for &seconds in rows_in_seconds {
         for (scene, scale, params) in &looks {
-            pictures.push(render::frame(scene, &Preview { size: size_of_each, seconds, scale: *scale, params })?);
+            let whole = render::frame(scene, &Preview { size: size_of_each, seconds, scale: *scale, params })?;
+            pictures.push(match crop {
+                Some(part) => whole.crop(part)?,
+                None => whole,
+            });
         }
     }
     Ok(Image::grid(columns.len(), &pictures).to_png())
