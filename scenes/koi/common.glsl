@@ -1,6 +1,6 @@
 const float TAU = 6.2831853, LOOP_SECONDS = 1200.0;
 const int RISING_FISH = 5;
-const float SECONDS_BETWEEN_RISES = 30.0, RING_SECONDS = 13.0, RISE_SECONDS = 3.2;
+const float SECONDS_BETWEEN_RISES = 30.0, RING_SECONDS = 13.0, RISE_SECONDS = 5.0;
 
 float hash(ivec2 p) {
     uvec2 q = uvec2(p) * uvec2(1597334673u, 3812015801u);
@@ -108,9 +108,15 @@ float depth_of(int number) {
     return depth;
 }
 
+float light_pool(vec2 p) {
+    float day = TAU * iTime / LOOP_SECONDS;
+    vec2 drift = 1.6 * vec2(sin(3.0 * day), cos(2.0 * day));
+    return 0.65 * noise(p * vec2(0.85, 1.2) + drift + 7.0) + 0.35 * noise(p * vec2(2.1, 2.9) - 1.4 * drift + 31.0);
+}
+
 vec2 clip_from(vec2 p) { return vec2(p.x * iResolution.y / iResolution.x, p.y); }
 
-const vec3 DEEP_WATER = vec3(0.012, 0.026, 0.031), HIGH_WATER = vec3(0.030, 0.056, 0.060);
+const vec3 DEEP_WATER = vec3(0.012, 0.024, 0.030), HIGH_WATER = vec3(0.058, 0.096, 0.101);
 const vec3 PAPER = vec3(0.945, 0.925, 0.880), INK = vec3(0.090, 0.086, 0.088);
 
 vec3 paper(vec2 pixel) {

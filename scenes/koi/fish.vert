@@ -115,11 +115,11 @@ Strip tail(Pose pose, float side, float q) {
     float s = mix(0.775, 1.10, q);
     Point p = point_at(pose, s);
     float flow = beat(pose, s, 1.4) * effort_at(pose, s) + 0.5 * pose.turn;
-    float opening = (0.020 * side + 0.040 * flow) * pow(q, 1.4);
+    float opening = (0.024 * side + 0.044 * flow) * pow(q, 1.4);
     Strip strip;
     strip.center = p.position + leftwards(p.forward) * opening * pose.fish.body;
     strip.across = leftwards(normalize(p.forward - leftwards(p.forward) * 0.25 * opening / 0.1));
-    strip.half_width = 0.013 + 0.038 * pow(q, 0.8);
+    strip.half_width = 0.013 + 0.044 * pow(q, 0.8);
     strip.along_body = s;
     return strip;
 }
@@ -144,7 +144,7 @@ Strip barbel(Pose pose, float side, float q) {
 }
 
 Strip body(Pose pose, float q) {
-    float s = mix(-0.012, 0.83, pow(q, 1.5));
+    float s = mix(-0.030, 0.83, pow(q, 1.35));
     Point p = point_at(pose, max(s, 0.0));
     Strip strip;
     strip.center = p.position + p.forward * max(-s, 0.0) * pose.fish.body;

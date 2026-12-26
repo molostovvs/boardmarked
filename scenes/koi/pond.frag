@@ -6,12 +6,13 @@ float grain(vec2 pixel) {
 
 vec3 water(vec2 p, vec2 slope) {
     float day = TAU * iTime / LOOP_SECONDS;
-    vec2 drift = vec2(sin(3.0 * day), cos(2.0 * day));
-    float murk = 0.65 * noise(p * vec2(0.9, 1.3) + 2.0 * drift + 7.0) + 0.35 * noise(p * vec2(2.1, 2.9) - 3.0 * drift + 31.0);
-    float high = smoothstep(-1.6, 1.5, p.y + 0.35 * p.x) * (0.35 + 0.9 * murk);
-    vec3 color = mix(DEEP_WATER, HIGH_WATER, high);
+    float pool = light_pool(p);
+    vec3 color = mix(DEEP_WATER, HIGH_WATER, pool * smoothstep(-2.4, 1.6, p.y + 0.3 * p.x));
+    vec2 ripple = vec2(0.10 * noise(p * 5.0 + 3.0 * sin(7.0 * day)), 6.0 * sin(5.0 * day));
+    float sheen = noise(p * vec2(1.3, 8.0) + ripple) * noise(p * vec2(2.9, 21.0) - ripple + 11.0);
+    color += vec3(0.034, 0.046, 0.050) * sheen * smoothstep(0.35, 0.8, pool);
     float glint = dot(slope, normalize(vec2(0.35, 0.94)));
-    return color + vec3(0.50, 0.62, 0.64) * (0.16 * max(glint, 0.0) - 0.03 * max(-glint, 0.0));
+    return color + vec3(0.50, 0.62, 0.64) * (0.22 * max(glint, 0.0) - 0.03 * max(-glint, 0.0));
 }
 
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {

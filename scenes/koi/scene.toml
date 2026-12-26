@@ -61,6 +61,14 @@ channels = ["a"]
 vert = "strokes.vert"
 frag = "strokes.frag"
 topology = "triangle-strip"
-vertices = 390
+vertices = 396
 instances = 5
+blend = "over"
+
+[[pass]]
+vert = "floating.vert"
+frag = "floating.frag"
+topology = "triangle-strip"
+vertices = 4
+instances = 17
 blend = "over"

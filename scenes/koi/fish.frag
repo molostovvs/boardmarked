@@ -10,7 +10,9 @@ const float RING_BENDS_PIXELS = 9.0;
 const float SNOUT = 0.052, SNOUT_BLUNTNESS = 2.4;
 const int KOHAKU = 0, PLAIN = 1, TANCHO = 2, SANKE = 3;
 
-struct Spot { int part; int fish; float s; float q; float v; float round_v; float edge; float pixel; float depth; vec2 leftwards; };
+float tapered(float q) { return smoothstep(0.0, 0.10, q) * smoothstep(1.0, 0.75, q); }
+
+struct Spot { int part; int fish; float s; float q; float v; float round_v; float edge; float pixel; float depth; float pool; vec2 leftwards; };
 
 float soft_fbm(vec2 p) { return 0.66 * noise(p) + 0.34 * noise(p * 2.3 + 17.0); }
 
@@ -25,7 +27,7 @@ float red_at(Spot a, float softness, float frayed) {
     if (k == PLAIN) return 0.0;
     vec2 p = vec2(a.s * 9.0 + seed(a, 701), a.v * 1.25 + 1.7 * seed(a, 701));
     float field = soft_fbm(p) + frayed * (noise(p * 7.0) - 0.5);
-    if (k == TANCHO) return smoothstep(softness, -softness, length(vec2(a.s - 0.115, a.v * 0.055)) - 0.045 + 0.10 * (field - 0.5));
+    if (k == TANCHO) return smoothstep(0.2 * softness, -0.2 * softness, length(vec2(a.s - 0.115, a.v * 0.070)) - 0.044 + 0.05 * (field - 0.5));
     float body_only = smoothstep(0.02, 0.07, a.s) * smoothstep(0.80, 0.72, a.s);
     return smoothstep(-softness, softness, field - 0.49) * body_only;
 }
@@ -56,7 +58,7 @@ vec4 body_in_water(Spot a, float detail) {
     vec3 normal = normalize(vec3(a.leftwards * a.v, dome + 0.12));
     float facing = max(dot(normal, normalize(LIGHT_FROM)), 0.0);
     float rims = detail * scale_rims(a);
-    float light = 0.16 + 0.92 * facing;
+    float light = 0.05 + 1.04 * facing;
     light *= 1.0 - 0.26 * rims * (0.4 + 0.6 * dome);
     light *= 1.0 - 0.20 * detail * smoothstep(0.013, 0.0, abs(a.s - 0.192 + 0.035 * a.v * a.v)) * smoothstep(0.1, 0.7, abs(a.v));
     light *= 1.0 - 0.10 * detail * head * smoothstep(0.35, 0.0, abs(abs(a.v) - 0.45)) * smoothstep(0.03, 0.1, a.s);
@@ -91,19 +93,19 @@ vec4 fin_in_water(Spot a, float detail) {
 vec4 dorsal_in_water(Spot a, float detail) {
     float ray = noise(vec2((a.q - 0.05 * a.v) * 46.0, 3.0));
     float free_edge = smoothstep(1.0, 0.6, a.v);
-    return vec4(PEARL * mix(0.62, 0.62 + 0.30 * ray, detail), free_edge * mix(0.62, 0.35 + 0.45 * ray, detail));
+    return vec4(PEARL * mix(0.62, 0.62 + 0.30 * ray, detail), tapered(a.q) * free_edge * mix(0.62, 0.35 + 0.45 * ray, detail));
 }
 
 vec4 in_water(Spot a) {
     float detail = exp(-1.6 * a.depth);
-    vec4 look = vec4(PEARL * 0.62, 0.8);
+    vec4 look = vec4(PEARL * 0.62, 0.8 * tapered(a.q));
     if (a.part == BODY) look = body_in_water(a, detail);
     else if (a.part < BODY) look = fin_in_water(a, detail);
     else if (a.part == DORSAL) look = dorsal_in_water(a, detail);
     float softness = (0.9 + 6.0 * a.depth) * a.pixel;
     float cover = look.a * smoothstep(-softness, softness, a.edge);
     float seen = exp(-2.3 * a.depth / param_clearness);
-    vec3 filtered = look.rgb * mix(vec3(0.50, 0.80, 0.84), vec3(1.0), seen);
+    vec3 filtered = look.rgb * mix(vec3(0.60, 0.84, 0.86), vec3(1.0), seen) * (0.70 + 0.65 * a.pool);
     return vec4(mix(mix(DEEP_WATER, HIGH_WATER, 0.6), filtered, 0.95 * seen), 1.0) * cover;
 }
 
@@ -116,7 +118,7 @@ float body_ink(Spot a, float hair) {
     bool dark_carp = kind(a.fish) == PLAIN;
     float ink = dark_carp ? mix(0.10, 0.62, smoothstep(0.05, 0.85, across + 0.5 * (wash - 0.5))) : mix(0.02, 0.24, smoothstep(0.45, 1.0, across + 0.4 * (wash - 0.5)));
     float head = smoothstep(0.235, 0.185, a.s + 0.05 * a.v * a.v + 0.05 * (hair - 0.5));
-    ink = mix(ink, dark_carp ? 0.93 - 0.22 * wash : 0.14 + 0.20 * wash * across, head);
+    ink = mix(ink, dark_carp ? 1.02 - 0.55 * wash + 0.25 * smoothstep(0.75, 1.0, a.round_v) : 0.14 + 0.20 * wash * across, head);
     float root = smoothstep(0.50, 0.72, a.s + 0.05 * (hair - 0.5));
     ink = mix(ink, dark_carp ? 0.88 : 0.46, root);
     ink *= mix(1.0, smoothstep(0.30, 0.52, hair), smoothstep(0.66, 0.80, a.s));
@@ -128,24 +130,24 @@ float body_ink(Spot a, float hair) {
 
 vec4 on_paper(Spot a, vec3 sheet) {
     float hair = stroke_hairs(a);
-    float ragged = 0.007 * (noise(vec2(a.s * 70.0, a.v < 0.0 ? 1.0 : 5.0) + seed(a, 716)) - 0.6);
-    float softness = (1.0 + 4.0 * a.depth) * a.pixel;
+    float ragged = 0.006 * (soft_fbm(vec2(a.s * 31.0, a.v < 0.0 ? 1.0 : 5.0) + seed(a, 716)) - 0.6);
+    float softness = (1.0 + 2.5 * a.depth) * a.pixel;
     float shape = smoothstep(-softness, softness, a.edge + (a.part >= DORSAL ? 0.0 : ragged));
-    float diluted = exp(-1.25 * a.depth / param_clearness);
+    float diluted = exp(-1.05 * a.depth / param_clearness);
     float grain = 0.93 + 0.14 * noise(vec2(a.s, a.v * 0.09) * 210.0);
     if (a.part == BODY) {
         float ink = body_ink(a, hair);
         float red = red_at(a, 0.07, 0.05), rim = red * (1.0 - red) * 4.0;
         float eye = eye_distance(a);
         ink = mix(ink, 0.95, smoothstep(1.1, 0.8, eye));
-        ink = max(ink * (1.0 - 0.75 * red), 0.90 * black_at(a, 0.04));
+        ink = max(ink * (1.0 - 0.75 * red), 0.90 * black_at(a, 0.09));
         vec3 pigment = param_color * (1.0 - 0.12 * rim);
         float wash = fbm(vec2(a.s * 11.0, a.v * 1.7) + seed(a, 717));
         vec3 painted = mix(sheet, pigment, red * (0.50 + 0.55 * wash) * diluted * grain);
         painted = mix(painted, INK, clamp(ink * diluted * grain, 0.0, 1.0));
         return vec4(painted, 1.0) * shape * smoothstep(0.83, 0.80, a.s);
     }
-    if (a.part >= DORSAL) return vec4(INK, 1.0) * 0.88 * diluted * shape;
+    if (a.part >= DORSAL) return vec4(INK, 1.0) * 0.88 * diluted * shape * tapered(a.q);
     float key = float(3 * a.fish + a.part);
     float ray = hairs(a.v + 0.05 * sin(5.0 * a.q + key), key);
     float dry = smoothstep(0.0, 0.06, a.q) * smoothstep(-0.02, 0.10, fin_tip(a) - a.q - 0.35 * smoothstep(0.45, 1.0, a.q) * ray);
@@ -170,6 +172,7 @@ void main() {
     a.edge = (1.0 - a.round_v) * half_width;
     a.pixel = here.w;
     a.depth = state.x;
+    a.pool = light_pool((2.0 * screen - iResolution.xy) / iResolution.y);
     a.leftwards = normalize(vec2(dFdx(place.y), -dFdy(place.y)) + 0.000001);
     color = vec4(0.0);
     if (iLight < 1.0) color += (1.0 - iLight) * in_water(a);
