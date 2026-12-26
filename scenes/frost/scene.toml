@@ -1,78 +1,62 @@
 name = "Frost"
-description = "Ice flowers that grow over a cold window, and thaw again"
+description = "Ice flowers that grow over a cold window, lit by the lights of the street behind it"
 author = "boardmarked"
 license = "AGPL-3.0-or-later"
-source = "The crystals in branches.png are original: grow.py of this scene computes them"
+source = "The crystals in branches.png and grains.png are original: grow.py of this scene computes them"
 tags = ["nature", "calm"]
 fps = 30
 loop = 720
 common = "common.glsl"
 
-[params.color]
+[params.ice]
 type = "color"
-default = "#a9c3d6"
-light = "#5b7690"
+default = "#8fb0dc"
+light = "#6a92c0"
 label = "Color of the ice"
 
-[params.ice]
+[params.lamp]
+type = "color"
+default = "#ffbc74"
+light = "#ffc47c"
+label = "Color of the lights behind the window"
+
+[params.cover]
 type = "float"
 default = 1.0
-min = 0.4
-max = 1.6
-label = "Strength of the ice"
+min = 0.0
+max = 1.0
+label = "How much of the window freezes"
 
-[params.sparks]
+[params.glitter]
 type = "float"
 default = 1.0
 min = 0.0
 max = 2.0
-label = "Sparks in the ice"
+label = "Glitter of the ice"
 
-[params.lamps]
-type = "float"
-default = 1.0
-min = 0.0
-max = 2.0
-label = "Lamps behind the window"
+[[pass]]
+target = "b"
+format = "rgba8"
+scale = 0.2
+still = true
+frag = "film.frag"
 
 [[pass]]
 target = "a"
-scale = 0.125
-vert = "film.vert"
-frag = "film.frag"
+format = "rgba8"
+scale = 0.95
+still = true
+vert = "crystals.vert"
+frag = "crystals.frag"
 topology = "triangle-strip"
-vertices = 4
-instances = 4290
-blend = "add"
+vertices = 12
+instances = 25300
+blend = "over"
 channels = [{ source = "branches.png", filter = "nearest" }]
 
 [[pass]]
+vert = "window.vert"
 frag = "window.frag"
-channels = ["a"]
-
-[[pass]]
-vert = "barbs.vert"
-frag = "branches.frag"
-topology = "triangle-strip"
-vertices = 4
-instances = 42318
-blend = "over"
-channels = [{ source = "branches.png", filter = "nearest" }]
-
-[[pass]]
-vert = "stems.vert"
-frag = "branches.frag"
-topology = "triangle-strip"
-vertices = 14
-instances = 4290
-blend = "over"
-channels = [{ source = "branches.png", filter = "nearest" }]
-
-[[pass]]
-vert = "sparks.vert"
-frag = "sparks.frag"
-topology = "triangle-strip"
-vertices = 4
-instances = 5000
-blend = "over"
-channels = [{ source = "branches.png", filter = "nearest" }]
+topology = "triangles"
+vertices = 3
+channels = ["a", "b", { source = "grains.png", filter = "mipmap" }]
