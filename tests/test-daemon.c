@@ -338,6 +338,18 @@ static void broken_config_keeps_the_picture(void) {
     CHECK_STR(field(NULL, "error"), "null");
 }
 
+static void wrong_setting_of_a_scene_changes_nothing_else(void) {
+    prepare("scene = \"one\"\nfps = 240\n[outputs.DP-2]\nenabled = false\n[scenes.one.params]\ntone = 7\n[scenes.two.params]\ngone = 1\n");
+    struct screen *s = plug("DP-1", W, H), *off = plug("DP-2", W, H);
+    start_daemon();
+    WAIT(s->frames > 0);
+    CHECK(shown(s, ID) == 1 && shown(s, TONE) == 7);
+    CHECK_STR(field("DP-2", "state"), "disabled");
+    CHECK(off->surfaces_created == 0);
+    CHECK_STR(field(NULL, "error"), "null");
+    CHECK_STR(field("DP-1", "error"), "null");
+}
+
 static void broken_shader_keeps_the_picture(void) {
     struct screen *s = start("scene = \"one\"\nfps = 240\n");
     write_shader("one", "void mainImage(out vec4 o, in vec2 f) {\n    o = vec4(1);\n    o.x = foo;\n}\n");

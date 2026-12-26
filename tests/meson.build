@@ -57,6 +57,7 @@ cases = [
   'settings_change_without_a_restart',
   'last_of_many_changes_wins',
   'broken_config_keeps_the_picture',
+  'wrong_setting_of_a_scene_changes_nothing_else',
   'broken_shader_keeps_the_picture',
   'edited_scene_goes_on_at_the_same_time',
   'missing_scene_keeps_the_picture_until_it_appears',
@@ -104,7 +105,7 @@ faults = shared_module('faults', 'faults.c', dependencies: [dependency('vulkan')
 fault_cases = [
   'files_of_a_removed_monitor_are_forgotten',
   'repaired_scene_replaces_the_fallback',
-  'scene_opens_when_its_wrong_setting_is_corrected',
+  'scene_with_a_wrong_setting_shows_the_default',
   'shader_in_a_new_subdirectory_is_watched',
   'scene_directory_that_comes_back_is_opened',
   'stays_covered_while_hyprland_does_not_answer',

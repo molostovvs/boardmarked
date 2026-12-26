@@ -215,7 +215,7 @@ static bool begin_opening(struct monitor *m, const char *name, bool is_fallback)
     bool ok = scene_find(name, &o->declared, o->error, sizeof o->error);
     if (!is_fallback) snprintf(m->dir_tried, sizeof m->dir_tried, "%s", o->declared.dir);
     o->configured = o->declared;
-    ok = ok && config_scene(&desktop.config, &o->configured, o->error, sizeof o->error);
+    if (ok) config_scene(&desktop.config, &o->configured, NULL, 0);
     if (ok && crash_blames(name)) {
         snprintf(o->error, sizeof o->error, "%s: the daemon or the graphics driver crashed with this scene; `boardmarked use %s` tries it again", name, name);
         ok = false;
@@ -266,8 +266,12 @@ static void configure(struct monitor *m, const struct scene_info *info) {
 static void apply_settings_of_scene(struct monitor *m) {
     if (!m->scene) return;
     struct scene_info info = m->declared;
-    char error_of_a_newer_scene_that_opens_soon[256];
-    if (config_scene(&desktop.config, &info, error_of_a_newer_scene_that_opens_soon, sizeof error_of_a_newer_scene_that_opens_soon)) configure(m, &info);
+    char error[sizeof m->settings_error] = "config.toml: ";
+    size_t n = strlen(error);
+    if (config_scene(&desktop.config, &info, error + n, sizeof error - n)) *error = 0;
+    if (*error && strcmp(error, m->settings_error)) fprintf(stderr, "%s: %s\n", m->name, error);
+    strcpy(m->settings_error, error);
+    configure(m, &info);
     double fps = config_fps(&desktop.config, m->name, &m->declared);
     if (fps != m->fps) m->next_frame_at = 0;
     m->fps = fps;
@@ -290,7 +294,7 @@ static void drop_scene(struct monitor *m) {
     m->gpu_ms_of_closed_images = GPU_TIME_UNKNOWN;
     scene_close(m->scene);
     m->scene = NULL;
-    *m->name_on_screen = 0;
+    *m->name_on_screen = *m->settings_error = 0;
 }
 
 static void drop_all_scenes(struct monitor *m) {
@@ -514,7 +518,7 @@ const char *monitor_state(const struct monitor *m) {
     return !m->enabled ? "disabled" : desktop.paused_by_request ? "paused" : !(m->fps > 0) && m->scene ? "still" : monitor_visible(m) ? "running" : "covered";
 }
 
-const char *monitor_error(const struct monitor *m) { return !*m->error && m->out_of_memory ? OUT_OF_MEMORY : m->error; }
+const char *monitor_error(const struct monitor *m) { return *m->error ? m->error : m->out_of_memory ? OUT_OF_MEMORY : m->settings_error; }
 
 double monitor_gpu_ms(struct monitor *m) {
     double ms = m->has_images ? vk_gpu_ms(&m->out) : GPU_TIME_UNKNOWN;

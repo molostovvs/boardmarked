@@ -49,7 +49,7 @@ struct monitor {
     bool load_again_when_opened;
     int failures_in_a_row;
     bool scene_files_changed;
-    char error[4096];
+    char error[4096], settings_error[512];
 
     double animation_seconds;
     int64_t frames_of_scene;

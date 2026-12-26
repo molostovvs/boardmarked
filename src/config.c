@@ -10,7 +10,7 @@ static bool fail(struct reader *r, int line, const char *format, ...) {
     int n = snprintf(r->error, r->size, "line %d: ", line);
     va_list args;
     va_start(args, format);
-    vsnprintf(r->error + n, r->size - n, format, args);
+    if (n < (int)r->size) vsnprintf(r->error + n, r->size - n, format, args);
     va_end(args);
     return false;
 }
@@ -111,20 +111,21 @@ static toml_datum_t scene_table(const struct config *c, const char *id) {
 }
 
 bool config_scene(const struct config *c, struct scene_info *info, char *error, size_t size) {
-    struct reader r = {error, size};
+    struct reader first = {error, size}, later = {NULL, 0};
+    bool ok = true;
     toml_datum_t table = scene_table(c, info->id), params = toml_get(table, "params");
     info->scale = number(toml_get(table, "scale"), info->scale);
     for (int i = 0; params.type && i < params.u.tab.size; i++) {
         toml_datum_t v = params.u.tab.value[i];
         int k = 0;
         while (k < info->param_count && strcmp(info->params[k].name, params.u.tab.key[i])) k++;
-        if (k == info->param_count) return fail(&r, v.lineno, "scene \"%s\" has no parameter \"%s\"", info->id, params.u.tab.key[i]);
-        if (!read_param(&r, &info->params[k], v)) return false;
+        struct reader *r = ok ? &first : &later;
+        ok &= k < info->param_count ? read_param(r, &info->params[k], v) : fail(r, v.lineno, "scene \"%s\" has no parameter \"%s\"", info->id, params.u.tab.key[i]);
     }
-    return true;
+    return ok;
 }
 
-static bool check_scene(struct reader *r, const struct config *c, const char *id, toml_datum_t table) {
+static bool check_scene(struct reader *r, const char *id, toml_datum_t table) {
     if (table.type != TOML_TABLE) return fail(r, table.lineno, "scenes.%s must be a table", id);
     for (int i = 0; i < table.u.tab.size; i++) {
         const char *key = table.u.tab.key[i];
@@ -136,11 +137,7 @@ static bool check_scene(struct reader *r, const struct config *c, const char *id
         } else if (strcmp(key, "params")) return unknown_key(r, key, v);
         else if (v.type != TOML_TABLE) return fail(r, v.lineno, "params must be a table");
     }
-    if (!toml_get(table, "params").type) return true;
-    struct scene_info info;
-    char error_for_the_monitor_that_shows_it[256];
-    bool can_be_checked = scene_find(id, &info, error_for_the_monitor_that_shows_it, sizeof error_for_the_monitor_that_shows_it);
-    return !can_be_checked || config_scene(c, &info, r->error, r->size);
+    return true;
 }
 
 static bool check(struct reader *r, const struct config *c) {
@@ -156,7 +153,7 @@ static bool check(struct reader *r, const struct config *c) {
         if (!outputs && strcmp(key, "scenes")) return unknown_key(r, key, v);
         if (v.type != TOML_TABLE) return fail(r, v.lineno, "%s must be a table", key);
         for (int k = 0; k < v.u.tab.size; k++)
-            if (outputs ? !check_monitor(r, v.u.tab.key[k], v.u.tab.value[k]) : !check_scene(r, c, v.u.tab.key[k], v.u.tab.value[k])) return false;
+            if (outputs ? !check_monitor(r, v.u.tab.key[k], v.u.tab.value[k]) : !check_scene(r, v.u.tab.key[k], v.u.tab.value[k])) return false;
     }
     return true;
 }
