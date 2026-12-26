@@ -2,33 +2,7 @@ layout(location = 0) in vec2 place;
 layout(location = 1) in float opacity;
 layout(location = 0) out vec4 color;
 
-const int OCTAVES = 7;
-const float WIDEST_RINGLETS = 34.0;
 const float SPECKS_END = 1.25, CELLS_NEAREST = 900.0, LINES_APART = 7.5;
-
-struct OnScreen { vec2 radius_per_pixel, along_per_pixel; float depth; };
-
-OnScreen scale_on_screen(vec3 from_camera, vec2 outward) {
-    vec2 forward_along = vec2(outward.y, -outward.x);
-    float depth = dot(from_camera.xy, FORWARD), aside = dot(from_camera.xy, RIGHTWARD);
-    float per_pixel = 2.0 / iResolution.y;
-    vec2 per_x = RIGHTWARD * depth / FOCAL_LENGTH * per_pixel;
-    vec2 per_y = (FORWARD * depth + RIGHTWARD * aside) * depth / (FOCAL_LENGTH * CAMERA.z) * per_pixel;
-    return OnScreen(vec2(dot(per_x, outward), dot(per_y, outward)), vec2(dot(per_x, forward_along), dot(per_y, forward_along)), depth);
-}
-
-float ringlets(float r, float radius_per_pixel) {
-    float sum = 0.0, per_radius = WIDEST_RINGLETS;
-    for (int i = 0; i < OCTAVES; i++) {
-        float visible = 1.0 - smoothstep(0.20, 0.55, radius_per_pixel * per_radius);
-        if (visible <= 0.0) break;
-        float x = r * per_radius, f = fract(x);
-        int n = int(floor(x));
-        sum += visible * (mix(hash(ivec2(n, i)), hash(ivec2(n + 1, i)), f * f * (3.0 - 2.0 * f)) - 0.5);
-        per_radius *= 2.3;
-    }
-    return sum;
-}
 
 float specks(vec2 place_in_flow, mat2 to_pixels, float cells_per_radius, float cells_along, int layer, float share, float size) {
     int around = int(FLOW_IN_LOOP * cells_along);
@@ -63,7 +37,7 @@ void main() {
     float seen = in_front_of_planet(from_camera);
 
     float here = r < 2.21 ? opacity : 0.42 * smoothstep(3.0, 2.45, r);
-    float cover = here * max(1.0 + 1.1 * ringlets(r, radius_per_pixel), 0.04);
+    float cover = here * texelFetch(iChannel0, ivec2(gl_FragCoord.x, iResolution.y - gl_FragCoord.y), 0).a * DENSEST_RINGLETS;
     cover *= mix(1.0, clumps(r, along), 0.8 * smoothstep(2.2, 0.3, away));
     float gap = share_of_gap(r, along, 0.8 * radius_per_pixel);
     cover = clamp(cover * (1.0 - 0.98 * gap), 0.0, 1.0);

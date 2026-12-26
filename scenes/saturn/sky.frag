@@ -1,4 +1,3 @@
-const vec3 NIGHT = vec3(0.010, 0.011, 0.015);
 const float STAR_CELL = 96.0;
 
 float opacity_toward_sun(float r) {
@@ -21,20 +20,30 @@ float stars(vec2 pixel) {
     return pow(hash(id + 1300), 6.0) * exp(-dot(d, d) / 1.6);
 }
 
-struct Moon { vec2 place; float radius; };
-const Moon FAR_MOONS[2] = Moon[](Moon(vec2(-1.28, 0.70), 0.030), Moon(vec2(-0.46, 0.585), 0.0085));
+const int OCTAVES = 7;
+const float WIDEST_RINGLETS = 34.0;
 
-void draw_far_moon(Moon moon, vec2 p, vec2 pixel, float unit, inout vec3 dark, inout vec3 light) {
-    vec2 d = (p - moon.place - vec2(0.05 * sin(loop_angle() + 9.0 * moon.radius), 0.0)) / moon.radius;
-    float pixels = moon.radius * 0.5 * iResolution.y, distance_ = length(d);
-    float inside = clamp((1.0 - distance_) * pixels + 0.5, 0.0, 1.0);
-    if (distance_ > 1.5) return;
-    vec3 normal = vec3(d, sqrt(max(1.0 - distance_ * distance_, 0.0)));
-    float seas = noise(d * 2.3 + 5.0, 64) * 0.6 + noise(d * 6.0 + 9.0, 64) * 0.4;
-    float day = smoothstep(-0.05, 0.9, dot(normal, normalize(vec3(0.93, 0.25, 0.10))));
-    dark = mix(dark, NIGHT + param_color * (0.010 + 0.62 * day * (0.65 + 0.6 * seas)) * param_brightness, inside);
-    float edge = clamp(1.4 - abs(1.0 - distance_) * pixels, 0.0, 1.0), shade = hatched(pixel, 5.0 * unit, 0.55 * smoothstep(0.35, 0.0, day));
-    light = mix(light, mix(PAPER, param_color, 0.62 * max(edge, shade)), max(inside, edge));
+float ringlets(float r, float radius_per_pixel) {
+    float sum = 0.0, per_radius = WIDEST_RINGLETS;
+    for (int i = 0; i < OCTAVES; i++) {
+        float visible = 1.0 - smoothstep(0.20, 0.55, radius_per_pixel * per_radius);
+        if (visible <= 0.0) break;
+        float x = r * per_radius, f = fract(x);
+        int n = int(floor(x));
+        sum += visible * (mix(hash(ivec2(n, i)), hash(ivec2(n + 1, i)), f * f * (3.0 - 2.0 * f)) - 0.5);
+        per_radius *= 2.3;
+    }
+    return sum;
+}
+
+float density_of_ringlets(vec2 p) {
+    float below_horizon = HORIZON - p.y;
+    if (below_horizon <= 0.0) return 0.0;
+    float depth = CAMERA.z * FOCAL_LENGTH / below_horizon;
+    vec3 from_camera = vec3(FORWARD * depth + RIGHTWARD * p.x * depth / FOCAL_LENGTH, -CAMERA.z);
+    vec2 place = CAMERA.xy + from_camera.xy;
+    float r = length(place), radius_per_pixel = length(scale_on_screen(from_camera, place / r).radius_per_pixel);
+    return max(1.0 + 1.1 * ringlets(r, radius_per_pixel), 0.04);
 }
 
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
@@ -67,7 +76,6 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
         float star = (1.0 - inside) * stars(fragCoord / unit);
         dark += 0.5 * vec3(0.9, 0.93, 1.0) * star;
         light = mix(light, param_planet, 0.8 * star);
-        for (int i = 0; i < 2; i++) draw_far_moon(FAR_MOONS[i], p, fragCoord, unit, dark, light);
     }
-    fragColor = vec4(mix(dark, light, iLight) + grain(fragCoord) * 1.5 / 255.0, 1.0);
+    fragColor = vec4(mix(dark, light, iLight) + grain(fragCoord) * 1.5 / 255.0, density_of_ringlets(p) / DENSEST_RINGLETS);
 }

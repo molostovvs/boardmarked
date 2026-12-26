@@ -12,6 +12,8 @@ const float FLOW_IN_LOOP = 24.0;
 
 const float SMALLEST_CELL = 0.0030, SIZE_STEP = 1.62, CELLS_IN_REACH = 98.0;
 
+const float DENSEST_RINGLETS = 3.6;
+const vec3 NIGHT = vec3(0.010, 0.011, 0.015);
 const vec3 PAPER = vec3(0.945, 0.920, 0.865);
 
 float loop_angle() { return TAU * iTime / LOOP_SECONDS; }
@@ -36,6 +38,17 @@ vec3 on_screen(vec3 world) {
     vec3 from_camera = world - CAMERA;
     float depth = dot(from_camera.xy, FORWARD);
     return vec3(dot(from_camera.xy, RIGHTWARD) * FOCAL_LENGTH, HORIZON * depth + from_camera.z * FOCAL_LENGTH, depth);
+}
+
+struct OnScreen { vec2 radius_per_pixel, along_per_pixel; float depth; };
+
+OnScreen scale_on_screen(vec3 from_camera, vec2 outward) {
+    vec2 forward_along = vec2(outward.y, -outward.x);
+    float depth = dot(from_camera.xy, FORWARD), aside = dot(from_camera.xy, RIGHTWARD);
+    float per_pixel = 2.0 / iResolution.y;
+    vec2 per_x = RIGHTWARD * depth / FOCAL_LENGTH * per_pixel;
+    vec2 per_y = (FORWARD * depth + RIGHTWARD * aside) * depth / (FOCAL_LENGTH * CAMERA.z) * per_pixel;
+    return OnScreen(vec2(dot(per_x, outward), dot(per_y, outward)), vec2(dot(per_x, forward_along), dot(per_y, forward_along)), depth);
 }
 
 float moon_along() { return 0.17 + 0.10 * sin(2.0 * loop_angle()); }
