@@ -84,8 +84,8 @@ For example `terrain` at 30 frames per second, on screen, on an RTX 3070 Ti at 3
 | video memory | 57 MB |
 
 Integrated graphics are much slower. On the Intel UHD Graphics of a Raptor Lake processor at 1920x1080, `terrain` takes 1.5 ms
-per frame, half of the scenes take less than 3.5 ms, and `cloud-sea` and `polyhedra` take 10 ms, a third of its time.
-`meadow` takes 14 ms, which is too much for a wallpaper. `boardmarked check SCENE` tells you before you choose.
+per frame, half of the scenes take about 3 ms or less, and the most expensive ones, `galaxy` and `saturn`, take 7 ms, a fifth
+of its time. `boardmarked check SCENE` tells you before you choose.
 
 ## Install
 

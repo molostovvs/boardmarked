@@ -1,5 +1,5 @@
 name = "Roads"
-description = "Villages in the mountains at night, and the shortest roads from one of them to all the others"
+description = "Villages in the mountains, and the shortest roads from one of them to all the others"
 author = "boardmarked"
 license = "AGPL-3.0-or-later"
 tags = ["mountains", "night", "algorithm", "calm"]

@@ -47,7 +47,7 @@ The built-in scenes are the worked examples. Read the files of the nearest one b
 | `rain` | rings that appear, live and end: their slopes are summed in a buffer, and the lake bends its reflections with it |
 | `meadow`, `snowfall` | plants and trees from tens of thousands of strokes; the trees stand still and are drawn once |
 | `koi`, `jellyfish` | bodies: one strip that bends, with the light of a solid from the shape of the strip |
-| `polyhedra` | one solid from planes, computed per pixel inside a single quad that is just large enough for it |
+| `polyhedra` | one solid from planes, computed per pixel in tiles of 32 x 32 pixels that know the faces near them |
 | `globe`, `solar-system` | spheres with maps, per pixel; bodies sorted by depth in the vertex shader |
 | `black-hole` | a table of bent paths of light in a small `rgba32f` buffer, read by the large pass |
 | `cloud-sea` | a height field that a half-size pass marches, with mountains drawn on top in strips |
@@ -112,7 +112,7 @@ still lines, frames and dots, also when `mod()` repeats them without end.
 | a height field, waves, a smooth warped pattern | a grid of cells about 12 pixels wide: the expensive function in the vertex shader, the sharp part per pixel |
 | curtains, ribbons, smoke trails, sheets of light | shapes: soft quads along a curve with `blend = "add"` into a buffer with `scale = 0.5`, as `aurora`. Each quad is several times wider than the distance to the next one, or stripes appear, and its light is divided by its width |
 | fog, clouds, glow, anything soft | per pixel into a buffer with `scale = 0.25` to `0.5`, enlarged by a last pass |
-| a few solids with flat or simple light | shapes: project the corners in the vertex shader. A single one: per pixel in a quad around it, as `polyhedra` |
+| a few solids with flat or simple light | shapes: project the corners in the vertex shader. A single one: per pixel in small tiles around it, as `polyhedra` |
 | something that does not move: a forest, a wall, a table of numbers | any technique, in a pass with `still = true`: it is drawn once, so it can cost 10 ms |
 | a raymarched solid surface with reflections | per pixel, made cheap: see below |
 | a pattern of fewer than about 20 simple operations | per pixel, as it is |
