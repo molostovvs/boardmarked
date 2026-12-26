@@ -75,11 +75,10 @@ static const char *after_continued_lines(const char *s) {
 
 static const char *following(const char *s) { return after_continued_lines(s + 1); }
 
-static bool may_be_include(const char *hash) {
-    const char *s = following(hash);
+static const char *after_spaces_and_comments(const char *s) {
     bool in_comment = false;
     for (int gap = 0; *s; gap++) {
-        if (gap == LONGEST_GAP_IN_DIRECTIVE) return true;
+        if (gap == LONGEST_GAP_IN_DIRECTIVE) return NULL;
         bool opens = !in_comment && *s == '/' && *following(s) == '*', closes = in_comment && *s == '*' && *following(s) == '/';
         if (!in_comment && !opens && (unsigned char)*s > ' ') break;
         if (opens || closes) {
@@ -88,14 +87,29 @@ static bool may_be_include(const char *hash) {
         }
         s = following(s);
     }
-    for (const char *w = "include"; *w; w++, s = following(s))
-        if (*s != *w) return false;
+    return s;
+}
+
+static bool may_be_directive(const char *hash, const char *name, const char *argument) {
+    const char *s = following(hash);
+    for (const char *const *w = (const char *const[]){name, argument, NULL}; *w; w++) {
+        s = after_spaces_and_comments(s);
+        if (!s) return true;
+        for (const char *c = *w; *c; c++, s = following(s))
+            if (*s != *c) return false;
+    }
     return true;
+}
+
+static bool may_enable_all_extensions(const char *text) {
+    for (const char *hash = text; (hash = strchr(hash, '#')); hash++)
+        if (may_be_directive(hash, "extension", "all")) return true;
+    return false;
 }
 
 static void disarm_hidden_includes(char *text) {
     for (char *hash = text; (hash = strchr(hash, '#')); hash++)
-        if (may_be_include(hash)) *hash = ' ';
+        if (may_be_directive(hash, "include", NULL)) *hash = ' ';
 }
 
 static bool write_with_includes(FILE *out, const struct scene_info *info, const char *file, int depth, char *error, size_t size) {
@@ -201,6 +215,11 @@ static bool assemble(struct job *j, const struct scene_info *info, const struct 
     fclose(out);
     if (!ok) { free(user); return false; }
     disarm_hidden_includes(user);
+    if (may_enable_all_extensions(user)) {
+        snprintf(error, size, "%s/%s: scenes cannot use #extension all, name the extension that the shader needs", info->id, j->file);
+        free(user);
+        return false;
+    }
 
     bool image = !j->vertex && has_word_outside_comments(user, "mainImage"), points = j->vertex && p->topology == POINTS;
     out = open_memstream(&j->text, &j->length);

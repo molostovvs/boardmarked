@@ -43,7 +43,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - run: echo "RUSTC=$(rustc --version | tr -c 'a-zA-Z0-9.\n' -)" >> "$GITHUB_ENV"
+      - run: echo "RUST_VERSION=$(rustc --version | tr -c 'a-zA-Z0-9.\n' -)" >> "$GITHUB_ENV"
       - name: Restore the compiled crates (actions/cache v6.1.0)
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
@@ -51,7 +51,7 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             build/target
-          key: ${{ env.RUSTC }}-${{ hashFiles('Cargo.lock') }}
+          key: ${{ env.RUST_VERSION }}-${{ hashFiles('Cargo.lock') }}
       - run: cargo fmt --all --check
       - run: meson setup build --prefix=/usr --werror -Dsoftware_vulkan=$SOFTWARE_VULKAN
       - run: meson compile -C build

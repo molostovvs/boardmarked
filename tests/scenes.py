@@ -366,11 +366,14 @@ class Scenes(unittest.TestCase):
 
     def test_no_way_to_write_instructions_of_spirv(self):
         self.need_gpu()
-        for line in ("#extension GL_EXT_spirv_intrinsics : enable", "#extension all : warn", "#ext\\\nension GL_EXT_spirv_\\\nintrinsics : require"):
+        by_name, all_of_them = "GL_EXT_spirv_intrinsics", "#extension all, name the extension that the shader needs"
+        for line, refused in (("#extension GL_EXT_spirv_intrinsics : enable", "the extension " + by_name), ("#ext\\\nension GL_EXT_spirv_\\\nintrinsics : require", "the extension " + by_name),
+                              ("#extension all : warn", all_of_them), ("# /* a\n */ ext\\\nension/**/a\\\r\nll : enable", all_of_them),
+                              ('#define A "/*"\n#extension all : warn\n#define B "*/"', all_of_them), ("#extension" + " " * 2000 + "all : warn", all_of_them)):
             with self.subTest(line):
                 errors = self.errors(IMAGE, image_frag=line + "\nspirv_instruction(id = 63) void copy(spirv_by_reference uint to, spirv_by_reference uint from);\n"
                                                        "uint a, b;\nvoid mainImage(out vec4 o, in vec2 f) { copy(a, b); o = vec4(a); }")
-                self.assertEqual(errors, ["test/image.frag:None: scenes cannot use the extension GL_EXT_spirv_intrinsics"])
+                self.assertEqual(errors, ["test/image.frag:None: scenes cannot use " + refused])
 
     def test_no_optional_features_of_graphics_cards(self):
         self.need_gpu()

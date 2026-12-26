@@ -86,9 +86,11 @@ so this is where to look when something seems pointless. Each entry starts with 
 - `LOOP_LIMIT`: a shader that runs for some seconds makes the driver reset the GPU (Xid 109 on NVIDIA), and the whole
   desktop stands still until then. Vulkan cannot interrupt a draw, so the loops of a shader count themselves. The counter
   has no name in GLSL, so no shader can change it. `bm_loops` in GLSL only gives its value to `bm_finish`.
-- `is_allowed` looks at the SPIR-V, because macros and continued lines can hide words in the text of a shader. `glslang`
-  writes the name of `GL_EXT_spirv_intrinsics` into the SPIR-V also after `#extension all : warn`. With this extension a
-  shader could contain any instruction, also a loop that is not counted.
+- `is_allowed` looks at the SPIR-V, because macros and continued lines can hide words in the text of a shader. With
+  `GL_EXT_spirv_intrinsics` a shader could contain any instruction, also a loop that is not counted. `glslang` writes the
+  name of an extension into the SPIR-V when the shader names it.
+- `may_enable_all_extensions`: `#extension all : warn` allows `GL_EXT_spirv_intrinsics` too, and only new versions of
+  `glslang` write its name into the SPIR-V then. A macro cannot make a directive, so the text is enough to find this one.
 - `MOST_INSTRUCTIONS`: drivers replace each call by the function. 30 functions that call the one before twice are 1.7 KB of
   GLSL and filled 15 GB in half a minute. Near this limit a pipeline took 0.5 s and 90 MB on NVIDIA and 0.2 s on lavapipe.
   Exception: 800 writes to changing places of an array of 64 `vec4` took NVIDIA 17 s, but little memory.
