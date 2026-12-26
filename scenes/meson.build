@@ -20,6 +20,7 @@ scenes_with_shaders_bin = [
   'pendulums',
   'polyhedra',
   'rain',
+  'roads',
   'sand-figures',
   'saturn',
   'shoreline',

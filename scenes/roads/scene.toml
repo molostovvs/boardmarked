@@ -1,0 +1,80 @@
+name = "Roads"
+description = "Villages in the mountains at night, and the shortest roads from one of them to all the others"
+author = "boardmarked"
+license = "AGPL-3.0-or-later"
+tags = ["mountains", "night", "algorithm", "calm"]
+fps = 30
+loop = 640
+common = "common.glsl"
+
+[params.color]
+type = "color"
+default = "#ffd9a0"
+light = "#2f6078"
+label = "Color of the roads"
+
+[params.small_roads]
+type = "float"
+default = 0.5
+min = 0.0
+max = 1.0
+label = "Small roads"
+
+[params.relief]
+type = "float"
+default = 1.0
+min = 0.4
+max = 1.6
+label = "Light on the mountains"
+
+[[pass]]
+target = "a"
+scale = 0.75
+format = "rgba8"
+still = true
+frag = "relief.frag"
+channels = ["terrain.png", "moonlight.png"]
+
+[[pass]]
+target = "b"
+scale = 0.25
+vert = "glow.vert"
+frag = "glow.frag"
+topology = "triangle-strip"
+vertices = 512
+instances = 60
+blend = "add"
+channels = ["roads.png", "terrain.png", "a", "distances.png"]
+
+[[pass]]
+target = "b"
+scale = 0.25
+vert = "town-glow.vert"
+frag = "towns.frag"
+topology = "triangles"
+vertices = 6
+instances = 190
+blend = "add"
+channels = ["roads.png", "terrain.png", "a", "distances.png"]
+
+[[pass]]
+frag = "view.frag"
+channels = ["a", "distances.png", "b"]
+
+[[pass]]
+vert = "roads.vert"
+frag = "roads.frag"
+topology = "triangle-strip"
+vertices = 512
+instances = 420
+blend = "over"
+channels = ["roads.png", "terrain.png", "a", "distances.png"]
+
+[[pass]]
+vert = "towns.vert"
+frag = "towns.frag"
+topology = "triangles"
+vertices = 60
+instances = 190
+blend = "over"
+channels = ["roads.png", "terrain.png", "a", "distances.png"]
