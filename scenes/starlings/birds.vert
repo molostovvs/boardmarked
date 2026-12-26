@@ -5,7 +5,7 @@ layout(location = 2) flat out float sharpness;
 const uvec2 EVEN_STEPS = uvec2(3242174889u, 2447445414u);
 const float HALF_LENGTH = 1.65, HALF_WIDTH = 0.36, HALF_THICKNESS = 0.16;
 const float FOCAL_LENGTH = 2.3, DISTANCE = 3.0;
-const float LOWEST_FLIGHT = HORIZON + 0.07, WINGSPAN = 0.0120, WINGBEATS_PER_SECOND = 4.0;
+const float LOWEST_FLIGHT = HORIZON + 0.07, WINGSPAN = 0.0120, WINGBEATS_PER_SECOND = 4.0, LEAST_PIXELS = 0.9;
 const vec3 BIRD_AT_DUSK = vec3(0.012, 0.013, 0.018), BIRD_BY_DAY = vec3(0.115, 0.125, 0.150);
 
 mat2 rotation(float angle) {
@@ -76,11 +76,13 @@ void main() {
     float span = WINGSPAN * param_wingspan * to_screen * (0.80 + 0.3 * more.z);
     vec2 forward = normalize(flight.xy), aside = vec2(-forward.y, forward.x);
     corner = vec2(gl_VertexIndex & 1, gl_VertexIndex >> 1) * 2.0 - 1.0;
-    vec2 half_size = vec2(0.34 * max(length(flight.xy), 0.4), 0.5 * (0.62 + 0.38 * beat)) * span;
+    vec2 natural_size = vec2(0.34 * max(length(flight.xy), 0.4), 0.5 * (0.62 + 0.38 * beat)) * span;
+    vec2 half_size = max(natural_size, vec2(LEAST_PIXELS * 2.0 / iResolution.y));
+    float thinned = natural_size.x * natural_size.y / (half_size.x * half_size.y);
     vec2 at = place + (corner.x * half_size.x) * forward + (corner.y * half_size.y) * aside;
 
     sharpness = 0.5 * half_size.x * iResolution.y;
     float haze = clamp(0.20 + 0.32 * p.z, 0.0, 0.6);
-    ink = vec4(mix(BIRD_AT_DUSK, BIRD_BY_DAY, iLight), 1.0 - haze);
+    ink = vec4(mix(BIRD_AT_DUSK, BIRD_BY_DAY, iLight), (1.0 - haze) * thinned);
     gl_Position = vec4(at.x * iResolution.y / iResolution.x, at.y, 0.0, 1.0);
 }
