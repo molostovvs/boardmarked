@@ -12,7 +12,7 @@ use crate::color::{Hsv, rgb};
 use crate::crisp::{self, Crisp, pt, px};
 use crate::pictures::Picture;
 use crate::style::{
-    self, ACCENT, BODY, EDGE, ERROR, FAINT, FIELD, GRAY, HANDLE, LINE, PAPER, SMALL, TEXT, TITLE, Tone,
+    self, ACCENT, BODY, EDGE, ERROR, FAINT, GRAY, HANDLE, LINE, MOUNT, PAPER, SMALL, TEXT, TITLE, Tone,
 };
 
 pub const TWO_PAGES_BELOW_WIDTH: f32 = 820.0;
@@ -323,7 +323,10 @@ fn scenes(app: &App) -> Piece<'_> {
         (true, _) => format!("{count} scenes"),
         (false, _) => format!("{} of {count}", cards.len()),
     };
-    let explained = (!app.frame_gpu_ms.is_empty())
+    let has_a_time = |card: &Card| app.frame_gpu_ms.contains_key(card.id);
+    let explained = cards
+        .iter()
+        .any(has_a_time)
         .then(|| words("ms: last measured GPU time of a frame", SMALL, FAINT).width(Fill).align_x(Horizontal::Right));
     let head = row![filter, words(label, BODY, FAINT)].push(explained).spacing(px(12.0)).align_y(Vertical::Center);
 
@@ -379,7 +382,6 @@ fn card<'a>(app: &'a App, card: Card<'a>, members: Option<&[String]>) -> Piece<'
                 .width(inner)
                 .height(height)
                 .clip(true)
-                .style(style::fill(PAPER))
                 .into()
         }
     };
@@ -416,7 +418,7 @@ fn card<'a>(app: &'a App, card: Card<'a>, members: Option<&[String]>) -> Piece<'
         .push(fresh.map(|word| words(word, SMALL, ACCENT)))
         .push((!figure.is_empty()).then(|| words(figure, SMALL, FAINT)));
     let caption = container(caption).padding(Padding { top: px(6.0), right: px(1.0), bottom: px(2.0), left: px(1.0) });
-    let picture = container(picture).padding(mount(app)).style(style::fill(FIELD));
+    let picture = container(picture).padding(mount(app)).style(style::fill(MOUNT));
     let content = column![container(picture).padding(px(1.0)), caption.style(style::fill(PAPER))];
     let in_grid = app.shows_focus(&Control::Grid) || app.shows_focus(&Control::Filter);
     let focused = in_grid && app.grid_cursor.as_deref() == Some(id);

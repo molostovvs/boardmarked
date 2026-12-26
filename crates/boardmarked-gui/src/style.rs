@@ -18,6 +18,7 @@ impl Tone {
 
 pub const PAPER: Tone = Tone { dark: color!(0x060707), light: color!(0xf4f3ee) };
 pub const FIELD: Tone = Tone { dark: color!(0x0c0e0e), light: color!(0xfbfaf7) };
+pub const MOUNT: Tone = Tone { dark: PAPER.dark, light: FIELD.light };
 pub const LINE: Tone = Tone { dark: color!(0x1f2423), light: color!(0xd9d7ce) };
 pub const EDGE: Tone = Tone { dark: color!(0x3b4341), light: color!(0xaaa89d) };
 pub const FAINT: Tone = Tone { dark: color!(0x737c79), light: color!(0x6a6961) };
