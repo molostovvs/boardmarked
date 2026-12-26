@@ -11,6 +11,7 @@
 .Ar scene
 .Op Fl -size Ar WxH
 .Op Fl -param Ar name=value
+.Op Fl -theme Cm dark | light
 .Op Fl -at Ar seconds
 .Nm
 .Cm render
@@ -19,6 +20,7 @@
 .Op Fl -size Ar WxH
 .Op Fl -scale Ar scale
 .Op Fl -param Ar name=value
+.Op Fl -theme Cm dark | light
 .Ar seconds ...
 .Nm
 .Cm compile
@@ -64,6 +66,16 @@ writes a picture of the scene for each time, as
 .It Cm compile
 writes the compiled shaders of the scene to a file, for packages of scenes.
 .El
+.Pp
+.Cm check
+and
+.Cm render
+draw the dark theme.
+With
+.Fl -theme Cm light
+they draw the light one, and
+.Fl -param
+sets the value for it.
 .Sh FILES
 .Bl -tag -width Ds
 .It Pa ~/.config/boardmarked/config.toml

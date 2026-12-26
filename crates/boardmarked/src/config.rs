@@ -6,10 +6,10 @@ use std::path::Path;
 use serde::Serialize;
 use toml_edit::{Array, Document, DocumentMut, Item, Key, Table, TableLike, Value};
 
-use crate::Dirs;
 use crate::error::{Error, Result, err, toml_error};
 use crate::files;
 use crate::scenes::{self, Param, ParamValue, Scene};
+use crate::{Dirs, Theme};
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -27,7 +27,7 @@ pub struct Change {
 pub struct OutputSettings {
     pub enabled: bool,
     pub scene: Selection,
-    pub every: u32,
+    pub every: u64,
     pub shuffle: bool,
     pub pause: Pause,
 }
@@ -53,7 +53,20 @@ pub struct SceneSettings {
     pub speed: f64,
     pub scale: f64,
     pub params: BTreeMap<String, ParamValue>,
+    pub light_params: BTreeMap<String, ParamValue>,
 }
+
+impl SceneSettings {
+    pub fn params_in(&self, theme: Theme) -> BTreeMap<String, ParamValue> {
+        let mut params = self.params.clone();
+        if theme == Theme::Light {
+            params.extend(self.light_params.clone());
+        }
+        params
+    }
+}
+
+pub const MAX_SPEED: f64 = 16.0;
 
 impl Config {
     pub fn load(dirs: &Dirs) -> Result<Self> {
@@ -174,6 +187,14 @@ impl Config {
         Ok(true)
     }
 
+    pub fn theme(&self) -> Option<Theme> {
+        match self.checked(&["theme".to_owned()], &THEME)?.as_str()? {
+            "dark" => Some(Theme::Dark),
+            "light" => Some(Theme::Light),
+            _ => None,
+        }
+    }
+
     pub fn output(&self, name: &str) -> OutputSettings {
         let path = |key: &str| ["outputs", name, key].map(str::to_owned);
         let value = |key: &str| {
@@ -209,11 +230,13 @@ impl Config {
             self.checked(&path, &Rule::Number(if key == "scale" { 0.1 } else { 0.0 }, max)).as_ref().and_then(as_number)
         };
         let fps = |path: &[String]| self.checked(path, &FPS).as_ref().and_then(as_number);
-        let params = scene.params.iter().map(|param| {
-            let path = ["scenes", &scene.id, "params", &param.name].map(str::to_owned);
+        let param = |table: &str, param: &Param, default: &ParamValue| {
+            let path = ["scenes", &scene.id, table, &param.name].map(str::to_owned);
             let value = self.item(&path).and_then(Item::as_value).and_then(|value| param.check(value).ok());
-            (param.name.clone(), value.unwrap_or_else(|| param.default.clone()))
-        });
+            (param.name.clone(), value.unwrap_or_else(|| default.clone()))
+        };
+        let params = scene.params.iter().map(|it| param("params", it, &it.default));
+        let light_params = scene.params.iter().filter_map(|it| Some(param("light_params", it, it.light.as_ref()?)));
         SceneSettings {
             fps: output
                 .and_then(|output| fps(&["outputs", output, "fps"].map(str::to_owned)))
@@ -221,9 +244,10 @@ impl Config {
                 .or_else(|| fps(&["fps".to_owned()]))
                 .or(scene.fps)
                 .unwrap_or(30.0),
-            speed: in_scene("speed", 10.0).unwrap_or(1.0),
+            speed: in_scene("speed", MAX_SPEED).unwrap_or(1.0),
             scale: in_scene("scale", 1.0).unwrap_or(scene.scale),
             params: params.collect(),
+            light_params: light_params.collect(),
         }
     }
 
@@ -277,17 +301,26 @@ impl Config {
         let path: Vec<&str> = path.iter().map(String::as_str).collect();
         let known = match path.as_slice() {
             ["outputs", _, "enabled"] => Some(Rule::Bool),
+            ["theme"] => Some(THEME),
             ["outputs", _, key] | [key] => top_rule(key),
             ["scenes", _, "fps"] => Some(FPS),
-            ["scenes", _, "speed"] => Some(Rule::Number(0.0, 10.0)),
+            ["scenes", _, "speed"] => Some(Rule::Number(0.0, MAX_SPEED)),
             ["scenes", _, "scale"] => Some(Rule::Number(0.1, 1.0)),
-            ["scenes", id, "params", name] => {
+            ["scenes", id, table @ ("params" | "light_params"), name] => {
                 let scene = self.find_scene(id)?;
-                let names: Vec<_> = scene.params.iter().map(|param| param.name.as_str()).collect();
-                match scene.params.iter().find(|param| param.name == *name) {
-                    Some(param) => Some(Rule::Param(param.clone())),
-                    None if names.is_empty() => return err!("scene {id:?} has no parameters"),
-                    None => return err!("scene {id:?} has no parameter {name:?}, only: {}", names.join(", ")),
+                let names: Vec<_> = scene.params.iter().map(|param| param.name.clone()).collect();
+                let Some(param) = scene.params.into_iter().find(|param| param.name == *name) else {
+                    return match names.as_slice() {
+                        [] => err!("scene {id:?} has no parameters"),
+                        names => err!("scene {id:?} has no parameter {name:?}, only: {}", names.join(", ")),
+                    };
+                };
+                match (*table, param.light.clone()) {
+                    ("params", _) => Some(Rule::Param(param)),
+                    (_, Some(light)) => Some(Rule::Param(Param { default: light, ..param })),
+                    (_, None) => {
+                        return err!("{name:?} has one value for both themes: use scenes.{id}.params.{name}");
+                    }
                 }
             }
             _ => None,
@@ -297,8 +330,9 @@ impl Config {
         }
         known.ok_or_else(|| {
             Error::new(format!(
-                "unknown key {:?}; the keys are scene, every, shuffle, fps, pause, outputs.NAME.(the same or enabled), \
-                 scenes.ID.(fps, speed, scale) and scenes.ID.params.NAME",
+                "unknown key {:?}; the keys are scene, every, shuffle, fps, pause, theme, \
+                 outputs.NAME.(scene, every, shuffle, fps, pause, enabled), scenes.ID.(fps, speed, scale), \
+                 scenes.ID.params.NAME and scenes.ID.light_params.NAME",
                 path.join(".")
             ))
         })
@@ -317,12 +351,14 @@ enum Rule {
     Scene,
     Every,
     Bool,
-    Pause,
+    OneOf([&'static str; 3]),
     Number(f64, f64),
     Param(Param),
 }
 
 const FPS: Rule = Rule::Number(0.0, 240.0);
+const PAUSE: Rule = Rule::OneOf(["covered", "fullscreen", "never"]);
+const THEME: Rule = Rule::OneOf(["auto", "dark", "light"]);
 
 fn top_rule(key: &str) -> Option<Rule> {
     match key {
@@ -330,7 +366,7 @@ fn top_rule(key: &str) -> Option<Rule> {
         "every" => Some(Rule::Every),
         "shuffle" => Some(Rule::Bool),
         "fps" => Some(FPS),
-        "pause" => Some(Rule::Pause),
+        "pause" => Some(PAUSE),
         _ => None,
     }
 }
@@ -341,6 +377,7 @@ fn default(key: &str) -> Option<Value> {
         "every" => Some("30m".into()),
         "shuffle" => Some(false.into()),
         "pause" => Some("covered".into()),
+        "theme" => Some("auto".into()),
         "enabled" => Some(true.into()),
         _ => None,
     }
@@ -379,9 +416,9 @@ impl Rule {
                 Some(value) => Ok(value.into()),
                 None => err!("use true or false"),
             },
-            Rule::Pause => match text {
-                Some(text @ ("covered" | "fullscreen" | "never")) => Ok(text.into()),
-                _ => err!("use \"covered\", \"fullscreen\" or \"never\""),
+            Rule::OneOf(words @ [first, second, third]) => match text {
+                Some(text) if words.contains(&text) => Ok(text.into()),
+                _ => err!("use {first:?}, {second:?} or {third:?}"),
             },
             Rule::Number(min, max) => match as_number(&value).or_else(|| text?.parse().ok()) {
                 Some(n) if (*min..=*max).contains(&n) => Ok(integer_if_whole(n)),
@@ -422,7 +459,7 @@ fn integer_if_whole(n: f64) -> Value {
 
 const MOST_DIGITS_OF_A_TIME: usize = 9;
 
-fn seconds(text: &str) -> Option<u32> {
+fn seconds(text: &str) -> Option<u64> {
     if text == "0" {
         return Some(0);
     }
@@ -436,7 +473,7 @@ fn seconds(text: &str) -> Option<u32> {
     if digits.len() > MOST_DIGITS_OF_A_TIME || !digits.bytes().all(|digit| digit.is_ascii_digit()) {
         return None;
     }
-    digits.parse::<u32>().ok()?.checked_mul(unit)
+    Some(digits.parse::<u64>().ok()? * unit)
 }
 
 fn split(key: &str) -> Result<Vec<String>> {

@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::Dirs;
 use crate::error::{Error, Result, err};
+use crate::{Dirs, Theme};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Status {
@@ -13,6 +13,7 @@ pub struct Status {
     pub pid: u32,
     pub config: String,
     pub error: Option<String>,
+    pub theme: Theme,
     pub outputs: Vec<Output>,
 }
 

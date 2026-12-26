@@ -6,7 +6,8 @@ use boardmarked::image::{Image, Part};
 use boardmarked::ipc::{self, Status};
 use boardmarked::render::{self, Check, Conditions, Preview};
 use boardmarked::scenes::{Param, ParamValue};
-use boardmarked::{Config, Dirs, Error, Result, Scene};
+use boardmarked::{Config, Dirs, Error, Result, Scene, Theme};
+use serde::Serialize;
 
 const SCENE_OPENING_TIMEOUT: Duration = Duration::from_secs(3);
 const DEFAULT_FPS: f64 = 30.0;
@@ -53,15 +54,30 @@ pub fn screen(dirs: &Dirs) -> (u32, u32) {
     first.map_or(SCREEN_WITHOUT_A_DAEMON, |output| (output.width, output.height))
 }
 
+pub fn theme_on_the_desktop(dirs: &Dirs) -> Theme {
+    ipc::request(dirs, "status").map(|status| status.theme).unwrap_or_default()
+}
+
+#[derive(Serialize)]
+pub struct CheckInTheme {
+    pub theme: Theme,
+    #[serde(flatten)]
+    pub result: Check,
+}
+
 pub fn check(
     dirs: &Dirs,
     scene: &Scene,
     size: Option<(u32, u32)>,
     seconds: Option<f64>,
     params: &[(String, boardmarked::Value)],
-) -> Result<Check> {
+    theme: Option<Theme>,
+) -> Result<CheckInTheme> {
     let params = with_params(scene, Vec::new(), params)?;
-    render::check(scene, &Conditions { size: size.unwrap_or_else(|| screen(dirs)), seconds, params: &params })
+    let theme = theme.unwrap_or_else(|| theme_on_the_desktop(dirs));
+    let size = size.unwrap_or_else(|| screen(dirs));
+    let result = render::check(scene, &Conditions { theme, size, seconds, params: &params })?;
+    Ok(CheckInTheme { theme, result })
 }
 
 pub fn fps(scene: &Scene) -> f64 {
@@ -87,6 +103,7 @@ pub fn preview(
     crop: Option<Part>,
     rows_in_seconds: &[f64],
     params_of_first: &[(String, boardmarked::Value)],
+    theme: Theme,
 ) -> Result<Vec<u8>> {
     if rows_in_seconds.is_empty() || !rows_in_seconds.iter().all(|seconds| (0.0..1e6).contains(seconds)) {
         return Err(Error::new("a time is a number of seconds from 0"));
@@ -95,14 +112,14 @@ pub fn preview(
     let mut looks = Vec::new();
     for (i, scene) in columns.iter().enumerate() {
         let settings = config.scene_settings(None, scene);
-        let values =
-            with_params(scene, settings.params.into_iter().collect(), if i == 0 { params_of_first } else { &[] })?;
+        let saved = settings.params_in(theme).into_iter().collect();
+        let values = with_params(scene, saved, if i == 0 { params_of_first } else { &[] })?;
         looks.push((scene, settings.scale, values));
     }
     let mut pictures = Vec::new();
     for &seconds in rows_in_seconds {
         for (scene, scale, params) in &looks {
-            let whole = render::frame(scene, &Preview { size: size_of_each, seconds, scale: *scale, params })?;
+            let whole = render::frame(scene, &Preview { theme, size: size_of_each, seconds, scale: *scale, params })?;
             pictures.push(match crop {
                 Some(part) => whole.crop(part)?,
                 None => whole,

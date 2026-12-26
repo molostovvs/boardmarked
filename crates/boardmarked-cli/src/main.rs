@@ -9,7 +9,7 @@ use std::{fs, process};
 use boardmarked::ipc::{self, Status};
 use boardmarked::render::Check;
 use boardmarked::scenes::{self, Param, ParamValue};
-use boardmarked::{Config, Dirs, Error, Result, Scene, Value, files};
+use boardmarked::{Config, Dirs, Error, Result, Scene, Theme, Value, files};
 use clap::Parser;
 use cli::{Cli, Command};
 use serde::Serialize;
@@ -142,36 +142,37 @@ fn run(dirs: &Dirs, command: Command) -> Result<ExitCode> {
                  `boardmarked use {id}` shows it; from then on the wallpaper follows every file you save."
             ));
         }
-        Command::Check { scene, size, at, param, json } => {
+        Command::Check { scene, size, at, param, theme, json } => {
             let scene = find(dirs, &scene)?;
-            let check = actions::check(dirs, &scene, size, at, &values(param))?;
+            let check = actions::check(dirs, &scene, size, at, &values(param), theme.theme.map(Theme::from))?;
             if json.json {
                 print_json(&check);
             } else {
-                print_check(&scene, &check);
+                print_check(&scene, check.theme, &check.result);
                 let current = Config::load(dirs)?.scene_settings(None, &scene).scale;
                 let files_stay_as_they_are = scene.dir.starts_with(&dirs.system_scenes);
-                if let Some(scale) = check.scale.filter(|scale| files_stay_as_they_are && *scale < current) {
+                if let Some(scale) = check.result.scale.filter(|scale| files_stay_as_they_are && *scale < current) {
                     print(&format!("make it cheaper: boardmarked set scenes.{}.scale {scale}\n", scene.id));
                 }
             }
-            return Ok(if check.ok { ExitCode::SUCCESS } else { ExitCode::FAILURE });
+            return Ok(if check.result.ok { ExitCode::SUCCESS } else { ExitCode::FAILURE });
         }
-        Command::Preview { scene, output, size, crop, at, compare, param } => {
+        Command::Preview { scene, output, size, crop, at, compare, param, theme } => {
             let scene = find(dirs, &scene)?;
             let other = compare.map(|name| find(dirs, &name)).transpose()?;
             let scenes: Vec<_> = std::iter::once(&scene).chain(&other).collect();
             let size = size.unwrap_or_else(|| {
                 actions::size_of_each(actions::screen(dirs), scenes.len() * at.len(), crop.is_some())
             });
-            let picture = actions::preview(dirs, &scenes, size, crop, &at, &values(param))?;
+            let theme = theme.theme.map_or_else(|| actions::theme_on_the_desktop(dirs), Theme::from);
+            let picture = actions::preview(dirs, &scenes, size, crop, &at, &values(param), theme)?;
             let output = output.unwrap_or_else(|| format!("{}.png", scene.id).into());
             files::write(&output, &picture)?;
             print(&format!("{}\n", output.display()));
             let (width, height) = crop.map_or(size, |part| (part.width, part.height));
             let pictures = scenes.len() * at.len();
             print_error(&format!(
-                "{pictures} {} of {width}x{height}",
+                "{pictures} {} of {width}x{height} in the {theme} theme",
                 if pictures == 1 { "picture" } else { "pictures" }
             ));
         }
@@ -267,8 +268,18 @@ fn print_scene(scene: &Scene, settings: &boardmarked::config::SceneSettings) {
         settings.fps, settings.speed, settings.scale
     );
     for param in &scene.params {
-        let value = Value::from(settings.params[&param.name].clone());
-        text += &format!("{prefix}.params.{} = {value}  # {}\n", param.name, about(param));
+        let mut line = |table: &str, value: &ParamValue, theme: &str| {
+            let value = Value::from(value.clone());
+            text += &format!("{prefix}.{table}.{} = {value}  # {}{theme}\n", param.name, about(param));
+        };
+        let dark_or_both = &settings.params[&param.name];
+        match settings.light_params.get(&param.name) {
+            Some(light) => {
+                line("params", dark_or_both, ", in the dark theme");
+                line("light_params", light, ", in the light theme");
+            }
+            None => line("params", dark_or_both, ""),
+        }
     }
     print(&text);
 }
@@ -294,7 +305,7 @@ fn about(param: &Param) -> String {
     words.join(", ")
 }
 
-fn print_check(scene: &Scene, check: &Check) {
+fn print_check(scene: &Scene, theme: Theme, check: &Check) {
     for error in &check.errors {
         print_error(&format!("error: {error}"));
     }
@@ -303,7 +314,7 @@ fn print_check(scene: &Scene, check: &Check) {
     }
     if check.ok {
         let number = |value: Option<f64>| value.unwrap_or_default();
-        let mut text = format!("works: {:.2} ms of GPU time per frame", number(check.gpu_ms));
+        let mut text = format!("works in the {theme} theme: {:.2} ms of GPU time per frame", number(check.gpu_ms));
         if let (Some(width), Some(height)) = (check.width, check.height) {
             text += &format!(" at {width}x{height}");
         }

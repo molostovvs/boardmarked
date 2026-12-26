@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use crate::error::{Error, Result, err};
 
 const MAX_LINKS: usize = 40;
-const MAX_TEXT_BYTES: u64 = 4 << 20;
+pub const MOST_BYTES_OF_A_SHADER: u64 = 4 << 20;
 const MOST_DIRECTORIES: usize = 100;
 
 pub fn write(path: &Path, content: &[u8]) -> Result<()> {
@@ -37,14 +37,15 @@ pub(crate) fn write_if(path: &Path, content: &[u8], still_right: impl FnOnce() -
     })
 }
 
-pub fn read_text(path: &Path) -> io::Result<String> {
+pub fn read_text(path: &Path, most_bytes: u64) -> io::Result<String> {
     let refuse = |why: &str| Err(io::Error::new(io::ErrorKind::InvalidData, why));
     if !fs::metadata(path)?.is_file() {
         return refuse("not a regular file");
     }
     let mut text = String::new();
-    fs::File::open(path)?.take(MAX_TEXT_BYTES + 1).read_to_string(&mut text)?;
-    if text.len() as u64 > MAX_TEXT_BYTES { refuse("the file is larger than 4 MiB") } else { Ok(text) }
+    fs::File::open(path)?.take(most_bytes + 1).read_to_string(&mut text)?;
+    let too_large = format!("the file is larger than {} MiB", most_bytes >> 20);
+    if text.len() as u64 > most_bytes { refuse(&too_large) } else { Ok(text) }
 }
 
 #[derive(Debug, Default)]
