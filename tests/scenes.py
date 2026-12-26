@@ -106,7 +106,7 @@ class Scenes(unittest.TestCase):
             (IMAGE + '[params.N]\ntype = "bool"\n', '2: the parameter name "N" must have at most 31 lowercase letters, digits and single "_"'),
             (one + 'target = "e"\n', '3: target must be one of "a", "b", "c", "d"'),
             (one + 'target = "a"\n', "1: no pass draws to the screen: leave out the target of the last one"),
-            (one + "scale = 0.5\n", "3: format and scale of a pass are for buffers; the scale of the whole scene is a key at the top"),
+            (one + "scale = 0.5\n", "3: format, scale and still are for passes that draw to a buffer; the scale of the whole scene is a key at the top"),
             (one + 'channels = ["b"]\n', '3: no pass draws to buffer "b"'),
             (one + 'channels = ["", "", "", "", ""]\n', "3: channels must be a list of at most 4"),
             (one + 'channels = [{ source = "", filter = "soft" }]\n', '3: filter must be one of "linear", "nearest", "mipmap"'),
@@ -114,7 +114,11 @@ class Scenes(unittest.TestCase):
             (one + 'cull = "back"\n', "3: cull needs a pass with vert"),
             (shapes + 'vertices = 4\ncull = "all"\n', '5: cull must be one of "none", "back", "front"'),
             (one + 'target = "a"\n' + one + one + 'target = "a"\n', "6: passes with the same target must follow each other"),
-            (one + 'target = "a"\n' + one + 'target = "a"\nscale = 0.5\n' + one, "4: passes with the same target must have the same format and scale"),
+            (one + 'target = "a"\n' + one + 'target = "a"\nscale = 0.5\n' + one, "4: passes with the same target must have the same format, scale and still"),
+            (one + 'still = true\n', "3: format, scale and still are for passes that draw to a buffer; the scale of the whole scene is a key at the top"),
+            (one + 'target = "a"\nstill = 1\n' + one, "4: still must be true or false"),
+            (one + 'target = "a"\n' + one + 'target = "b"\nstill = true\nchannels = ["a"]\n' + one, '8: buffer "a" changes in every frame, and a still pass cannot read it'),
+            (one + 'target = "a"\nstill = true\nchannels = ["a"]\n' + one, '5: only later passes can read the still buffer "a"'),
             (shapes, "1: a pass with vert needs vertices"),
             (shapes + "vertices = 0\n", "4: vertices must be a whole number from 1 to 1048576"),
             (shapes + "vertices = 1000000\ninstances = 1000\n", "1: more than 1048576 vertices"),
@@ -487,6 +491,12 @@ class Scenes(unittest.TestCase):
                    a_frag="void mainImage(out vec4 o, in vec2 f) { o = vec4(iFrame + 1) / 255.0; }", image_frag=self.SHOW)
         first, later = self.pixels(times=("0", "1"))
         self.assertEqual((first(3, 3), later(3, 3)), ((0, 0, 0), (10, 10, 10)))
+
+    def test_still_pass_is_drawn_once_for_all_frames(self):
+        self.scene('fps = 10\n[[pass]]\ntarget = "a"\nstill = true\nfrag = "a.frag"\n[[pass]]\nfrag = "image.frag"\nchannels = ["a"]\n',
+                   a_frag="void mainImage(out vec4 o, in vec2 f) { o = vec4(iFrame + 1) / 255.0; }",
+                   image_frag="void mainImage(out vec4 o, in vec2 f) { o = texelFetch(iChannel0, ivec2(f), 0); o.g = float(iFrame) / 255.0; }")
+        self.assertEqual([at(3, 3) for at in self.pixels(times=("0", "1", "2"))], [(1, 0, 1), (1, 1, 1), (1, 2, 1)])
 
     def test_buffer_orientation_and_scale(self):
         self.scene('[[pass]]\ntarget = "a"\nfrag = "a.frag"\nscale = 0.5\n[[pass]]\nfrag = "image.frag"\nchannels = [{ source = "a", filter = "nearest" }]\n',

@@ -7,7 +7,7 @@
 struct wl_display;
 struct wl_surface;
 
-enum { MAX_IMAGES = 8, RECORDINGS_OF_AN_IMAGE = 2 };
+enum { MAX_IMAGES = 8, RECORDINGS_OF_AN_IMAGE = 4 };
 enum { NO_IMAGE = -1, GPU_TIME_UNKNOWN = -1 };
 typedef bool enough_memory;
 

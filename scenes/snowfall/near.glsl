@@ -9,7 +9,7 @@ const vec4 NEAR[12] = vec4[](
 
 void draw_near_trees(int first_tree) {
     int strokes_of_tree = STAND.boughs * (STAND.twigs + STAND.snow), tree = stroke / strokes_of_tree + first_tree;
-    if (forest_stands() || tree >= first_tree + TREES_PER_PASS) { leave_out(); return; }
+    if (tree >= first_tree + TREES_PER_PASS) { leave_out(); return; }
     vec4 n = NEAR[tree];
     float screen_x = sign(n.x) * max(abs(n.x) + (aspect() - 2.389), 0.35 * abs(n.x));
     Tree standing = Tree(vec2(screen_x * n.y / FOCAL_LENGTH, n.y), n.z, n.z > 10.0 ? 0.035 + 0.07 * hash(ivec2(tree, 3)) : 0.015, n.w, 5000 + tree);

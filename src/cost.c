@@ -17,8 +17,11 @@ double longest_draw_ms(void) { return vk.draws_in_software ? LONGEST_DRAW_IN_SOF
 static bool is_slow_also_without_other_programs(double ms) { return ms > 2 * longest_draw_ms(); }
 
 double fastest_gpu_ms(struct scene *s, struct output *o, const struct moment *m) {
-    double ms = draw_gpu_ms(s, o, m);
-    for (int i = 1; i < DRAWS_TO_FIND_THE_FASTEST && !is_slow_also_without_other_programs(ms); i++) ms = fmin(ms, draw_gpu_ms(s, o, m));
+    double ms = INFINITY;
+    for (int i = 0; i < DRAWS_TO_FIND_THE_FASTEST && !(i && is_slow_also_without_other_programs(ms)); i++) {
+        s->still_passes_are_old = true;
+        ms = fmin(ms, draw_gpu_ms(s, o, m));
+    }
     return ms;
 }
 

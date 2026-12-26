@@ -35,12 +35,7 @@ label = "Strength of the breaths of air"
 [[pass]]
 target = "a"
 format = "rgba8"
-frag = "keep.frag"
-channels = [{ source = "a", filter = "nearest" }]
-
-[[pass]]
-target = "a"
-format = "rgba8"
+still = true
 vert = "far-trees.vert"
 frag = "trees.frag"
 topology = "triangles"
@@ -51,6 +46,7 @@ blend = "over"
 [[pass]]
 target = "a"
 format = "rgba8"
+still = true
 vert = "middle-trees.vert"
 frag = "trees.frag"
 topology = "triangles"
@@ -61,6 +57,7 @@ blend = "over"
 [[pass]]
 target = "a"
 format = "rgba8"
+still = true
 vert = "nearer-trees.vert"
 frag = "trees.frag"
 topology = "triangles"
@@ -71,6 +68,7 @@ blend = "over"
 [[pass]]
 target = "a"
 format = "rgba8"
+still = true
 vert = "nearest-trees.vert"
 frag = "trees.frag"
 topology = "triangles"

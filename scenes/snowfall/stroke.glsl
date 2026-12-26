@@ -16,7 +16,6 @@ float mist_before(vec3 where) {
     return 1.0 - exp(-thickness);
 }
 
-bool forest_stands() { return iFrame > 0; }
 void leave_out() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); }
 
 void draw_stroke(Stand stand, Tree tree, int number) {

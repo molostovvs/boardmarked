@@ -24,6 +24,7 @@ struct pass {
     char vert_file[128], frag_file[128];
     enum buffer_format format;
     float scale;
+    bool still;
     enum topology topology;
     int vertices, instances;
     int instances_param;

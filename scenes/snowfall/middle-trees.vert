@@ -4,7 +4,7 @@ const Stand STAND = Stand(85, 75, 16, 11, 0.80, 0.130, 0.46);
 
 void main() {
     int strokes_of_tree = STAND.boughs * (STAND.twigs + STAND.snow), tree = stroke / strokes_of_tree;
-    if (forest_stands() || tree >= STAND.trees) { leave_out(); return; }
+    if (tree >= STAND.trees) { leave_out(); return; }
     vec4 chance = random(uvec2(tree, 61)), more = random(uvec2(tree, 62));
     float distance = mix(78.0, 34.0, (float(tree) + chance.x) / float(STAND.trees));
     float screen_x = (fract(float(tree) * 0.618034 + 0.13 * chance.y) * 2.0 - 1.0) * (aspect() + 0.15);
