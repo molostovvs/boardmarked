@@ -19,6 +19,10 @@ void main() {
     float up = float(gl_VertexIndex >> 1) / float(ROWS - 1);
     vec2 p = vec2((chance.x * 2.0 - 1.0) * (aspect + 0.15), mix(1.05, end, fract(progress)) + up * height);
     float falling = step(chance.z, gust(iTime - age, p.x)) * (1.0 - smoothstep(0.94, 1.0, fract(progress)));
+    if (falling == 0.0 || float(gl_InstanceIndex) >= float(param_drops) * STREAKS_PER_DROP) {
+        gl_Position = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+    }
     p.x += SLANT * (p.y - HORIZON);
 
     across = float(gl_VertexIndex & 1) * 2.0 - 1.0;
@@ -34,7 +38,6 @@ void main() {
     vec3 night = (param_color * 0.055 + param_lamps * 0.20 * lit) * param_brightness;
     float ink = mix(0.16, 0.30, nearness);
     light = mix(vec4(night, 0.0), vec4(param_color * ink, ink), iLight) * body;
-    bool wanted = float(gl_InstanceIndex) < float(param_drops) * STREAKS_PER_DROP && falling > 0.0;
     vec2 place = p + vec2(across * half_width * 2.0 / iResolution.y, 0.0);
-    gl_Position = wanted ? vec4(place.x / aspect, place.y, 0.0, 1.0) : vec4(0.0, 0.0, 0.0, 1.0);
+    gl_Position = vec4(place.x / aspect, place.y, 0.0, 1.0);
 }
