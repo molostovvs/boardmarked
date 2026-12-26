@@ -1,4 +1,5 @@
 #include "monitor.h"
+#include "cost.h"
 #include "crash.h"
 #include <math.h>
 #include <pthread.h>
@@ -155,7 +156,7 @@ struct opening {
     struct opening *next;
     struct monitor *monitor_or_null_when_abandoned;
     char name[PATH_MAX];
-    bool is_fallback;
+    bool is_fallback, is_shipped;
     struct scene_info declared, configured;
     struct scene *scene;
     char error[4096];
@@ -168,6 +169,7 @@ static void *open_scene(void *data) {
     struct opening *o = data;
     struct crash_handler_stack stack;
     crash_enter_thread(&stack);
+    o->is_shipped = scene_is_shipped(&o->configured);
     o->scene = scene_open(&o->configured, o->error, sizeof o->error);
     crash_leave_thread();
     o->done = true;
@@ -198,13 +200,13 @@ static void name_suspects(void) {
 static void abandon_opening(struct monitor *m) {
     if (m->opening) m->opening->monitor_or_null_when_abandoned = NULL;
     m->opening = NULL;
-    m->load_again_when_opened = false;
+    m->waits_until_another_scene_has_opened = false;
 }
 
-static bool may_abandon_opening(void) {
-    int abandoned = 0;
+static bool may_open_another(const struct monitor *m) {
+    int abandoned = m->opening ? 1 : 0;
     for (const struct opening *o = openings; o; o = o->next) abandoned += !o->monitor_or_null_when_abandoned;
-    return abandoned < MOST_ABANDONED_OPENINGS;
+    return abandoned <= MOST_ABANDONED_OPENINGS;
 }
 
 static bool begin_opening(struct monitor *m, const char *name, bool is_fallback) {
@@ -240,7 +242,11 @@ static bool begin_opening(struct monitor *m, const char *name, bool is_fallback)
 }
 
 static void open_chosen(struct monitor *m) {
-    if (m->opening && !may_abandon_opening()) { m->load_again_when_opened = true; return; }
+    m->waits_until_another_scene_has_opened = !may_open_another(m);
+    if (m->waits_until_another_scene_has_opened) {
+        snprintf(m->name_tried, sizeof m->name_tried, "%s", chosen(m));
+        return;
+    }
     abandon_opening(m);
     if (!m->failures_in_a_row) *m->error = 0;
     while (m->failures_in_a_row <= m->list.count) {
@@ -304,10 +310,28 @@ static void drop_all_scenes(struct monitor *m) {
     name_suspects();
 }
 
+static void go_on_after_failure(struct monitor *m, struct opening *failed) {
+    snprintf(m->error, sizeof m->error, "%s", failed->error);
+    fprintf(stderr, "%s: %s\n", m->name, m->error);
+    throw_away(failed);
+    if (++m->failures_in_a_row < m->list.count) playlist_move(&m->list, 1);
+    open_chosen(m);
+}
+
+static bool is_same_scene_as_on_screen(const struct monitor *m, const struct opening *o) { return m->scene && !strcmp(m->name_on_screen, o->name); }
+
+static bool opened_scene_stops_the_desktop(struct monitor *m) {
+    struct opening *o = m->opened_and_waiting;
+    if (o->is_shipped) return false;
+    struct moment first = {is_same_scene_as_on_screen(m, o) ? m->animation_seconds : 0, 0, 30, 0};
+    int n = snprintf(o->error, sizeof o->error, "%s: ", o->name);
+    return stops_the_desktop(o->scene, fmax(1, round(m->seen_w * o->configured.scale)), fmax(1, round(m->seen_h * o->configured.scale)), &first, o->error + n, sizeof o->error - n);
+}
+
 static void show_opened_scene(struct monitor *m) {
     struct opening *o = m->opened_and_waiting;
     m->opened_and_waiting = NULL;
-    bool edited = m->scene && !strcmp(m->name_on_screen, o->name);
+    bool edited = is_same_scene_as_on_screen(m, o);
     drop_scene(m);
     m->scene = o->scene;
     m->declared = o->declared;
@@ -333,27 +357,20 @@ void monitor_take_opened_scenes(void) {
         *at = o->next;
         struct monitor *m = o->monitor_or_null_when_abandoned;
         if (m) m->opening = NULL;
-        if (!m) throw_away(o);
-        else if (m->load_again_when_opened) {
-            throw_away(o);
-            open_chosen(m);
-        } else if (o->scene) {
+        if (!m || m->waits_until_another_scene_has_opened) throw_away(o);
+        else if (o->scene) {
             drop_waiting_scene(m);
             m->opened_and_waiting = o;
-        } else {
-            snprintf(m->error, sizeof m->error, "%s", o->error);
-            fprintf(stderr, "%s: %s\n", m->name, m->error);
-            free(o);
-            if (++m->failures_in_a_row < m->list.count) playlist_move(&m->list, 1);
-            open_chosen(m);
-        }
+        } else go_on_after_failure(m, o);
     }
+    for (struct monitor *m = monitors; m; m = m->next_monitor)
+        if (m->waits_until_another_scene_has_opened) open_chosen(m);
     name_suspects();
 }
 
 bool monitor_any_opens_a_scene(void) {
     for (const struct monitor *m = monitors; m; m = m->next_monitor)
-        if (m->opening || m->opened_and_waiting) return true;
+        if (m->opening || m->opened_and_waiting || m->waits_until_another_scene_has_opened) return true;
     return false;
 }
 
@@ -495,7 +512,11 @@ double monitor_update(struct monitor *m, double now, bool *waits_for_compositor)
         close_images(m);
     }
     if (m->opened_and_waiting) {
-        show_opened_scene(m);
+        if (opened_scene_stops_the_desktop(m)) {
+            struct opening *slow = m->opened_and_waiting;
+            m->opened_and_waiting = NULL;
+            go_on_after_failure(m, slow);
+        } else show_opened_scene(m);
         moving = is_moving(m);
     }
     if (!m->scene || !m->logical_w) return rotation;

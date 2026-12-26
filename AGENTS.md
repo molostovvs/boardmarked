@@ -6,7 +6,7 @@ change has to keep GPU time, video memory, RAM, CPU and wakeups at or below what
 - `src/` — `boardmarkedd`, the daemon, in C: Vulkan 1.3, Wayland, nothing else. `vk.h` is the only file that knows
   swapchains, `scene.h` is the interface of a scene, and `shader.c` draws it. `main.c` is the event loop, `monitor.c`
   decides for one monitor what to draw and when. `compile.c` turns the GLSL files of a scene into SPIR-V with `glslc` and
-  a cache, `spirv.c` makes the result safe to run.
+  a cache, `spirv.c` makes the result safe to run. `cost.c` finds out how long a frame takes without stopping the desktop.
 - `scenes/` — the scenes that come with boardmarked.
 - `crates/` — Rust: `boardmarked` (library), `boardmarked-cli` (the `boardmarked` command and its MCP server),
   `boardmarked-gui`. `generate.rs` writes the shell completions and the man pages; `boardmarked.5` comes from

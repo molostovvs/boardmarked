@@ -9,6 +9,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "compile.h"
+#include "cost.h"
 #include "offscreen.h"
 #include "scene.h"
 #include "vk.h"
@@ -17,10 +18,10 @@
 enum { HISTORY_SECONDS = 60 };
 enum { CHECK_SECONDS = 90, PICTURE_SECONDS = 25, MOST_SLOW_FRAMES = 20 };
 enum { SMALL_WIDTH = 720, FULL_BRIGHTNESS = 255 };
-static const double BUDGET_MS = 2, EXPENSIVE_MS = 1, SAFE_MS = 50, LONGEST_DRAW_MS = 500, LOWEST_SCALE = 0.1;
-static const double DEFAULT_MOMENT = 10, LATEST_MOMENT = 1e6, SHARE_OF_PEAK = 0.001, TOO_DARK_PEAK = 40, LEAST_DARK_SHARE = 0.5;
-static const int growing_widths[] = {16, 64, 240, SMALL_WIDTH, 1720};
-enum { SIZES = sizeof growing_widths / sizeof *growing_widths };
+static const double BUDGET_MS = 2, EXPENSIVE_MS = 1, LOWEST_SCALE = 0.1;
+static const double THE_COSTLIEST_MOMENT = -1, DEFAULT_MOMENT = 10, LATEST_MOMENT = 1e6, SHARE_OF_PEAK = 0.001, TOO_DARK_PEAK = 40, LEAST_DARK_SHARE = 0.5;
+static const double shares_of_the_loop[] = {1 / 2., 1 / 3., 2 / 3., 1 / 4., 3 / 4., 1 / 5., 2 / 5., 3 / 5., 4 / 5., 1 / 6., 5 / 6., 0.0713, 0.3691, 0.6287, 0.9319};
+enum { MOMENTS = sizeof shares_of_the_loop / sizeof *shares_of_the_loop };
 
 static struct output out;
 static struct scene *scene;
@@ -42,9 +43,9 @@ static bool open_scene(void) {
 }
 
 static void start(int w, int h) {
-    vk_open_output(&out, w, h);
-    scene_start(scene, &out);
-    if (scene->out_of_memory) die("not enough GPU memory for the images of this scene");
+    bool enough_memory = vk_open_output(&out, w, h);
+    if (enough_memory) scene_start(scene, &out);
+    if (!enough_memory || scene->out_of_memory) die("not enough GPU memory for the images of this scene");
 }
 
 static void stop(void) {
@@ -54,12 +55,19 @@ static void stop(void) {
 
 static double frames_per_second(void) { return info.fps ? info.fps : 30; }
 
-static double draw_gpu_ms(int64_t frame, double seconds) {
+static struct moment moment_at(int64_t frame, double seconds) {
     double fps = frames_per_second();
-    int image = vk_acquire(&out);
-    scene_draw(scene, image, &(struct moment){seconds, 1 / fps, fps, frame});
-    vk_submit(&out, image);
-    return vk_wait_for_gpu_ms(&out, image);
+    return (struct moment){seconds, 1 / fps, fps, frame};
+}
+
+static double draw(int64_t frame, double seconds) {
+    struct moment m = moment_at(frame, seconds);
+    return draw_gpu_ms(scene, &out, &m);
+}
+
+static double fastest_ms_at(double seconds) {
+    struct moment m = moment_at(0, seconds);
+    return fastest_gpu_ms(scene, &out, &m);
 }
 
 static bool set_param(const char *text) {
@@ -120,32 +128,6 @@ static void size_at(double scale, int w, int h, int *sw, int *sh) {
     *sh = fmax(1, round(h * scale));
 }
 
-struct measured { double pixels, ms; };
-
-static double expected_ms(const struct measured last[2], double pixels) {
-    double ms_per_pixel = fmax(0, (last[1].ms - last[0].ms) / (last[1].pixels - last[0].pixels));
-    return last[1].ms + ms_per_pixel * (pixels - last[1].pixels);
-}
-
-static void refuse_before_a_draw_that_stops_the_desktop(int w, int h, double seconds) {
-    struct measured last[2] = {0};
-    for (int i = 0; i < SIZES && growing_widths[i] < w; i++) {
-        int sw, sh;
-        size_at((double)growing_widths[i] / w, w, h, &sw, &sh);
-        double pixels = (double)sw * sh;
-        if (i > 1 && expected_ms(last, pixels) > LONGEST_DRAW_MS) break;
-        start(sw, sh);
-        last[0] = last[1];
-        last[1] = (struct measured){pixels, draw_gpu_ms(0, seconds)};
-        stop();
-        if (i && expected_ms(last, (double)w * h) < SAFE_MS) return;
-    }
-    double ms = last[0].ms ? expected_ms(last, (double)w * h) : 0;
-    if (ms < LONGEST_DRAW_MS) return;
-    snprintf(error, sizeof error, "too slow: a frame at %dx%d would take about %.0f ms", w, h, ms);
-    die(error);
-}
-
 static void on_picture_timeout(int signal) {
     static const char message[] = "too slow: the picture was not ready after 25 s\n";
     _Static_assert(PICTURE_SECONDS == 25, "the message names the time");
@@ -157,7 +139,8 @@ static int render(int w, int h, const char *prefix, char **times, int count) {
     alarm(PICTURE_SECONDS);
     vk_open(NULL);
     if (!open_scene()) die(error);
-    refuse_before_a_draw_that_stops_the_desktop(w, h, atof(*times));
+    struct moment first = moment_at(0, atof(*times));
+    if (!scene_is_shipped(&info) && stops_the_desktop(scene, w, h, &first, error, sizeof error)) die(error);
     start(w, h);
     struct reader r = open_reader();
     double fps = frames_per_second();
@@ -168,12 +151,12 @@ static int render(int w, int h, const char *prefix, char **times, int count) {
         t = atof(*times);
         int64_t frames_between = scene->needs_previous_frames ? lround(fmin(t > last ? t - last : t, HISTORY_SECONDS) * fps) - (frame && t > last) : 0;
         for (; frames_between > 0; frames_between--) {
-            double ms = draw_gpu_ms(frame++, t - frames_between / fps);
+            double ms = draw(frame++, t - frames_between / fps);
             if (ms < SAFE_MS || ++slow_frames < MOST_SLOW_FRAMES) continue;
             snprintf(error, sizeof error, "too slow: a frame at %dx%d takes about %.0f ms, and this scene needs the frames before it", w, h, ms);
             die(error);
         }
-        draw_gpu_ms(frame++, t);
+        draw(frame++, t);
         read_pixels(&r);
         char name[PATH_MAX];
         snprintf(name, sizeof name, "%s-%s.ppm", prefix, *times);
@@ -217,7 +200,7 @@ static double median_gpu_ms_at_full_clocks(double at, double seconds) {
     static int64_t frame;
     double ms[N], begun = now();
     int n = 0;
-    do ms[n++ % N] = draw_gpu_ms(frame, at + frame / 30.0), frame++; while (now() - begun < seconds);
+    do ms[n++ % N] = draw(frame, at + frame % N / 30.0), frame++; while (now() - begun < seconds);
     n = n < N ? n : N;
     qsort(ms, n, sizeof *ms, by_value);
     return ms[n / 2];
@@ -250,7 +233,7 @@ static struct look warn_about_picture(FILE *warnings, int w, int h, double at) {
     for (int i = 0; i < FRAMES; i++) {
         bool last = i == FRAMES - 1, first = !i;
         if (!first && !last && now() - begun > 1) continue;
-        draw_gpu_ms(i, info.loop + at - (FRAMES - 1 - i) / frames_per_second());
+        draw(i, info.loop + at - (FRAMES - 1 - i) / frames_per_second());
         if (!first && !last) continue;
         read_pixels(&r);
         memcpy(first ? early : late, r.pixels, n);
@@ -301,7 +284,7 @@ static void find_jump_around(double moment, const struct reader *r, int w, int h
     float *change = malloc(STEPS * blocks * sizeof *change);
     const int frame_at_moment = STEPS / 2 + 1;
     for (int i = scene->needs_previous_frames ? -FRAMES_TO_SETTLE : 0; i <= STEPS; i++) {
-        draw_gpu_ms(frame++, info.loop + moment + (i - frame_at_moment) / frames_per_second());
+        draw(frame++, info.loop + moment + (i - frame_at_moment) / frames_per_second());
         if (i < 0) continue;
         read_pixels(r);
         uint8_t *oldest = before;
@@ -348,7 +331,7 @@ static void warn_about_jumps(FILE *warnings, int w, int h) {
 
 static double gpu_ms_at(int w, int h, double at, double seconds) {
     start(w, h);
-    double ms = draw_gpu_ms(0, at);
+    double ms = fastest_ms_at(at);
     if (ms < SAFE_MS) ms = median_gpu_ms_at_full_clocks(at, seconds);
     stop();
     return ms;
@@ -372,8 +355,8 @@ static int measure_scene(FILE *to, int full_w, int full_h, double at) {
     stop();
 
     struct measured last[2] = {0};
-    for (int i = 0; i <= SIZES && last[1].pixels < (double)w * h; i++) {
-        size_at(i < SIZES ? fmin(1, (double)growing_widths[i] / w) : 1, w, h, &sw, &sh);
+    for (int i = 0; i <= sizes_that_grow && last[1].pixels < (double)w * h; i++) {
+        size_at(i < sizes_that_grow ? fmin(1, (double)growing_widths[i] / w) : 1, w, h, &sw, &sh);
         double pixels = (double)sw * sh;
         if (i > 1 && expected_ms(last, pixels) > SAFE_MS) break;
         last[0] = last[1];

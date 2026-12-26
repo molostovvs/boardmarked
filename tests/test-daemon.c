@@ -360,6 +360,22 @@ static void broken_shader_keeps_the_picture(void) {
     check_frames_follow_each_other(s, 0, 5);
 }
 
+static void scene_that_is_too_slow_keeps_the_picture(void) {
+    write_probe("slow", 4);
+    write_shader("slow", "void mainImage(out vec4 o, in vec2 f) { float x = f.x; for (int i = 0; i < 60000; i++) x += sin(x + f.y); o = vec4(x); }\n");
+    prepare("scene = \"one\"\nfps = 240\n");
+    struct screen *s = plug("DP-1", 344, 144);
+    start_daemon();
+    WAIT(s->frames > 0);
+    write_config("scene = \"slow\"\nfps = 240\n");
+    while (!strstr(field("DP-1", "error"), "slow: too slow: a frame at 344x144 would take about ")) {}
+    CHECK_STR(field("DP-1", "scene"), "one");
+    wait_for_frames(s, 5);
+    CHECK(shown(s, ID) == 1);
+    write_config("scene = [\"slow\", \"two\"]\nfps = 240\n");
+    WAIT(shown(s, ID) == 2);
+}
+
 static void edited_scene_goes_on_at_the_same_time(void) {
     struct screen *s = start("scene = \"one\"\nfps = 60\n");
     wait_for_frames(s, 10);

@@ -185,12 +185,6 @@ enough_memory vk_try_allocate(struct image *images, int n, VkDeviceMemory *memor
     return true;
 }
 
-VkDeviceMemory vk_allocate(struct image *images, int n) {
-    VkDeviceMemory memory;
-    if (!vk_try_allocate(images, n, &memory)) die("not enough GPU memory");
-    return memory;
-}
-
 void vk_destroy_images(struct image *images, int n) {
     for (int i = 0; i < n; i++) {
         vkDestroyImageView(vk.dev, images[i].view, NULL);
@@ -254,7 +248,7 @@ enough_memory vk_open_output(struct output *o, uint32_t w, uint32_t h) {
     } else {
         o->count = 1;
         o->image[0] = (struct image){VK_FORMAT_B8G8R8A8_UNORM, w, h, 1, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, NULL, NULL};
-        o->memory = vk_allocate(o->image, 1);
+        if (!vk_try_allocate(o->image, 1, &o->memory)) return false;
     }
     VkQueryPoolCreateInfo qp = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = 2};
     VK(vkCreateQueryPool(vk.dev, &qp, NULL, &o->start_and_end));

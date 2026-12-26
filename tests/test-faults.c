@@ -183,6 +183,23 @@ static void corrected_shader_does_not_wait_for_one_that_compiles_forever(void) {
     WAIT(shown(s, ID) == 7);
 }
 
+static void only_a_few_scenes_that_compile_forever_run_at_once(void) {
+    enum { MOST_ABANDONED = 3 };
+    struct screen *s = start("scene = \"one\"\nfps = 240\n");
+    for (int i = 0; i <= MOST_ABANDONED; i++) {
+        begin_fault("compiler-never-ends");
+        write_config("scene = \"two\"\nfps = 240\n");
+        if (i < MOST_ABANDONED) WAIT(!has_file("fault-compiler-never-ends"));
+        else request("status");
+        write_config("scene = \"one\"\nfps = 240\n");
+        CHECK_STR(field("DP-1", "scene"), "one");
+        CHECK_STR(field("DP-1", "error"), "null");
+    }
+    CHECK(has_file("fault-compiler-never-ends"));
+    CHECK(seconds_for("reload") < 2);
+    wait_for_frames(s, 5);
+}
+
 static void check_missing_memory(const char *fault) {
     write_scene_with_a_buffer("buffered");
     struct screen *s = start("scene = \"buffered\"\nfps = 240\n");

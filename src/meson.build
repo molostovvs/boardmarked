@@ -17,7 +17,7 @@ stb = include_directories('../third_party/stb', is_system: true)
 stb_image = static_library('stb_image', '../third_party/stb/stb_image.c', include_directories: stb, c_args: '-w')
 toml = declare_dependency(link_with: tomlc17, include_directories: include_directories('../third_party/tomlc17'))
 
-boardmarkedd = executable('boardmarkedd', 'main.c', 'compile.c', 'config.c', 'crash.c', 'gpu.c', 'hyprland.c', 'ipc.c', 'library.c', 'monitor.c',
+boardmarkedd = executable('boardmarkedd', 'main.c', 'compile.c', 'config.c', 'cost.c', 'crash.c', 'gpu.c', 'hyprland.c', 'ipc.c', 'library.c', 'monitor.c',
   'offscreen.c', 'playlist.c', 'shader.c', 'spirv.c', 'status.c', 'vk.c', 'watch.c', protocol_sources, full_vert,
   c_args: ['-DDATA_DIR="@0@"'.format(data_dir), '-DVERSION="@0@"'.format(meson.project_version())],
   include_directories: stb, link_with: stb_image,

@@ -189,8 +189,8 @@ too bright behind text (`dark` below 0.5); that a frame takes more than 1 ms; or
 a quarter of it. So it finds a loop that does not close, but not every jump that happens once in the middle.
 
 `render` with `--scale 0.5` writes pictures of half the size: the desktop does the enlarging. It stops with a message and
-exit code 1 when a frame would take more than half a second, when 20 of the earlier frames that a scene needs take more
-than 50 ms each, or when a picture is not ready after 25 s.
+exit code 1 when a frame of a scene that did not come with boardmarked would take more than 100 ms (500 ms with a software
+driver), when 20 of the earlier frames that a scene needs take more than 50 ms each, or when a picture is not ready after 25 s.
 
 ## Compiling
 

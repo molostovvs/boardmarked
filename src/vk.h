@@ -69,7 +69,6 @@ enough_memory vk_open_output(struct output *o, uint32_t w, uint32_t h);
 void vk_close_output(struct output *o);
 
 VkBuffer vk_buffer(VkDeviceSize size, VkBufferUsageFlags usage);
-VkDeviceMemory vk_allocate(struct image *images, int n);
 enough_memory vk_try_allocate(struct image *images, int n, VkDeviceMemory *memory);
 void vk_destroy_images(struct image *images, int n);
 VkDeviceMemory vk_map(VkBuffer buffer, void **data);

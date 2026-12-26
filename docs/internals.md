@@ -106,6 +106,10 @@ so this is where to look when something seems pointless. Each entry starts with 
   same happens in `length()`, which stays as it is: its error is too small to see in usual noise.
 - `bm_finish`: NaN in a color is black in WebGL, and undefined in Vulkan.
 - `PATCH_VERSION`: is a part of the cache key. SPIR-V in the caches of users stays as it was until this number changes.
+- `TRIES_BEFORE_A_REFUSAL`, `fastest_gpu_ms`: the measured time includes the waiting for other programs. On a busy machine a
+  single wait looked like a slow shader, and 6 to 12 of 126 good pictures were refused.
+- `ms_when_small_draws_only_wait`: a GPU draws some thousand pixels at the same time, so 16 x 16 pixels of a slow shader take
+  as long as 64 x 64. Two small sizes with the same time say nothing about a large one, which may stop the GPU (Xid 109).
 - `growing_widths`: the time of an unknown shader is only safe to find out in small steps, because a long draw stops the
   desktop. `expected_ms` needs two sizes: a part of the time, such as that of the vertices, does not grow with the picture.
 - `scene_is_shipped`: compiled shaders in a scene from the internet could hold anything. Drivers do not check SPIR-V, and
@@ -121,8 +125,6 @@ so this is where to look when something seems pointless. Each entry starts with 
   moves fast or flickers changes it in the frames beside it too. The built-in scenes stay below 0.8 levels, one small ring
   that pops changes 1.2 to 2.3.
 - `shares_of_the_loop`: authors divide a loop into whole numbers of cycles, so mistakes gather at its simple fractions.
-- `first_device_that_draws`: Vulkan does not tell the name of the GPU of a `VkDevice`. It makes the same choice as `vk_open`
-  without a display.
 - `median_gpu_ms_at_full_clocks`: an idle GPU runs at a low clock, and needs some time under load to leave it.
 - `check` draws in a child process, because a bad shader can crash the driver inside of the process.
 
