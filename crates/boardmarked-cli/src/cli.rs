@@ -89,7 +89,7 @@ pub enum Command {
         )]
         #[arg(long, value_name = "WxH", value_parser = size)]
         size: Option<(u32, u32)>,
-        #[arg(help = "Animation time to measure [default: 10]")]
+        #[arg(help = "Animation time to measure [default: 10, or a moment that costs clearly more]")]
         #[arg(long, value_name = "SECONDS")]
         at: Option<f64>,
         #[arg(help = "Measure with this value of a parameter; can be repeated")]

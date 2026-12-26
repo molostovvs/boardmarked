@@ -33,7 +33,7 @@ pub fn serve(dirs: Dirs) -> Result<(), Error> {
 struct CheckScene {
     #[schemars(description = "Id from list_scenes")]
     scene: String,
-    #[schemars(description = "Animation time to measure, default 10")]
+    #[schemars(description = "Animation time to measure; default 10, or a moment that costs clearly more")]
     seconds: Option<f64>,
     #[schemars(
         description = "Parameter values to measure with, for example the largest number of objects: {\"count\": 300}"
