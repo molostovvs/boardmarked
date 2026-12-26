@@ -116,7 +116,7 @@ from `gl_VertexIndex` and `gl_InstanceIndex`. This is much cheaper than testing 
 [[pass]]
 vert = "lines.vert"
 frag = "lines.frag"
-topology = "triangle-strip"   # or "triangles", "lines", "points"
+topology = "triangle-strip"   # the default, or "triangles", "lines", "points"
 vertices = 4                  # of one instance
 instances = 2000              # a number (default 1), or the name of an int parameter with a min and a max
 blend = "add"                 # or "over", "alpha", "none" (default)
