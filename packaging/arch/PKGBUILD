@@ -2,7 +2,7 @@
 pkgname=boardmarked
 pkgver=1.0.0
 pkgrel=1
-pkgdesc='Animated wallpaper for Wayland compositors with wlr-layer-shell'
+pkgdesc='Animated live wallpapers for Wayland (Hyprland, KDE, niri, Sway), GPU shaders'
 arch=(x86_64)
 url='https://github.com/molostovvs/boardmarked'
 license=(AGPL-3.0-or-later MIT HPND-sell-variant LGPL-2.1-or-later OFL-1.1)
@@ -18,7 +18,8 @@ depends=(
 makedepends=(cargo meson shaderc vulkan-headers wayland-protocols)
 optdepends=(
   'shaderc: use your own scenes'
-  'xdg-utils: open links and directories from boardmarked-gui'
+  'xdg-desktop-portal: follow the dark or light theme of the desktop'
+  'xdg-utils: open config.toml, your scenes and their sources from boardmarked-gui'
 )
 source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
 sha256sums=(SKIP)
