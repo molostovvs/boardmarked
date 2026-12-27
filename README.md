@@ -70,22 +70,10 @@ An animated wallpaper is usually a video player, or a shader that computes every
   where it stopped. That works on Hyprland, KDE Plasma, niri and Sway, [each in its own way](docs/config.md#when-it-stops).
 - **Nothing else runs.** It is one small C program that talks to the graphics driver: no browser, no video player, no game
   engine.
-- **Every scene is measured.** `boardmarked check SCENE` tells what a scene costs on your graphics card. None of these takes
-  more than 1 ms per frame on the one below.
 
-For example `terrain` at 30 frames per second, on screen, on an RTX 3070 Ti at 3440x1440:
-
-| | |
-|---|---|
-| GPU | 0.13 ms per frame, 0.4 % of its time |
-| CPU | 1.5 % of one core |
-| power | less than 2 W more |
-| RAM | 30 to 40 MB, and the libraries of the graphics driver, which all programs share |
-| video memory | 57 MB |
-
-Integrated graphics are much slower. On the Intel UHD Graphics of a Raptor Lake processor at 1920x1080, `terrain` takes 1.5 ms
-per frame, half of the scenes take about 3 ms or less, and the most expensive ones, `galaxy` and `saturn`, take 7 ms, a fifth
-of its time. `boardmarked check SCENE` tells you before you choose.
+An RTX 3070 Ti at 3440x1440 stays in its idle state with every scene and needs about 2 W more. On integrated graphics, an Intel
+UHD (Raptor Lake, 32 execution units) at 1920x1080, a scene takes 2 to 48 % of the GPU, typically 22 %, or 0.8 to 16 ms per
+frame at its low clock of 700 MHz. `terrain` is light and `galaxy` heavy; `boardmarked check SCENE` measures one on yours.
 
 ## Install
 
@@ -96,9 +84,9 @@ Hyprland, KDE Plasma, niri and Sway.
 curl -fsSL https://github.com/molostovvs/boardmarked/releases/latest/download/install.sh | sh
 ```
 
-This puts 7 MB into `~/.local` and starts the wallpaper. It needs no root and compiles nothing. It runs on x86_64 with glibc
-2.39 or later: Ubuntu 24.04, Debian 13, Fedora 40, Arch. The same command updates it, and `| sh -s -- --uninstall` at its end
-removes it. Your own scenes also need `glslc`, from the package `shaderc` or `glslc`.
+This downloads 12 MB, puts 23 MB into `~/.local` and starts the wallpaper. It needs no root and compiles nothing. It runs on
+x86_64 with glibc 2.39 or later: Ubuntu 24.04, Debian 13, Fedora 40, Arch. The same command updates it, and
+`| sh -s -- --uninstall` at its end removes it. Your own scenes also need `glslc`, from the package `shaderc` or `glslc`.
 
 Or tell your coding agent:
 
