@@ -88,6 +88,13 @@ This downloads 12 MB, puts 23 MB into `~/.local` and starts the wallpaper. It ne
 x86_64 with glibc 2.39 or later: Ubuntu 24.04, Debian 13, Fedora 40, Arch. The same command updates it, and
 `| sh -s -- --uninstall` at its end removes it. Your own scenes also need `glslc`, from the package `shaderc` or `glslc`.
 
+On Arch, from the AUR. `boardmarked` instead of `boardmarked-bin` builds it from source:
+
+```sh
+yay -S boardmarked-bin
+systemctl --user enable --now boardmarked
+```
+
 Or tell your coding agent:
 
 > Install https://github.com/molostovvs/boardmarked and show me its scenes.

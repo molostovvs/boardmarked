@@ -41,7 +41,8 @@ measurements. `meson setup build-asan -Db_sanitize=address,undefined` runs the s
 `tools/showcase.py SCENE docs/images/SCENE.webp` renders a clip for the README, with the `boardmarkedd` from `PATH`.
 
 `packaging/release.sh` builds the archive and the `install.sh` of a release. A tag `v*` makes `.github/workflows/release.yml`
-publish both; the version is in `meson.build`, `Cargo.toml`, `packaging/arch/PKGBUILD` and the metainfo. Run `install.sh` only
+publish both; the version is in `meson.build`, `Cargo.toml`, both `packaging/arch*/PKGBUILD` and the metainfo. After it, copy
+each `PKGBUILD` to its repository in the AUR, and run `updpkgsums` and `makepkg --printsrcinfo > .SRCINFO` there. Run `install.sh` only
 in a container: it stops the wallpaper of the user who runs it.
 
 ## Rules
