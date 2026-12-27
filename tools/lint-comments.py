@@ -21,7 +21,7 @@ LEXERS = {".py": "python", ".sh": "bash", ".js": "javascript", ".lua": "lua", ".
           ".service": "ini", ".xml": "xml", ".svg": "xml"}
 NAMES = {"meson.build": "meson", "meson.options": "meson", "PKGBUILD": "bash", ".gitignore": "bash"}
 FOREIGN = ("third_party/", "protocol/")
-REQUIRED = ("#!", "# Maintainer:")
+REQUIRED = re.compile(r"#!|# Maintainer:|# v[\d.]+$")
 NOT_A_COMMENT = (Comment.Preproc, Comment.PreprocFile, Comment.Hashbang)
 
 
@@ -35,7 +35,7 @@ def lexed_comments(source, language):
     line = 1
     for token, text in lexers.get_lexer_by_name(language, stripnl=False, ensurenl=False).get_tokens(source):
         spoken = token in Comment and token not in NOT_A_COMMENT or token in String.Doc
-        if spoken and text.strip() and not text.startswith(REQUIRED):
+        if spoken and text.strip() and not REQUIRED.match(text.strip()):
             yield line, text
         line += text.count("\n")
 

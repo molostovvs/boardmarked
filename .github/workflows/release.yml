@@ -8,17 +8,18 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
 jobs:
-  release:
+  build:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    permissions:
-      contents: write
     env:
       CC: gcc-14
     steps:
-      - name: Check out (actions/checkout v7.0.1)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: sudo apt-get update
@@ -52,10 +53,30 @@ jobs:
           sh "$dist/install.sh" --uninstall
           test -z "$(find "$HOME/.local" -name '*boardmarked*' -not -path '*/share/boardmarked*')"
           ! pgrep -x boardmarkedd
+      - name: Hand the files to the job that may publish
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: build-release/dist/*
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Take the files of the build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist
       - name: Publish
-        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          test -f "build-release/dist/boardmarked-${GITHUB_REF_NAME#v}-x86_64-linux.tar.gz"
-          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes build-release/dist/*
+          test -f "dist/boardmarked-${GITHUB_REF_NAME#v}-x86_64-linux.tar.gz"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes dist/*

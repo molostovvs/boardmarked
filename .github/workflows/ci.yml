@@ -19,19 +19,20 @@ env:
     vulkan-loader-devel wayland-devel wayland-protocols-devel zstd
 
 jobs:
-  comments:
+  lint:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
-      - name: Check out (actions/checkout v7.0.1)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: sudo apt-get install -y --no-install-recommends python3-pygments
+      - run: sudo apt-get install -y --no-install-recommends python3-pygments shellcheck
       - run: /usr/bin/python3 tools/lint-comments.py
+      - run: shellcheck --severity=warning packaging/*.sh tests/*.sh
 
   test:
-    needs: comments
+    needs: lint
     runs-on: ubuntu-26.04
     container: registry.fedoraproject.org/fedora:45
     timeout-minutes: 30
@@ -39,13 +40,13 @@ jobs:
       CARGO_TARGET_DIR: build/target
     steps:
       - run: dnf install -y --setopt=install_weak_deps=False $PACKAGES
-      - name: Check out (actions/checkout v7.0.1)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: echo "RUST_VERSION=$(rustc --version | tr -c 'a-zA-Z0-9.\n' -)" >> "$GITHUB_ENV"
-      - name: Restore the compiled crates (actions/cache v6.1.0)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      - name: Restore the compiled crates
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry/index
@@ -61,7 +62,7 @@ jobs:
       - run: meson install -C build --no-rebuild --destdir "$PWD/install"
 
   sanitizers:
-    needs: comments
+    needs: lint
     runs-on: ubuntu-26.04
     container: registry.fedoraproject.org/fedora:45
     timeout-minutes: 30
@@ -70,8 +71,8 @@ jobs:
       UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
     steps:
       - run: dnf install -y --setopt=install_weak_deps=False $PACKAGES
-      - name: Check out (actions/checkout v7.0.1)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: meson setup build -Db_sanitize=address,undefined -Dsoftware_vulkan=$SOFTWARE_VULKAN

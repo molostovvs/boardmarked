@@ -9,7 +9,7 @@ time=$(git log -1 --format=%ct)
 
 [ -d "$build" ] || meson setup "$build" --prefix=/boardmarked --buildtype=release
 meson compile -C "$build"
-rm -rf "$build/root" "$build/dist"
+rm -rf "${build:?}/root" "${build:?}/dist"
 mkdir "$build/dist"
 meson install -C "$build" --no-rebuild --strip --quiet --destdir "$(realpath "$build")/root"
 tar -C "$build/root" --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$time" -cf - boardmarked | gzip -9n > "$build/dist/$archive"

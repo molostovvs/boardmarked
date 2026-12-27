@@ -32,6 +32,6 @@ for ((try = 0; ok < ${1:-3} && try < 5 * ${1:-3}; try++)); do
     quiet || { echo "baseline after the run $WATTS W: the desktop is busy, retrying"; continue; }
     ok=$((ok + 1))
     printf '%s: %s W (baseline %s / %s, extra %+.1f)  util %s%%  gfx %s MHz  mem %s MHz  own CPU %s%%  Hyprland CPU %+.2f%%  wakeups/s %d  MB: %s VRAM %s\n' \
-        $MODE $w $w0 $WATTS $(bc -l <<< "$w-($w0+$WATTS)/2") $u $gc $mc $cpu $(bc -l <<< "$hc-($h0_+$HYPRLAND_CPU_PERCENT)/2") $wk "$mem" $vram
+        $MODE $w $w0 $WATTS "$(bc -l <<< "$w-($w0+$WATTS)/2")" $u $gc $mc $cpu "$(bc -l <<< "$hc-($h0_+$HYPRLAND_CPU_PERCENT)/2")" $wk "$mem" $vram
 done
 [ $ok -gt 0 ]
