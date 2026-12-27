@@ -17,7 +17,7 @@ path = "generate.rs"
 [dependencies]
 boardmarked.workspace = true
 clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions"] }
-rmcp = { version = "3.17", default-features = false, features = ["macros", "server", "transport-io"] }
+rmcp = { version = "3.16", default-features = false, features = ["macros", "server", "transport-io"] }
 schemars = "1"
 serde.workspace = true
 serde_json.workspace = true
