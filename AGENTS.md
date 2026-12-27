@@ -50,7 +50,11 @@ in a container: it stops the wallpaper of the user who runs it.
   enforces it; only `third_party/` and `protocol/` are exempt. Say it in the code: a precise name, a named constant or
   enum instead of a number, a small function, a type, a test whose name states the rule. A trap that comes from outside,
   such as a driver bug, goes to `docs/internals.md` under the name of the constant or function that handles it. Read that
-  file before you simplify something that looks pointless. No substitutes: no text in unused strings, no `#if 0`.
+  file before you simplify something that looks pointless. No substitutes: no text in unused strings, no `#if 0`. The one
+  exception is the version behind a pinned action: Dependabot reads and updates it.
+- `main` takes only pull requests whose CI passes, from the owner too. A tag `v*` and its release cannot be changed later.
+- A new version of a crate has to be 7 days old: `.cargo/config.toml` holds it back, and `.github/dependabot.yml` does the
+  same for its pull requests. Do not go around it, except for a security fix.
 - A covered wallpaper submits no frames and frees its images, except buffers that hold the previous frame. A visible one
   never wakes up more than once per frame.
 - Close a swapchain only after the frame callback of its last frame. Otherwise Hyprland can stop updating the surface.
